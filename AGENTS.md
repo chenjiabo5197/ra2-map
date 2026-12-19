@@ -3,6 +3,7 @@
 本页供接手项目的 AI 使用。所有路径相对项目根目录。即使当前工具没有自动发现 Skill，也可以直接阅读这些 Markdown 文件。
 
 - **改图、生成任务、排错**　先读 [项目 Skill](docs/skill/SKILL.md) 和 [改图手册](docs/skill/references/editing.md)。通用读写和预览在 `ra2map/`，任务代码在 `missions/`。在项目根目录用 `python -m missions.build_echo --large` 等命令运行。
+- **设计关卡先读准则**　[关卡设计准则](docs/design-principles.md)记录用户确认的节奏、敌方重建规则、主动行为、经济目标和实机验收项。任何新关的玩法判断以此为准。
 - **实现状态**　[功能状态与路线](docs/ROADMAP.md)区分“已实现 / 仅设计 / 待实机验证”。文档里的建议不等于已实现，对外说明前先查此页。
 - **新建下一关**　按[新关清单](docs/new-mission.md)走。`verify_echo.py` 和 `registry.py` 绑定第一关，不能直接套用；触发器编号一律经 `ra2map/triggers.py` 的 `TriggerIds` 分配，版本统一在 `missions/registry.py` 注册。
 - **只预览已有地图**　用 Skill 中的 `render_minimap.py` 直接读取用户指定的文件。重新生成同名地图会覆盖输出目录中的手工改动。

@@ -15,7 +15,7 @@ from missions.grand_bay import GrandBay
 GOLDEN = {
     'default': ('f86547489e7b1ce7a1e3f04c45817532105e30fde3b18dfa78074a792033a5c4', 130779),
     'defense': ('1daabce19de47dc0bee3625ff878b8b8c025da463af76e29e2d4fbe559de87d5', 132617),
-    'large': ('040e045f31976a51a2949872a6a48d3a2acf3da1395e28c73a772c02c50f559a', 487948),
+    'large': ('eaf8e5472538f6b3364c7a29da0f8c5dd0917ffd0dd64b4a48e9a97089cb7927', 489690),
 }
 
 

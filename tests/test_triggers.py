@@ -13,6 +13,7 @@ class TenWaves(GrandBay):
     # Ten enemy waves plus the allied reserve used to push the reserve onto id 20,
     # colliding with the Soviet production trigger. Allocation now prevents that.
     waves = [(200 + 100*i, 0 if i % 2 == 0 else 3, [(2, 'HTNK')]) for i in range(10)]
+    counterattacks = ()  # this fixture tests wave id allocation, not the late counterattacks
 
 
 class TriggerIdsTest(unittest.TestCase):
@@ -45,13 +46,13 @@ class TriggerIdsTest(unittest.TestCase):
             self.assertEqual(set(triggers), set(events))
             self.assertEqual(set(triggers), set(actions))
             self.assertEqual(set(triggers), tags)
-            # 7 objective triggers + 11 waves (10 enemy + reserve) + 5 production triggers.
-            self.assertEqual(len(triggers), 23)
+            # 7 objectives + 11 waves + 5 production + 4 garrison relief triggers.
+            self.assertEqual(len(triggers), 27)
             rows = {k: row.split(',') for k, row in actions.items()}
             wave_ids = {k for k, row in rows.items() if '80' in row[1::8]}
             self.assertEqual(len(wave_ids), 11)
             factory_ids = {k for k, row in rows.items() if '4' in row[1::8]}
-            self.assertEqual(len(factory_ids), 4)
+            self.assertEqual(len(factory_ids), 8)
             self.assertTrue(wave_ids.isdisjoint(factory_ids))
             # Every loop referenced by action 53 is itself a factory trigger.
             loops = {row[i+2] for row in rows.values()

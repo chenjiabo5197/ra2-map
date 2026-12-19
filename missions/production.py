@@ -24,6 +24,7 @@ class Garrison:
 class ProductionIds:
     start: int
     assaults: tuple[tuple[int, int], ...]
+    guards: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -34,10 +35,12 @@ class Production:
     credits: int = 120
 
     def allocate(self, ids, start=20):
-        """Reserve the start trigger plus a starter/loop pair per assault."""
-        first = ids.claim_block(1 + 2*len(self.assaults), 'Soviet production', start)
-        return ProductionIds(first, tuple((first+1+2*i, first+2+2*i)
-                                         for i in range(len(self.assaults))))
+        """Reserve the start trigger, a starter/loop pair per assault, and one trigger per guard."""
+        count = 1 + 2*len(self.assaults) + len(self.guards)
+        first = ids.claim_block(count, 'Soviet production', start)
+        assaults = tuple((first+1+2*i, first+2+2*i) for i in range(len(self.assaults)))
+        guards = tuple(range(first+1+2*len(self.assaults), first+count))
+        return ProductionIds(first, assaults, guards)
 
     def register(self, mission, offset, trigger, act):
         sections = mission.sections
@@ -73,16 +76,13 @@ class Production:
             trigger(loop,order.name+' repeat',[(13,order.period)],[build],
                     repeat=True,owner=RED,disabled=True)
 
-        ai = {}
-        # Owner has at least one corresponding factory. Comparator is eight LE words.
-        comparison = '0100000003000000'+'0'*48
         for i,order in enumerate(self.guards):
             script = [f'3,{order.rally}','5,30','6,1']
             key = team(offset,order,order.rally,script,True)
             offset += 1
-            # Local AI rules select replacements up to TeamType.Max, on all difficulties.
-            ai[f'0400{i:04d}'] = (f'{order.name},{key},{RED},1,1,{order.factory},{comparison},'
-                                 '80.000000,80.000000,80.000000,0,0,2,0,<none>,1,1,1')
-        sections['AITriggerTypes'] = kv(ai)
-        sections['AITriggerTypesEnable'] = kv({key:'yes' for key in ai})
+            # Mission triggers replace local AI rules: Action 4 requests the team on a timer.
+            # Max=1 makes the order a no-op while the garrison lives and refills after losses.
+            guard = ids.guards[i]
+            trigger(guard,order.name+' relief',[(13,600+60*i)],
+                    [act(4,key,1,chr(65+order.rally))],repeat=True,owner=RED)
         return offset

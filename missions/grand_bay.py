@@ -15,6 +15,13 @@ class GrandBay(Mission):
     waves = SouthBay.waves
     reserve = SouthBay.reserve
     approaches = SouthBay.approaches
+    counter_routes = {16:(11,6),17:(11,6)}
+    counterattacks = (
+        ('North ridge counterattack',800,16,
+         ((2,'ENGINEER'),(3,'HTNK'),(1,'HTK'))),
+        ('Lab counterattack',1350,17,
+         ((1,'APOC'),(2,'HTNK'),(1,'HTK'))),
+    )
     cut_supply = True
     reveal = SouthBay.reveal
     # West and east follow the same order as the reactors. Keep a break after the reserve.

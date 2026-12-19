@@ -13,7 +13,9 @@
 | 三版本成品字节级哈希回归（防止重构悄悄改图） | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |
 | 开局固定波次、反应堆断援、胜利 / 失败判定 | [snow_echo.py](../missions/snow_echo.py)、[south_bay.py](../missions/south_bay.py) | `verify_echo.py` 胜负组合、`test_echo.py` |
 | 持续生产：动作 4 请求组队、动作 53/54 启停循环、工厂订单 | [missions/production.py](../missions/production.py) | `verify_echo.py` 的 `verify_production`、`test_triggers.py` |
-| 四处补防（`AITriggerTypes` 本地规则 + 逐条启用） | [missions/production.py](../missions/production.py) | `verify_echo.py`、`test_echo.py` |
+| 四处补防（任务触发器 + 动作 4 定时补员，`Max=1`） | [missions/production.py](../missions/production.py) | `verify_echo.py` 的 `verify_production`、`test_triggers.py` |
+| 苏军基地重建计划（`NodeCount`：反应堆→工厂→生产建筑，引擎按依赖与单队列重建） | `snow_echo.rebuild_nodes` 与 [GrandBay](../missions/grand_bay.py) | `verify_echo.verify_industry` 节点校验 |
+| 中期与后期苏军反扑（800 / 1350 刻，含工程师占油井小队） | [missions/grand_bay.py](../missions/grand_bay.py) 的 `counterattacks` | `verify_echo` 反扑路线检查 |
 | 触发器 ID 分配与冲突检测，写盘前段键一致性和 53/54 引用校验 | [ra2map/triggers.py](../ra2map/triggers.py)、`snow_echo.check_sections` | `tests/test_triggers.py` |
 | 建筑试放与空位搜索（`--suggest` / `--add`），不覆盖成品 | [missions/probe_echo.py](../missions/probe_echo.py) | 命令输出 |
 | 简报、据点图、预览图绘制 | [missions/build_echo.py](../missions/build_echo.py) | 导出目录 PNG |
@@ -28,27 +30,26 @@
 | 三档战役经济（玩家 8,000；AI 20,000 / 30,000 / 50,000；交矿 1.5 / 2 / 3 倍） | [挑战对照 · 经济标准](challenge-comparison.md#后续关卡的经济标准) | 当前南湾导出仍为玩家 8,000、AI 12,000；难度分支与结算倍率均未写入地图 |
 | 多据点独立基地、占领前哨获得维修或第二阵营建设 | [征服对照 · 下一版优先顺序](conquest-comparison.md#南湾下一版的优先顺序) | 仅设计建议，地图未变 |
 | 后期调兵分工：西岸常规装甲、东岸重装突击、北岭空袭小队 | 同上 | 当前只有东西两路 `Assault` 循环，无空袭、无按据点分工 |
-| 首次进入中场触发反扑等动态进攻 | 同上 | 未实现，现有触发全部按计时或目标毁坏推进 |
-| 工厂被毁后自动重建 | [改图手册 · 持续生产与补防](skill/references/editing.md#持续生产与补防) | `NodeCount=0`，没有配置重建节点；拆掉工厂只影响该厂产能 |
+| 玩家进入指定区域触发反扑 | 同上 | 当前反扑按计时（800 / 1350）推进，尚未接入区域进入事件（需 CellTags，验证器目前禁止该段） |
+| 空袭小队与按据点分工的调兵 | [征服对照](conquest-comparison.md#南湾下一版的优先顺序) | 当前只有东西两路装甲订单和两支计时反扑，无空中单位 |
 | 第二关及之后的独立任务 | [新关清单](new-mission.md) | 只有第一关「雪原回声」三个版本 |
 | 阵营模板泛化（玩家方 / 敌方不再写死盟军、苏军） | `snow_echo.TEMPLATE` 与 `write()` | 模板、房色、国家索引仍写死第一关 |
 | 多任务共用的版本注册表 | [registry.py](../missions/registry.py) | 当前只注册第一关的三个版本；第二关需扩展或另建 |
 
 ## 待实机验证（静态检查通过，需进游戏确认）
 
-静态检查只读地图数据、推演触发与时间参数，不模拟引擎。以下项目必须按[大图实机复测](snow-echo.md#大图实机复测)在游戏内确认：
+静态检查只读地图数据、推演触发与时间参数，不模拟引擎。2026-12-20 已实测通过的项目：地图载入、矿车往返与卸矿、重工循环出装甲、`Full=no` 护航不装车、供电、后期装甲按时抵达且不卡路。仍需在**改造后的新地图**上确认的项目：
 
-- 地图能否载入、岸线与半格地形是否拼接正常；
-- 苏军武装矿车是否真的往返矿区与矿厂、卸矿结算是否正常；
-- 兵营、重工是否按订单出兵，动作 4 的组队是否被引擎接受；
-- 守军损失后四处补防是否前往各自集结点；
-- 守完六波后两轮后续装甲队的实际抵达时间、是否卡队；
+- 四处补防：改任务触发器后，杀光守军是否补员、是否前往集结点（旧 AITriggerTypes 版实测无补员，已替换）；
+- 建筑重建：炸掉工厂或电厂后，苏军是否按 `NodeCount` 在原位重建、断电是否优先恢复供电；
+- 中期与后期反扑（800 / 1350 刻）是否实际到达，工程师小队是否占领北岸油井；
 - 提前炸掉西岸 / 东岸反应堆后断援是否生效（已出发部队应保留）；
-- 光棱塔等建筑的供电、`Full=no` 护航小队是否分别出现；
-- 第三座反应堆与实验室的胜负判定，实验室被毁判负。
+- 第三座反应堆与实验室的胜负判定，实验室被毁判负；
+- 截矿后对比工厂出兵速度（经济是否真的影响生产）。
 
 ## 文档索引
 
+- 设计规则与验收标准：[design-principles.md](design-principles.md)
 - 关卡玩法与复测项：[snow-echo.md](snow-echo.md)
 - 新关从零创建流程：[new-mission.md](new-mission.md)
 - 任务包对照与统计：[challenge-comparison.md](challenge-comparison.md)、[conquest-comparison.md](conquest-comparison.md)

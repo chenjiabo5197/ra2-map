@@ -92,6 +92,9 @@ class Mission:
              (445,3,[(2,'V3'),(4,'HTNK'),(2,'HTK')]),
              (600,0,[(2,'APOC'),(4,'HTNK')]),
              (615,3,[(3,'HTNK'),(2,'V3')])]
+    # Soviet counterattacks after the opening: (name, timer, start waypoint, force).
+    counterattacks = ()
+    counter_routes = {}
     approaches = {0:(1,2,6),3:(4,5,6)}
     reserve = None
     cut_supply = False
@@ -361,6 +364,8 @@ class Mission:
             label = 'Allied reserve' if n == len(self.waves) else f'Wave {n+1}'
             wave_ids.append(self.ids.claim(10+n, label))
         self.production_ids = self.production.allocate(self.ids) if self.production else None
+        counter_ids = [self.ids.claim(30+i, name)
+                       for i,(name,_,_,_) in enumerate(self.counterattacks)]
 
         def trigger(num, name, tests, actions, repeat=False, owner=BLUE, disabled=False):
             self.ids.check(num)
@@ -409,10 +414,41 @@ class Mission:
                 actions += [act(17,start),act(21,'EVA_ReinforcementsHaveArrived',6)]
             trigger(wave_ids[n],label,[(13,seconds)],actions,owner=side)
         count = len(waves)
+        for i,(name,seconds,start,force) in enumerate(self.counterattacks):
+            tf,sc,team = (f'03{k:02d}{count+i:04d}' for k in (1,2,3))
+            wp = chr(65+start)
+            full = 'no' if any(unit in ('ENGINEER','HTK') for _,unit in force) else 'yes'
+            self.sections[tf] = lines([f'{n},{unit}' for n,unit in force])+f'\nName={name}\nGroup=-1'
+            route = self.counter_routes[start]
+            self.sections[sc] = lines([f'3,{node}' for node in route]+['0,0'])+f'\nName={name}'
+            self.sections[team] = kv(dict(Name=name,House=RED,Script=sc,TaskForce=tf,Waypoint=wp,
+                Max=1,Full=full,Group=-1,Priority=5,TechLevel=0,VeteranLevel=1,Aggressive='yes',
+                Autocreate='no',Prebuild='no',Recruiter='no',Reinforce='no',Suicide='no',
+                OnlyTargetHouseEnemy='yes',AreTeamMembersRecruitable='no'))
+            trigger(counter_ids[i],name,[(13,seconds)],[act(80,team,1,wp)],owner=RED)
+        count += len(self.counterattacks)
         if self.production:
             count = self.production.register(self,count,trigger,act)
         for k,index in enumerate(['TaskForces','ScriptTypes','TeamTypes'],1):
             self.sections[index] = lines([f'03{k:02d}{n:04d}' for n in range(count)])
+
+    rebuild_order = ('NANRCT','NACNST','NAWEAP','NAHAND','NAREFN','NADEPT','NARADR')
+
+    def rebuild_nodes(self):
+        """Base-plan nodes for engine-driven rebuilding of key Soviet buildings.
+
+        Coordinates are the raw top-left XY already used in [Structures]. The
+        three mission reactors are included: winning is driven by variables set
+        on their destruction, so a rebuilt reactor cannot undo a goal. Objective
+        lab and defensive towers are excluded so capture and player pushes hold.
+        """
+        red = [row.split(',') for row in self.buildings
+               if row.startswith(RED+' House,')]
+        rank = {name:i for i,name in enumerate(self.rebuild_order)}
+        sites = [(rank[row[1]],row[1],int(row[3]),int(row[4])) for row in red
+                 if row[1] in rank]
+        sites.sort()
+        return [(name,x,y) for _,name,x,y in sites]
 
     def check_sections(self):
         """Fail before writing if trigger ids or their references are inconsistent."""
@@ -445,6 +481,14 @@ class Mission:
                         data.update(Color='DarkRed',Credits=30)
                         if self.production:
                             data.update(IQ=self.production.iq,Credits=self.production.credits)
+                            # Base-plan nodes let the engine rebuild destroyed buildings in
+                            # priority order, honoring prerequisites and a single build queue.
+                            # Reactors first so a blackout restores power; defense towers are
+                            # omitted so the player can still break through.
+                            nodes = self.rebuild_nodes()
+                            data['NodeCount'] = str(len(nodes))
+                            data.update({f'{i:03d}':f'{name},{x},{y}'
+                                         for i,(name,x,y) in enumerate(nodes)})
                 self.sections[item] = kv(data)
         basic = dict(ml.entries(src['Basic']))
         basic.update(Name='all01',Player=BLUE+' House',NextScenario='',EndOfGame='yes',
