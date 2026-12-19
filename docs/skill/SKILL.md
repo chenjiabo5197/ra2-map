@@ -5,6 +5,8 @@ description: 修改和生成本项目的红警 2 战役地图，试放建筑，�
 
 # 红警 2 地图修改与预览
 
+本文件是仓库内的正式文档。本地 `.workbuddy-ai/skills/ra2-map-minimap/SKILL.md` 只是 Skill 发现入口并指向本文件；`.workbuddy-ai/` 整目录已被 Git 忽略。
+
 从项目根目录运行。当前项目使用 `.venv\Scripts\python.exe`，依赖来自根目录 `requirements.txt`。渲染器只读输入地图。
 
 ## 先区分任务

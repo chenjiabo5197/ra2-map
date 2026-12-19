@@ -1,6 +1,6 @@
 # 盟军第 1 关 · 雪原回声
 
-后续改图可从[项目交接说明](../AGENTS.md)和[改图手册](../.workbuddy-ai/skills/ra2-map-minimap/references/editing.md)开始。[试放脚本](../missions/probe_echo.py) 可以查找空位、在临时地图里验证一组建筑，不会覆盖正式成品。
+后续改图可从[项目交接说明](../AGENTS.md)和[改图手册](skill/references/editing.md)开始。[试放脚本](../missions/probe_echo.py) 可以查找空位、在临时地图里验证一组建筑，不会覆盖正式成品。
 
 ## 南湾防线 · 大地图防守反击版
 
@@ -107,7 +107,7 @@
 - `snow_echo.py` 管理地形、部署、资源和触发逻辑，固定种子使同一份代码生成相同地图。修改源文件后运行 `build_echo.py`。它会覆盖输出目录中的同名地图和四张 PNG，手工编辑的副本应另存。
 - `verify_echo.py` 读回成品，检查地形、保守占地、三条通路、矿点、任务对象、触发与小队引用、路点及胜利条件的 16 种组合。检查不模拟游戏引擎。
 - `build_echo.py` 根据读回的地图绘制简报。任务文字和标注布局按本关编写。更改设计时需同步更新简报和检查条件。
-- 任意地图预览见 [项目 Skill](../.workbuddy-ai/skills/ra2-map-minimap/SKILL.md)。可用 `python -m ra2map.render_minimap` 单独渲染。
+- 任意地图预览见 [项目 Skill](skill/SKILL.md)。可用 `python -m ra2map.render_minimap` 单独渲染。
 
 ### 原版试玩
 

@@ -2,7 +2,7 @@
 from collections import Counter, deque
 from itertools import product
 from ra2map import maplib as ml
-from .snow_echo import FOUNDATIONS, box, generate, OUT, W, H, LOCAL
+from .snow_echo import FOUNDATIONS, box, generate, W, H, LOCAL
 
 
 def require(test, message):
@@ -133,14 +133,22 @@ def verify_industry(m, sec, land, occupied):
 def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches):
     # Only the production loops start disabled. Their first orders enable them once.
     owners = {name:k for k,name in sec('Countries').items()}
-    require(sec('Basic')['IgnoreGlobalAITriggers']=='yes' and
-            ev['01000020']==[('13','0','0')] and
-            [a[:3] for a in ac['01000020']]==[(op,'0',owners['Russians']) for op in ('3','13','74')],
+    starts = [k for k,rows in ev.items() if rows==[('13','0','0')] and
+              [a[:3] for a in ac[k]]==[(op,'0',owners['Russians']) for op in ('3','13','74')]]
+    require(sec('Basic')['IgnoreGlobalAITriggers']=='yes' and len(starts)==1,
             'Soviet production not started')
-    require(all(triggers[f'010000{i}'].startswith('Russians,') for i in range(20,25)),
-            'wrong production owner')
-    require({k for k,rows in ac.items() if any(a[0]=='4' for a in rows)}==
-            {'01000021','01000022','01000023','01000024'},'wrong factory triggers')
+    require(triggers[starts[0]].startswith('Russians,'),'wrong production owner')
+    factory = {k for k,rows in ac.items() if any(a[0]=='4' for a in rows)}
+    require(len(factory)==4 and all(triggers[k].startswith('Russians,') for k in factory),
+            'wrong factory triggers')
+    # Pair each recurring starter with the loop it enables through action 53.
+    paired = {}
+    for k in factory:
+        refs = [a[2] for a in ac[k] if a[0]=='53']
+        if refs:
+            require(len(refs)==1 and refs[0] in factory,'broken recurring production order')
+            paired[k] = refs[0]
+    require(len(paired)==2,'broken recurring production order')
     teams = set()
 
     def orders(key, guard):
@@ -160,9 +168,10 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches):
         return units,script
 
     for side,(first,lane) in enumerate([(1050,0),(1200,3)]):
-        start,loop = (f'0100{j:04d}' for j in (21+2*side,22+2*side))
-        require(ev[start]==[('13','0',str(first))] and ev[loop]==[('13','0','300')],
-                'wrong production timing')
+        hits = [k for k in paired if ev[k]==[('13','0',str(first))]]
+        require(len(hits)==1,'wrong production timing')
+        start = hits[0]; loop = paired[start]
+        require(ev[loop]==[('13','0','300')],'wrong production timing')
         require(len(ac[start])==2 and ac[start][0][:2]==('4','1') and
                 ac[start][1][:3]==('53','2',loop) and ac[loop]==ac[start][:1],
                 'broken recurring production order')
@@ -275,7 +284,8 @@ def verify(path, *, defense=False, large=False):
     require(len(tags)==len(triggers)==(19 if large else 14 if defense else 13),'trigger count')
     ev = {k:groups(v,3) for k,v in events.items()}
     ac = {k:groups(v,8) for k,v in actions.items()}
-    loops = {'01000022','01000024'} if large else set()
+    loops = ({a[2] for rows in ac.values() for a in rows if a[0]=='53'}
+             if large else set())
     for k,v in triggers.items():
         require(v.split(',')[0] in sec('Countries').values(),f'unknown trigger owner {k}')
         require(v.split(',')[3:7]==[str(int(k in loops)),'1','1','1'],f'wrong initial trigger state {k}')
@@ -361,11 +371,10 @@ def verify(path, *, defense=False, large=False):
 
 def checked_generate(path, variant):
     """Use the same export and read-back checks for trials and published previews."""
-    from .grand_bay import GrandBay
-    from .south_bay import SouthBay
+    from .registry import for_class
+    spec = for_class(variant)
     mission = generate(path,variant)
-    data,paths,times = verify(path,defense=issubclass(variant,SouthBay),
-                              large=issubclass(variant,GrandBay))
+    data,paths,times = verify(path,defense=spec.defense,large=spec.large)
     require((data.tiles,data.overlay,data.terrain)==(mission.tiles,mission.ore,mission.trees),
             'map round-trip mismatch')
     return data,paths,times
@@ -373,19 +382,17 @@ def checked_generate(path, variant):
 
 if __name__=='__main__':
     import argparse
+    from .registry import select
     parser = argparse.ArgumentParser()
     parser.add_argument('--defense',action='store_true')
     parser.add_argument('--large',action='store_true')
     args = parser.parse_args()
-    if args.large:
-        from .grand_bay import OUT
-    elif args.defense:
-        from .south_bay import OUT
-    data,paths,times = verify(OUT/'all01t.map', defense=args.defense,large=args.large)
+    spec = select(defense=args.defense,large=args.large)
+    data,paths,times = verify(spec.out/'all01t.map', defense=spec.defense,large=spec.large)
     print('PASS',len(data.tiles),'tiles,',len(data.overlay),'resources,',len(data.terrain),
           'terrain objects,',len(data.objects),'objects,',len(paths),'scripted waves, 3 northern crossings, 16 goal states')
-    if args.defense or args.large:
+    if spec.defense:
         print('PASS single entrance, rear economy, 2 reinforcement cutoffs, allied counterattack')
-    if args.large:
+    if spec.large:
         print('PASS two rear expansion plots, 5x5 clearance on 3 northern crossings and both approaches')
         print('PASS Soviet mining routes, factory exits, two recurring orders, four garrison AI rules')

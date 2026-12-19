@@ -8,7 +8,8 @@ from functools import lru_cache
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 from ra2map import maplib as ml, render_minimap as rm
-from .snow_echo import OUT, FOUNDATIONS, Mission, box
+from .snow_echo import FOUNDATIONS, Mission, box
+from .registry import select
 from .verify_echo import checked_generate, around, wide_track
 
 INK = '#102637'
@@ -358,22 +359,17 @@ def enemy_detail(m):
 
 
 def build(*, defense=False, large=False):
-    defense = defense or large
-    if large:
-        from .grand_bay import OUT as folder, GrandBay as variant
-    elif defense:
-        from .south_bay import OUT as folder, SouthBay as variant
-    else:
-        folder, variant = OUT, Mission
+    spec = select(large=large, defense=defense)
+    folder, variant = spec.out, spec.cls
     folder.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         tmp = Path(temp)
         path = tmp/'all01t.map'
         data,paths,times = checked_generate(path,variant)
-        board(data,paths,times,defense=defense).save(tmp/'作战简报.png')
-        if defense:
+        board(data,paths,times,defense=spec.defense).save(tmp/'作战简报.png')
+        if spec.defense:
             defense_detail(data).save(tmp/'南湾防线.png')
-        if large:
+        if spec.large:
             enemy_detail(data).save(tmp/'苏军据点.png')
         rm.render(data,12,True).save(tmp/'preview.png')
         rm.render(data,12,True,terrain_only=True).save(tmp/'地形与资源.png')

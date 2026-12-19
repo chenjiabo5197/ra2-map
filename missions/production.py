@@ -21,23 +21,30 @@ class Garrison:
 
 
 @dataclass(frozen=True)
+class ProductionIds:
+    start: int
+    assaults: tuple[tuple[int, int], ...]
+
+
+@dataclass(frozen=True)
 class Production:
     assaults: tuple[Assault, ...]
     guards: tuple[Garrison, ...]
     iq: int = 4
     credits: int = 120
 
-    @staticmethod
-    def trigger_numbers(side):
-        # Both the one-shot starter and the periodic order must stop on an early kill.
-        first = 21+side*2
-        return first,first+1
+    def allocate(self, ids, start=20):
+        """Reserve the start trigger plus a starter/loop pair per assault."""
+        first = ids.claim_block(1 + 2*len(self.assaults), 'Soviet production', start)
+        return ProductionIds(first, tuple((first+1+2*i, first+2+2*i)
+                                         for i in range(len(self.assaults))))
 
     def register(self, mission, offset, trigger, act):
         sections = mission.sections
+        ids = mission.production_ids
         countries = ml.sections(TEMPLATE.read_text(encoding='ascii'))['Countries']
         country, = [k for k,name in ml.entries(countries) if name==RED]
-        trigger(20,'Start Soviet production',[(13,0)],
+        trigger(ids.start,'Start Soviet production',[(13,0)],
                 [act(op,country) for op in (3,13,74)],owner=RED)
 
         def team(n, order, start, script, defense):
@@ -61,7 +68,7 @@ class Production:
             offset += 1
             # Create Team (4) requests production, unlike the free Action 80 waves.
             build = act(4,key,1,chr(65+order.lane))
-            starter,loop = self.trigger_numbers(i)
+            starter,loop = ids.assaults[i]
             trigger(starter,order.name,[(13,order.first)],[build,act(53,f'0100{loop:04d}',2)],owner=RED)
             trigger(loop,order.name+' repeat',[(13,order.period)],[build],
                     repeat=True,owner=RED,disabled=True)

@@ -4,6 +4,7 @@ import random
 from pathlib import Path
 
 from ra2map import maplib as ml
+from ra2map.triggers import TriggerIds
 
 TEMPLATE = Path(__file__).with_name('allied.ini')
 OUTPUT_ROOT = TEMPLATE.parents[1] / '新关卡'
@@ -59,6 +60,7 @@ def new_terrain(width=W,height=H):
 
 
 class Mission:
+    variant = 'default'
     width, height, local = W, H, LOCAL
     # Optional Soviet structures added on vacant cells after ore and tree placement.
     outposts = ()
@@ -347,7 +349,21 @@ class Mission:
         def act(n,arg=0,kind=0,wp='A'):
             return f'{n},{kind},{arg},0,0,0,0,{wp}'
 
+        self.ids = TriggerIds()
+        for num, name in enumerate(('Reactor 1','Reactor 2','Reactor 3',
+                                    'Lab lost','Outpost lost','Recover lab','Begin')):
+            self.ids.claim(num, name)
+        waves = list(self.waves)
+        if self.reserve:
+            waves.append(self.reserve)
+        wave_ids = []
+        for n,(seconds,start,force) in enumerate(waves):
+            label = 'Allied reserve' if n == len(self.waves) else f'Wave {n+1}'
+            wave_ids.append(self.ids.claim(10+n, label))
+        self.production_ids = self.production.allocate(self.ids) if self.production else None
+
         def trigger(num, name, tests, actions, repeat=False, owner=BLUE, disabled=False):
+            self.ids.check(num)
             key,tag = f'0100{num:04d}',f'0200{num:04d}'
             self.triggers[key] = f'{owner},<none>,{name},{int(disabled)},1,1,1,0'
             self.tags[tag] = f'{2 if repeat else 0},{name} 1,{key}'
@@ -357,10 +373,12 @@ class Mission:
         for j in range(3):
             actions = [act(56,j)]
             if self.cut_supply and j < 2:
-                actions.extend(act(54,f'0100{10+n:04d}',2) for n,(_,start,_) in enumerate(self.waves)
+                actions.extend(act(54,f'0100{wave_ids[n]:04d}',2)
+                               for n,(_,start,_) in enumerate(self.waves)
                                if start == (0,3)[j])
-                if self.production:
-                    actions.extend(act(54,f'0100{num:04d}',2) for num in self.production.trigger_numbers(j))
+                if self.production and j < len(self.production_ids.assaults):
+                    actions.extend(act(54,f'0100{num:04d}',2)
+                                   for num in self.production_ids.assaults[j])
             trigger(j, f'Reactor {j+1}', [(48,0)], actions)
         trigger(3,'Lab lost',[(48,0)],[act(68)])
         trigger(4,'Outpost lost',[(11,1)],[act(68)])
@@ -370,9 +388,6 @@ class Mission:
         trigger(6,'Begin',[(13,0)],[act(112,98,wp='CU'),act(21,'EVA_EstablishBattlefieldControl',6),
                                      *(act(17,j) for j in self.reveal)])
         # Each one-shot wave has its own TaskForce, route, and team. No automatic rebuilding.
-        waves = list(self.waves)
-        if self.reserve:
-            waves.append(self.reserve)
         for n,(seconds,start,force) in enumerate(waves):
             friendly = n == len(self.waves)
             tf,sc,team = (f'03{k:02d}{n:04d}' for k in (1,2,3))
@@ -392,14 +407,30 @@ class Mission:
             actions = [act(80,team,1,wp)]
             if friendly:
                 actions += [act(17,start),act(21,'EVA_ReinforcementsHaveArrived',6)]
-            trigger(10+n,label,[(13,seconds)],actions,owner=side)
+            trigger(wave_ids[n],label,[(13,seconds)],actions,owner=side)
         count = len(waves)
         if self.production:
             count = self.production.register(self,count,trigger,act)
         for k,index in enumerate(['TaskForces','ScriptTypes','TeamTypes'],1):
             self.sections[index] = lines([f'03{k:02d}{n:04d}' for n in range(count)])
 
+    def check_sections(self):
+        """Fail before writing if trigger ids or their references are inconsistent."""
+        if not (set(self.triggers) == set(self.events) == set(self.actions) ==
+                {row.split(',')[2] for row in self.tags.values()}):
+            raise ValueError('unmatched trigger/tag/event/action keys')
+        for key, row in self.actions.items():
+            parts = row.split(',')
+            count, items = int(parts[0]), parts[1:]
+            if len(items) != count * 8:
+                raise ValueError(f'bad action count in {key}')
+            for i in range(0, len(items), 8):
+                op, arg = items[i], items[i+2]
+                if op in ('53', '54') and arg not in self.triggers:
+                    raise ValueError(f'action in {key} references missing trigger {arg}')
+
     def write(self, path):
+        self.check_sections()
         src = ml.sections(TEMPLATE.read_text(encoding='ascii'))
         for name in ('Countries','Houses'):
             self.sections[name] = src[name]

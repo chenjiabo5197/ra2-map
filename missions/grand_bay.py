@@ -8,6 +8,7 @@ OUT = OUTPUT_ROOT / '01-雪原回声-大地图防守反击'
 
 
 class GrandBay(Mission):
+    variant = 'large'
     width, height, local = 168, 180, (6,10,156,160)
     expansion_plots = [(59,76,147,157),(103,116,143,151)]
     credits = SouthBay.credits

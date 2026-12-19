@@ -13,8 +13,9 @@ __pycache__/
 Thumbs.db
 .DS_Store
 
-# Personal notes and historical experiments
-/.workbuddy-ai/memory/
+# WorkBuddy local data: Skill discovery entry, memory and session notes.
+# The tracked version of the Skill docs lives in docs/skill/.
+/.workbuddy-ai/
 
 # Game files and rendered output. All variants are rebuilt from source.
 *.map

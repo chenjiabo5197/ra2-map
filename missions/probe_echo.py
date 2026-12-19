@@ -5,9 +5,8 @@ from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .snow_echo import Mission, FOUNDATIONS, RED, box
-from .south_bay import SouthBay
-from .grand_bay import GrandBay
+from .snow_echo import FOUNDATIONS, RED, box
+from .registry import select
 from .verify_echo import checked_generate
 
 SUPPORT = {'NACNST','NAREFN','NADEPT','NAHAND','NAWEAP','NARADR','NAFLAK','NALASR','TESLA'}
@@ -51,7 +50,7 @@ def main():
     parser.add_argument('--suggest',nargs=3,metavar=('ID','U','V'),
                         help='list nearby empty sites only, without route checks')
     args = parser.parse_args()
-    variant = GrandBay if args.large else SouthBay if args.defense else Mission
+    variant = select(defense=args.defense, large=args.large).cls
 
     def site(row):
         name,u,v = row

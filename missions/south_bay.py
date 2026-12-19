@@ -7,6 +7,7 @@ OUT = OUTPUT_ROOT / '01-雪原回声-防守反击'
 
 
 class SouthBay(Mission):
+    variant = 'defense'
     points = {
         **POINTS, 2:(22,53), 5:(47,53), 6:(34,62),
         11:(34,56), 12:(35,80), 13:(35,72), 98:(34,69), 99:(34,70)

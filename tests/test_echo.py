@@ -232,12 +232,19 @@ class EchoTest(unittest.TestCase):
     def test_damaged_production_rules(self):
         generate(self.path,GrandBay)
         original = self.path.read_bytes()
+        m = ml.Map(self.path)
+        sec = lambda name: dict(ml.entries(m.sec[name]))
+        actions = {k:groups(row,8) for k,row in sec('Actions').items()}
+        # Locate recurring loop triggers by role instead of fixed numeric ids.
+        loops = sorted({a[2] for rows in actions.values() for a in rows if a[0]=='53'})
+        self.assertEqual(len(loops),2)
         for source,replacement,error in [
                 (b',Harvest,None',b',Guard,None','inactive Soviet miner'),
                 (b'3,3,0,8,0',b'3,3,0,1,0','production not started'),
                 (b'2,West armor repeat 1',b'0,West armor repeat 1','repeat mode'),
-                (b'53,2,01000022',b'53,2,01000024','recurring production'),
-                (b'54,2,01000022',b'54,2,01000024','reinforcement cutoff'),
+                (f'53,2,{loops[0]}'.encode(),f'53,2,{loops[1]}'.encode(),
+                 'recurring production|wrong initial trigger state'),
+                (f'54,2,{loops[0]}'.encode(),f'54,2,{loops[1]}'.encode(),'reinforcement cutoff'),
                 (b'04000000=yes',b'04000000=no','garrison production disabled'),
                 (b'Autocreate=yes',b'Autocreate=no','factory recruitment')]:
             with self.subTest(source=source):

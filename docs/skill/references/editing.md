@@ -1,16 +1,16 @@
 # 红警 2 改图手册
 
-适用项目里的盟军第一关「雪原回声」。命令在项目根目录用 PowerShell 运行。需要修改外来的手工地图时，先读[格式记录](format-notes.md)并保留输入文件。生成器读取 [allied.ini](../../../../missions/allied.ini) 中的阵营、光照与基础设置，重新构造地形、对象和任务。克隆后可以直接生成，不需要任何原始地图。
+适用项目里的盟军第一关「雪原回声」。命令在项目根目录用 PowerShell 运行。需要修改外来的手工地图时，先读[格式记录](format-notes.md)并保留输入文件。生成器读取 [allied.ini](../../../missions/allied.ini) 中的阵营、光照与基础设置，重新构造地形、对象和任务。克隆后可以直接生成，不需要任何原始地图。
 
 ## 选对版本
 
 | 版本 | 配置类 | 命令参数 | `新关卡/` 下的输出目录 |
 |---|---|---|---|
-| 南湾大图，当前使用 | [GrandBay](../../../../missions/grand_bay.py) | `--large` | `01-雪原回声-大地图防守反击` |
-| 南湾小图 | [SouthBay](../../../../missions/south_bay.py) | `--defense` | `01-雪原回声-防守反击` |
-| 环湖公路 | [Mission](../../../../missions/snow_echo.py) | 不带参数 | `01-雪原回声` |
+| 南湾大图，当前使用 | [GrandBay](../../../missions/grand_bay.py) | `--large` | `01-雪原回声-大地图防守反击` |
+| 南湾小图 | [SouthBay](../../../missions/south_bay.py) | `--defense` | `01-雪原回声-防守反击` |
+| 环湖公路 | [Mission](../../../missions/snow_echo.py) | 不带参数 | `01-雪原回声` |
 
-三个目录内的地图都叫 `all01t.map`。`新关卡/all01t.map` 是早期样图。先确认用户说的版本及是否有手工改动。只预览时直接用 [render_minimap.py](../../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。
+三个目录内的地图都叫 `all01t.map`。`新关卡/all01t.map` 是早期样图。先确认用户说的版本及是否有手工改动。只预览时直接用 [render_minimap.py](../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。版本与输出目录统一在 [registry.py](../../../missions/registry.py) 注册，`build/verify/probe` 都经 `select()` 解析，不要在各脚本里另写版本分支。
 
 ## 最短流程
 
@@ -30,7 +30,7 @@ $python = '.\.venv\Scripts\python.exe'
 & $python -B -X utf8 -m missions.verify_echo --large
 ~~~
 
-[生成脚本](../../../../missions/build_echo.py) 在临时目录里生成、读回校验和画图，全部完成后逐个替换所选目录的同名文件。试生成和正式导出共用 [checked_generate](../../../../missions/verify_echo.py)。只改一版时，试放、生成和检查使用同一个版本参数。单元测试覆盖所有版本，无需版本参数。
+[生成脚本](../../../missions/build_echo.py) 在临时目录里生成、读回校验和画图，全部完成后逐个替换所选目录的同名文件。试生成和正式导出共用 [checked_generate](../../../missions/verify_echo.py)。只改一版时，试放、生成和检查使用同一个版本参数。单元测试覆盖所有版本，无需版本参数。
 
 ## 试放苏军建筑
 
@@ -45,7 +45,7 @@ $python = '.\.venv\Scripts\python.exe'
 1. `41,48` 已有西岸重工。`--suggest` 在中心附近各方向 8 个预览坐标内找最多 6 个空位，避开保护区并尽量留周边净空。候选坐标只表示能放下建筑。改过其他数据后建议可能变化。
 2. `--add` 可重复，组合使用会核验同一份临时地图。当前示例应报 92 座苏军建筑、6 波开局增援、2 条循环进攻订单和 4 条补防规则。若同时使用 `--suggest`，工具只在试放后的布局上找空位，需要去掉 `--suggest` 才会跑完整检查。
 3. 想保留时，把通过测试的元组如 `('NAHAND',39,46)` 写入所选类的 `outposts`，然后按最短流程导出。若该类只继承了空的 `outposts`，就在该类新增列表。已写入的坐标再次传给 `--add` 会报占用。
-4. 需要搜一批空位时复用 [probe_echo.py](../../../../missions/probe_echo.py) 中的 `candidates`。先对实例调用一次 `layout()`，为选中的候选调用 `mission.structure(RED,*site)` 占位，再找下一个。最后把整组传给 `trial(GrandBay, additions)` 验证。建议列表并不保证互相兼容。
+4. 需要搜一批空位时复用 [probe_echo.py](../../../missions/probe_echo.py) 中的 `candidates`。先对实例调用一次 `layout()`，为选中的候选调用 `mission.structure(RED,*site)` 占位，再找下一个。最后把整组传给 `trial(GrandBay, additions)` 验证。建议列表并不保证互相兼容。
 
 `outposts` 在原建筑、树木和矿区选址之后、地表过渡之前落位，因此能保留随机分布。本次对照测试检查扩建前后只有 `Structures` 和 `IsoMapPack5` 两段变化，且 `v≥73` 的地形逐格不变。若新需求要调整南部或任务，先明确影响范围，再同步调整这项回归断言。
 
@@ -77,19 +77,21 @@ $python = '.\.venv\Scripts\python.exe'
 
 ## 持续生产与补防
 
-设计新关先看[三档经济目标](../../../../docs/challenge-comparison.md#后续关卡的经济标准)。下面的 `Credits=120` 只描述南湾当前版本。分析本地战役包时，用[对照命令](../../../../docs/challenge-comparison.md#复现统计)生成逐关 CSV。分清触发器所属方、小队所属方和可能整方移交的基地。按触发器去重，同一条里的多次增援不等于多波进攻。
+设计新关先看[三档经济目标](../../challenge-comparison.md#后续关卡的经济标准)。下面的 `Credits=120` 只描述南湾当前版本。分析本地战役包时，用[对照命令](../../challenge-comparison.md#复现统计)生成逐关 CSV。分清触发器所属方、小队所属方和可能整方移交的基地。按触发器去重，同一条里的多次增援不等于多波进攻。
 
-多套任务一起分析可用[批量比较](../../../../docs/conquest-comparison.md#批量比较)。`--quick` 跳过地形与覆盖层解压，适合初筛。标签模式 2 下分别统计动作 4 和动作 7、80，混合触发器会同时计入两类，总数仍按 ID 去重。检查地图内 `[General]` 的难度修正，别从触发器的三个启用位直接推断经济。像《征服》第 9 关的空所属方只在国家项为空、仅有空 `NodeCount` 且未放置对象时略过。
+多套任务一起分析可用[批量比较](../../conquest-comparison.md#批量比较)。`--quick` 跳过地形与覆盖层解压，适合初筛。标签模式 2 下分别统计动作 4 和动作 7、80，混合触发器会同时计入两类，总数仍按 ID 去重。检查地图内 `[General]` 的难度修正，别从触发器的三个启用位直接推断经济。像《征服》第 9 关的空所属方只在国家项为空、仅有空 `NodeCount` 且未放置对象时略过。
 
-大图用 [Production](../../../../missions/production.py) 将 [GrandBay](../../../../missions/grand_bay.py) 的订单写入地图。后续需要持久战的任务可沿用以下做法。
+大图用 [Production](../../../missions/production.py) 将 [GrandBay](../../../missions/grand_bay.py) 的订单写入地图。后续需要持久战的任务可沿用以下做法。
 
 1. **先铺经济。** `NAREFN` 旁放可通行矿区，`HARV` 的任务字段写 `Harvest`，在矿区边缘留 `TIBTRE01` 钻井。`GrandBay.layout` 在原地形散布之后落位。检查矿车能否到矿、回厂，重工与兵营出口是否畅通。保留一笔启动资金，避免资源枯竭后靠无条件送钱维持压力。
 2. **启动生产。** 本图苏军 `IQ=4`、`Credits=120`。从 `Countries` 读取 `Russians` 的索引，当前为 8。按项目本地战役的用法，在计时参数 0 发送动作 3、13、74。`NodeCount=0` 保留固定基地布局，玩家摧毁的工厂没有配置自动重建节点。
 3. **分开增援和生产。** 前六波使用动作 80。后续动作 4 请求组队，使用 `Autocreate=yes` 和独立脚本，初始驻军的招募标志为 `1,0`。东西两条 `Assault` 按反应堆顺序配置，首次下单时用动作 53 开启本路循环触发，循环用标签模式 2 和事件 13。动作 54 同时关闭首发与循环，防止提前断援后又被开启。避免只靠 `Max` 控制动作 4 的发单频率。
 4. **按工厂补防。** 在 `AITriggerTypes` 写本地规则，`AITriggerTypesEnable` 逐条开启。检查所属国家、阵营、建筑条件、三档难度、权重和小队索引。当前四支 `Garrison` 小队分赴路点 14–17，设 `Max=1`、`Reinforce=yes`，用移动、警戒和循环脚本驻防。所有生产点共享苏军资源，不将具体厂房当作唯一出车口。
-5. **用反击控制强度。** 开局和中期留出发展与出击窗口。先调组队间隔、单队规模和矿距，再考虑提高科技。检查出兵前断援、出兵后断援、双路断援与未断援四种局面。换图时同步改触发编号、判定、计时测试、[据点图和简报](../../../../missions/build_echo.py)。当前大图检查明确绑定两路和四处补防，新增路线要一起更新。
+5. **用反击控制强度。** 开局和中期留出发展与出击窗口。先调组队间隔、单队规模和矿距，再考虑提高科技。检查出兵前断援、出兵后断援、双路断援与未断援四种局面。换图时同步改触发编号、判定、计时测试、[据点图和简报](../../../missions/build_echo.py)。当前大图检查明确绑定两路和四处补防，新增路线要一起更新。
 
-`tests/test_echo.py` 只推演发单时间及停发逻辑。任务会受引擎寻路、生产队列、资金、规则版本及 AI 选队影响，试玩时按[大图实机复测](../../../../docs/snow-echo.md#大图实机复测)记录矿车回厂、工厂出兵、守军损失后补防和后期到达时间。
+`tests/test_echo.py` 只推演发单时间及停发逻辑。任务会受引擎寻路、生产队列、资金、规则版本及 AI 选队影响，试玩时按[大图实机复测](../../snow-echo.md#大图实机复测)记录矿车回厂、工厂出兵、守军损失后补防和后期到达时间。
+
+触发器编号由 [triggers.py](../../../ra2map/triggers.py) 的 `TriggerIds` 统一分配：目标触发器用 `claim`，波次与生产用 `claim_block`，写段前 `check`，`write()` 开头 `check_sections()` 校验段键一致和 53/54 引用。加波次或订单时不要再手写 `10+n` 之类的编号；验证器和测试也按事件/动作特征找触发器，不写死编号。改版本或加新关后先跑 [黄金哈希测试](../../../tests/test_golden.py) 确认成品未意外变化。
 
 参考资料包括[任务中的矿车与招募](https://ra2map.github.io/posts/mission-tips)、[小队招募和数量限制](https://ppmforums.com/topic-44884/unit-recruitment-in-maps-and-ai/)、[AI 触发字段](https://www.modenc2.markjfox.net/AITriggerTypes)及[本地规则启用](https://www.modenc2.markjfox.net/AITriggerTypesEnable)。项目的具体时序与兵力以源码和导出地图为准。
 

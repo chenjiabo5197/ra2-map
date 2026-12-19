@@ -2,12 +2,15 @@
 
 本页供接手项目的 AI 使用。所有路径相对项目根目录。即使当前工具没有自动发现 Skill，也可以直接阅读这些 Markdown 文件。
 
-- **改图、生成任务、排错**　先读 [项目 Skill](.workbuddy-ai/skills/ra2-map-minimap/SKILL.md) 和 [改图手册](.workbuddy-ai/skills/ra2-map-minimap/references/editing.md)。通用读写和预览在 `ra2map/`，任务代码在 `missions/`。在项目根目录用 `python -m missions.build_echo --large` 等命令运行。
+- **改图、生成任务、排错**　先读 [项目 Skill](docs/skill/SKILL.md) 和 [改图手册](docs/skill/references/editing.md)。通用读写和预览在 `ra2map/`，任务代码在 `missions/`。在项目根目录用 `python -m missions.build_echo --large` 等命令运行。
+- **实现状态**　[功能状态与路线](docs/ROADMAP.md)区分“已实现 / 仅设计 / 待实机验证”。文档里的建议不等于已实现，对外说明前先查此页。
+- **新建下一关**　按[新关清单](docs/new-mission.md)走。`verify_echo.py` 和 `registry.py` 绑定第一关，不能直接套用；触发器编号一律经 `ra2map/triggers.py` 的 `TriggerIds` 分配，版本统一在 `missions/registry.py` 注册。
 - **只预览已有地图**　用 Skill 中的 `render_minimap.py` 直接读取用户指定的文件。重新生成同名地图会覆盖输出目录中的手工改动。
 - **当前版本**　用户偏好大地图、防守反击、先看图再进游戏。未指定版本时，第一关优先看 `missions/grand_bay.py` 的 `GrandBay`，命令带 `--large`。没有参数会生成环湖公路原版。三个版本的成品都叫 `all01t.map`，以目录区分。
 - **用户喜欢的任务包**　[征服 140](docs/conquest-comparison.md)提供多据点和循环进攻的例子，[挑战 24 关](docs/challenge-comparison.md)提供随玩家行动变化的例子。分析新样本先用[批量比较](docs/conquest-comparison.md#批量比较)区分直接增援和请求组队，再追查具体关卡。保留截矿与拆基地能实际减压的设计。
-- **后续关卡**　防守反击地图要给进攻方配置能采矿、生产、补防的基地。开局留发展时间，固定波次结束后仍有持续进攻，玩家可以通过打经济、拆工厂或切断路线逐步减压。参考 [生产逻辑](missions/production.py) 和[改图手册](.workbuddy-ai/skills/ra2-map-minimap/references/editing.md#持续生产与补防)。保留小图作为原玩法对照。
+- **后续关卡**　防守反击地图要给进攻方配置能采矿、生产、补防的基地。开局留发展时间，固定波次结束后仍有持续进攻，玩家可以通过打经济、拆工厂或切断路线逐步减压。参考 [生产逻辑](missions/production.py) 和[改图手册](docs/skill/references/editing.md#持续生产与补防)。保留小图作为原玩法对照。
 - **经济与节奏**　新关按玩家选择的战役难度采用[三档经济目标](docs/challenge-comparison.md#后续关卡的经济标准)。玩家开局 8,000，AI 开局 20,000 / 30,000 / 50,000，同量同种矿结算目标为基础值的 1.5 / 2 / 3 倍。核验导出的难度分支和实机结算后再标记实现。对照[挑战任务包](docs/challenge-comparison.md)检查玩家发展、越线反攻和切断生产能否改变战局。
 - **交付**　给用户展示本次导出的 PNG，附同目录的地图链接，标明静态检查与实机结果。默认只在项目中生成，游戏安装和试玩由用户决定。
 - **版本管理**　参见 [README](README.md)。`新关卡/` 整个目录只保留在本地，生成所需的文本参数在 `missions/allied.ini`。修改可复用代码请直接编辑 `ra2map/`、`missions/` 和 `tests/`。不要把本地样图、个人记忆或游戏目录作为构建的必需输入。
-- **后续积累**　新方法跑通后把复现步骤或故障定位写入[改图手册](.workbuddy-ai/skills/ra2-map-minimap/references/editing.md)，格式结论放入[格式记录](.workbuddy-ai/skills/ra2-map-minimap/references/format-notes.md)。易复发的问题在 `tests/test_echo.py` 留回归测试。玩法、成品和试玩情况记在[关卡说明](docs/snow-echo.md)，区分已测试和待验证。
+- **后续积累**　新方法跑通后把复现步骤或故障定位写入[改图手册](docs/skill/references/editing.md)，格式结论放入[格式记录](docs/skill/references/format-notes.md)。易复发的问题在 `tests/test_echo.py` 留回归测试。玩法、成品和试玩情况记在[关卡说明](docs/snow-echo.md)，区分已测试和待验证。
+- **Skill 文档位置**　`.workbuddy-ai/` 整目录不进 Git，本地只保留一个 Skill 发现入口（指向 `docs/skill/SKILL.md`）。要改 Skill 内容直接改 `docs/skill/`，不要再往 `.workbuddy-ai/` 写文档。
