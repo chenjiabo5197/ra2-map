@@ -1,8 +1,10 @@
 """Campaign comparisons use tiny synthetic INI rows, never a local game installation."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from ra2map.campaign_stats import measure
+from ra2map.campaign_stats import compare, measure
 
 
 class CampaignStatsTest(unittest.TestCase):
@@ -56,3 +58,49 @@ class CampaignStatsTest(unittest.TestCase):
         self.m.sec['Actions'] = 'a=1,80,1,team'
         with self.assertRaisesRegex(ValueError, 'Bad action count'):
             measure(self.m)
+
+    def test_empty_editor_slot_must_be_unused(self):
+        self.m.sec['Houses'] += '\n13=House'
+        self.m.sec['Countries'] += '\n13='
+        self.m.sec['House'] = 'NodeCount='
+        self.assertEqual(measure(self.m)['重工'], 1)
+        self.m.objects.append(('Units', 'House', 'HTNK', None, []))
+        with self.assertRaisesRegex(ValueError, 'country at House'):
+            measure(self.m)
+
+    def test_recurring_team_vs_reinforcement(self):
+        self.m.sec['Tags'] = 't=2,deliver,a\nu=2,raid,b'
+        self.m.sec['Events'] = 'a=2,13,0,300,13,0,400\nb=1,13,0,200'
+        r = measure(self.m)
+        self.assertEqual(r['循环调兵触发'], 2)
+        self.assertEqual(r['循环增援触发'], 1)
+        self.assertEqual(r['循环组队触发'], 1)
+        self.assertEqual(r['循环调兵兵种数'], 1)
+        self.assertEqual(r['循环含空中单位'], 1)
+        self.assertEqual(r['其中计时'], 1)
+
+    def test_starting_mcv_and_campaign_modifiers(self):
+        self.m.sec['General'] = 'CampaignMoneyDeltaEasy=5000\nCampaignMoneyDeltaHard=-5000'
+        self.m.objects.append(('Structures', 'Blue House', 'GACNST', None, []))
+        self.m.sec['team'] = 'House=Blue\nTaskForce=squad'
+        self.m.sec['squad'] = '0=1,SMCV'
+        self.m.sec['Events'] = 'a=1,13,0,0\nb=1,32,0,10'
+        r = measure(self.m)
+        self.assertEqual(r['玩家开局双阵营建造厂或基地车'], 1)
+        self.assertEqual(r['玩家开局资金'], 8000)
+        self.assertEqual(r['困难资金修正字段'], -5000)
+        self.m.sec['Events'] = 'a=1,13,0,100\nb=1,32,0,10'
+        self.assertEqual(measure(self.m)['玩家开局双阵营建造厂或基地车'], 0)
+
+    def test_quick_comparison_keeps_same_filename_in_each_pack(self):
+        self.m.sec['Map'] = 'Size=0,0,80,70\nLocalSize=4,5,72,60\nTheater=SNOW'
+        self.m.sec['Structures'] = '0=Red House,NAWEAP,256,30,66'
+        text = '\n'.join(f'[{k}]\n{v}' for k, v in self.m.sec.items())
+        with TemporaryDirectory() as temp:
+            first, second = Path(temp)/'first', Path(temp)/'second'
+            for folder in (first, second):
+                folder.mkdir()
+                (folder/'all01t.map').write_bytes(text.encode('ascii'))
+            rows = list(compare(first, more=[second], quick=True))
+        self.assertEqual([r['分组'] for r in rows], ['first', 'second'])
+        self.assertEqual([r['重工'] for r in rows], [1, 1])

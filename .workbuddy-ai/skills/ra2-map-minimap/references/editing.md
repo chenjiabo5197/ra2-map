@@ -79,6 +79,8 @@ $python = '.\.venv\Scripts\python.exe'
 
 设计新关先看[三档经济目标](../../../../docs/challenge-comparison.md#后续关卡的经济标准)。下面的 `Credits=120` 只描述南湾当前版本。分析本地战役包时，用[对照命令](../../../../docs/challenge-comparison.md#复现统计)生成逐关 CSV。分清触发器所属方、小队所属方和可能整方移交的基地。按触发器去重，同一条里的多次增援不等于多波进攻。
 
+多套任务一起分析可用[批量比较](../../../../docs/conquest-comparison.md#批量比较)。`--quick` 跳过地形与覆盖层解压，适合初筛。标签模式 2 下分别统计动作 4 和动作 7、80，混合触发器会同时计入两类，总数仍按 ID 去重。检查地图内 `[General]` 的难度修正，别从触发器的三个启用位直接推断经济。像《征服》第 9 关的空所属方只在国家项为空、仅有空 `NodeCount` 且未放置对象时略过。
+
 大图用 [Production](../../../../missions/production.py) 将 [GrandBay](../../../../missions/grand_bay.py) 的订单写入地图。后续需要持久战的任务可沿用以下做法。
 
 1. **先铺经济。** `NAREFN` 旁放可通行矿区，`HARV` 的任务字段写 `Harvest`，在矿区边缘留 `TIBTRE01` 钻井。`GrandBay.layout` 在原地形散布之后落位。检查矿车能否到矿、回厂，重工与兵营出口是否畅通。保留一笔启动资金，避免资源枯竭后靠无条件送钱维持压力。

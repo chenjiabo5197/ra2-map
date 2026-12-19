@@ -218,18 +218,14 @@ def terrain_kind(index, theater='SNOW'):
     return 'unknown'
 
 
-class Map:
+class MapMetadata:
+    """Read mission objects and INI sections without unpacking terrain or overlays."""
     def __init__(self, path):
-        text, blocks = read_map(path)
-        self.sec = sections(text)
+        self.sec = sections(Path(path).read_bytes().decode('latin1'))
         props = dict(entries(self.sec['Map']))
         self.w, self.h = map(int, props['Size'].split(',')[2:])
         self.local = tuple(map(int, props.get('LocalSize', props['Size']).split(',')))
         self.theater = props['Theater'].upper()
-        items = parse_tiles(decompress(blocks))
-        self.tiles = {(t['x'], t['y']): t for t in items}
-        if len(items) != len(self.tiles):
-            raise ValueError('duplicate terrain coordinates')
         self.terrain = {cell(k): v for k, v in entries(self.sec.get('Terrain', ''))}
         self.wp = {int(k): cell(v) for k, v in entries(self.sec.get('Waypoints', ''))}
         self.objects = []
@@ -237,6 +233,15 @@ class Map:
             for _, row in entries(self.sec.get(section, '')):
                 f = row.split(',')
                 self.objects.append((section, f[0], f[1], (int(f[3]), int(f[4])), f))
+
+
+class Map(MapMetadata):
+    def __init__(self, path):
+        super().__init__(path)
+        items = parse_tiles(decompress(chunks(self.sec['IsoMapPack5'])))
+        self.tiles = {(t['x'], t['y']): t for t in items}
+        if len(items) != len(self.tiles):
+            raise ValueError('duplicate terrain coordinates')
         self.overlay = {}
         if self.sec.get('OverlayPack', '').strip():
             ids = unpack_overlay(self.sec['OverlayPack'])

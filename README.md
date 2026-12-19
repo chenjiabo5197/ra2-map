@@ -31,7 +31,7 @@ $python = '.\.venv\Scripts\python.exe'
 | [ra2map](ra2map/) | 通用地图读写、坐标投影、地形与覆盖层编解码、PNG 渲染 |
 | [missions](missions/) | 关卡配置、生成器、建筑试放、任务验证和简报绘制 |
 | [tests](tests/) | 读写一致性、通路、地形、增援和胜负条件测试 |
-| [docs](docs/) | [当前关卡玩法](docs/snow-echo.md)、[挑战 24 关对比与经济标准](docs/challenge-comparison.md)和后续任务设计草案 |
+| [docs](docs/) | [当前关卡玩法](docs/snow-echo.md)、[挑战 24 关与经济标准](docs/challenge-comparison.md)、[征服与持续进攻设计](docs/conquest-comparison.md)和后续任务设计草案 |
 | [AGENTS.md](AGENTS.md) 和 [项目 Skill](.workbuddy-ai/skills/ra2-map-minimap/SKILL.md) | AI 接手说明、[改图手册](.workbuddy-ai/skills/ra2-map-minimap/references/editing.md)与格式记录 |
 | `新关卡/` | 本地生成的地图、预览与历史样品，首次构建自动创建 |
 
