@@ -1,0 +1,69 @@
+---
+name: ra2-map-minimap
+description: 修改和生成本项目的红警 2 战役地图，试放建筑，调整地形、资源、出兵与任务触发，检查通路并从 .map 生成 PNG。也适用于只预览或比较已有地图。
+---
+
+# 红警 2 地图修改与预览
+
+从项目根目录运行。当前项目使用 `.venv\Scripts\python.exe`，依赖来自根目录 `requirements.txt`。渲染器只读输入地图。
+
+## 先区分任务
+
+- **修改生成的关卡**　读[改图手册](references/editing.md)，从对应版本的 Python 配置入手。先用 `probe_echo.py` 在临时目录试跑，再用 `build_echo.py` 导出正式地图和预览。新增敌军建筑有可直接执行的[试放实例](references/editing.md#试放苏军建筑)。
+- **仅看图、比对外部文件**　跳到[任意地图](#任意地图)。`build_echo.py` 从项目模板重建任务，不能用来保留用户给的任意地图内容。
+- **研究压缩、坐标、地形错位**　读[格式记录](references/format-notes.md)，实际读写库在 `ra2map/maplib.py`。早期实验笔记含已淘汰的解析方式。
+
+## 第一关
+
+用户偏好大地图，先防守、后反击。当前预览版为“雪原回声 · 南湾防线”大地图版，地图 168 × 180，可玩范围 156 × 160。布局和资源在 `missions/grand_bay.py`，波次沿用 `missions/south_bay.py`，通用生成逻辑在 `missions/snow_echo.py`。
+
+~~~powershell
+.\.venv\Scripts\python.exe -B -X utf8 -m missions.build_echo --large
+.\.venv\Scripts\python.exe -B -X utf8 -m missions.verify_echo --large
+~~~
+
+输出目录为 `新关卡/01-雪原回声-大地图防守反击/`。总览用 `作战简报.png`，调整苏军优先展示 `苏军据点.png`，调整基地用 `南湾防线.png`，附同目录的 `preview.png` 和 `all01t.map`。用户先看图确认，再自行进游戏测试。
+
+### 南湾防线小图版
+
+用户指定原尺寸的南湾防线时，用以下命令生成和检查。
+
+```powershell
+.\.venv\Scripts\python.exe -B -X utf8 -m missions.build_echo --defense
+.\.venv\Scripts\python.exe -B -X utf8 -m missions.verify_echo --defense
+```
+
+默认先展示 `新关卡/01-雪原回声-防守反击/南湾防线.png`，附同一目录下的 `作战简报.png`、`preview.png` 和 `all01t.map`。不要把不同版本的图和地图配对。仍由用户先看预览，再自行安装试玩。
+
+### 环湖公路原版
+
+调整“雪原回声”原版时编辑 `missions/snow_echo.py`，用下列命令生成独立地图并从写出的文件读回、检查和出图。
+
+```powershell
+.\.venv\Scripts\python.exe -B -X utf8 -m missions.build_echo
+```
+
+默认展示 `新关卡/01-雪原回声/作战简报.png`，附无标注的 `preview.png` 和地图文件链接。原来的 `新关卡/all01t.map` 是早期样图，勿混用。同名输出会更新。保持游戏目录不变，先由用户确认预览。
+
+## 任意地图
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+$map = '.\新关卡\01-雪原回声-大地图防守反击\all01t.map'   # 或换成用户指定的地图
+& $python -X utf8 -m ra2map.render_minimap $map '.\样图全图.png' --scale 6
+& $python -X utf8 -m ra2map.render_minimap $map '.\样图部署.png' --local --scale 12
+& $python -X utf8 -m ra2map.render_minimap $map '.\样图地形.png' --local --terrain-only --scale 12
+```
+
+- 默认输出整图，比例为 4。可选 `--scale 2..40`，单图最多 4800 万像素。
+- `--local` 按 LocalSize 裁切，查看可玩区域。比较图片时两侧参数要相同。
+- `--terrain-only` 隐藏建筑和部队，保留地形、覆盖物与树木。
+- `--viewport` 只画示意框。默认关闭，避免误认成游戏镜头。
+- 脚本报告地形总数和未分类数量。覆盖层解码错误会停止，勿用截断或猜测的数组代替。
+- 若附带游戏截图，先裁到实际雷达范围再比较阵营分布。留意截图可能已有移动、迷雾、视口和颜色差异。
+
+## 解释预览
+
+坐标、阵营归属、地形编号、高度、树木、矿区和初始单位均读自文件。使用自绘图标、近似占地和地貌颜色。SNOW 支持最完整，其他剧场只识别常见编号。默认不叠加触发器和动态寻路。简报中的虚线根据本关增援路点估算。
+
+每个地形记录都参与绘制，保留半格位置。矿区使用两份 512×512 的覆盖层，树木来自 Terrain。详细算法、数据范围和核验方法见 [格式记录](references/format-notes.md)。

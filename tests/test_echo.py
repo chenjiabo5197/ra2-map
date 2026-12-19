@@ -1,0 +1,193 @@
+"""Offline regression tests for the packaged map, renderer, and mission rules."""
+from pathlib import Path
+from collections import Counter
+from tempfile import TemporaryDirectory
+import unittest
+
+from missions.snow_echo import OUTPUT_ROOT, Mission, generate, W, H, LOCAL, xy
+from missions.grand_bay import GrandBay
+from missions.probe_echo import candidates, trial
+from missions.south_bay import SouthBay
+from missions.verify_echo import verify
+from ra2map import maplib as ml, render_minimap as rm
+
+
+class EchoTest(unittest.TestCase):
+    def setUp(self):
+        d = TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.path = Path(d.name)/'echo.map'
+
+    def test_overlay(self):
+        full = bytearray(range(256))*1024
+        self.assertEqual(ml.unpack_overlay(ml.pack_overlay(full)), full)
+        # A short literal, relative copy, two absolute copies and fill.
+        codes = bytes([130,65,66,16,2,192,0,0,255,3,0,1,0,254,4,0,88,128])
+        self.assertEqual(ml.lcw_decode(codes,16),b'ABABABABABABXXXX')
+        with self.assertRaises(ValueError):
+            ml.lcw_decode(bytes([0,0,128]),3)
+        with self.assertRaises(ValueError):
+            ml.unpack_overlay('1=AAAA')
+
+    def test_map_round_trip(self):
+        # A clean checkout has no maps. Also exercise the historical sample if installed.
+        source = self.path.with_name('generated.map')
+        generate(source)
+        sample = OUTPUT_ROOT / '对照测试' / 'A_完全原始.map'
+        for path in (source,sample) if sample.is_file() else (source,):
+            with self.subTest(source=path.name):
+                m = ml.Map(path)
+                if path==sample:
+                    self.assertEqual(len(m.tiles),8330)
+                    self.assertEqual(len(m.overlay),8)
+                    self.assertEqual(m.overlay[93,110],(30,3))
+                    self.assertEqual(rm.render(m).size,(240,280))
+                    self.assertEqual(rm.render(m,4,True).size,(212,220))
+                data = path.read_bytes().replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')
+                self.path.write_bytes(data)
+                text,blocks = ml.read_map(self.path)
+                ml.write_map(self.path,text,ml.compress(ml.decompress(blocks)))
+                actual = ml.Map(self.path)
+                self.assertEqual(actual.tiles,m.tiles)
+                self.assertEqual(actual.objects,m.objects)
+                self.assertEqual(actual.overlay,m.overlay)
+
+    def test_half_rows(self):
+        generate(self.path)
+        m = ml.Map(self.path)
+        p = next(q for q in m.tiles if sum(q)%2==0 and m.inside(q) and m.kind(q)=='snow')
+        before = rm.render(m,6,terrain_only=True)
+        m.tiles[p]['index']=314
+        after = rm.render(m,6,terrain_only=True)
+        self.assertNotEqual(before.getpixel(rm.pixels(m,p,6)),after.getpixel(rm.pixels(m,p,6)))
+
+    def test_flak_tracks_escort_instead_of_loading_armor(self):
+        generate(self.path)
+        original = self.path.read_bytes()
+        data = ml.Map(self.path)
+        escorts = []
+        for _,key in ml.entries(data.sec['TeamTypes']):
+            team = dict(ml.entries(data.sec[key]))
+            force = dict(ml.entries(data.sec[team['TaskForce']]))
+            if not any(v.endswith(',HTK') for v in force.values()):
+                continue
+            escorts.append(team['Name'])
+            with self.subTest(wave=team['Name']):
+                self.assertEqual(team['Full'], 'no')
+                block = data.sec[key].encode('latin1')
+                self.path.write_bytes(original.replace(block, block.replace(b'Full=no', b'Full=yes')))
+                with self.assertRaisesRegex(ValueError, 'HTK escorts require Full=no'):
+                    verify(self.path)
+        self.assertEqual(escorts, ['Wave 2','Wave 3','Wave 4'])
+
+    def test_mission(self):
+        mission=generate(self.path)
+        data,paths,times=verify(self.path)
+        self.assertEqual((mission.tiles,mission.ore,mission.trees),(data.tiles,data.overlay,data.terrain))
+        self.assertEqual(len(paths),6)
+        self.assertEqual(rm.render(data,4,True).size,(LOCAL[2]*4,LOCAL[3]*4))
+        self.assertEqual(rm.render(data).size,(W*4,H*4))
+        first=self.path.read_bytes()
+        generate(self.path)
+        self.assertEqual(self.path.read_bytes(),first)
+        for old,new in [(b'36,0,2,32,0,10',b'36,0,1,32,0,10'),(b'80,1,03030000',b'80,1,03999999')]:
+            with self.subTest(old=old):
+                self.path.write_bytes(first.replace(old,new))
+                with self.assertRaises(ValueError):
+                    verify(self.path)
+
+    def test_defense_routes_and_reserve(self):
+        mission = generate(self.path, SouthBay)
+        data, paths, times = verify(self.path, defense=True)
+        self.assertEqual(data.tiles, mission.tiles)
+        self.assertEqual(data.overlay, mission.ore)
+        self.assertTrue(all(route[-2:]==[11,6] for route in paths))
+        self.assertTrue(min(times)>min(t for t,_,_ in Mission.waves))
+        self.assertTrue(all(b-a>=130 for a,b in zip(sorted(times),sorted(times)[1:])))
+        original = self.path.read_bytes()
+        for old,new,error in [
+                (b'54,2,01000010',b'54,2,01000011','wrong reinforcement cutoff'),
+                (b'1,13,0,960',b'1,13,0,720','reserve timing'),
+                (b'0=2,SREF',b'0=1,SREF','allied reserve'),
+                (b'Full=no',b'Full=yes','HTK escorts require Full=no')]:
+            with self.subTest(old=old):
+                self.assertIn(old, original)
+                self.path.write_bytes(original.replace(old,new,1))
+                with self.assertRaisesRegex(ValueError,error):
+                    verify(self.path,defense=True)
+
+    def test_defense_no_back_door(self):
+        generate(self.path, SouthBay)
+        text,blocks = ml.read_map(self.path)
+        tiles = ml.parse_tiles(ml.decompress(blocks))
+        # Carve a path through the western bay. The check must catch even this narrow detour.
+        for t in tiles:
+            u,v = ml.project(t['x'],t['y'],W)
+            if 14<=u<=15 and 54<=v<=72:
+                t.update(index=0,sub=0,level=0)
+        ml.write_map(self.path,text,ml.compress(ml.serialize_tiles(tiles)))
+        with self.assertRaisesRegex(ValueError,'land detour'):
+            verify(self.path,defense=True)
+
+    def test_large_south_bay(self):
+        mission = generate(self.path, GrandBay)
+        data, paths, times = verify(self.path, large=True)
+        self.assertEqual(data.local[2:], (2*LOCAL[2],2*LOCAL[3]))
+        self.assertEqual(len(data.tiles),60300)
+        self.assertEqual((data.tiles,data.overlay,data.terrain),
+                         (mission.tiles,mission.ore,mission.trees))
+        self.assertEqual(sorted(times),[t for t,_,_ in SouthBay.waves])
+        self.assertTrue(all(route[-2:]==[11,6] for route in paths))
+        self.assertEqual(rm.render(data,4,True).size,(624,640))
+        # Corrupt the exported terrain to catch edge detours and blocked plots.
+        text,blocks = ml.read_map(self.path)
+        for issue in ('land detour','rear expansion plot obstructed','convoy route too narrow'):
+            with self.subTest(issue=issue):
+                tiles = ml.parse_tiles(ml.decompress(blocks))
+                for t in tiles:
+                    p = t['x'],t['y']
+                    u,v = ml.project(*p,data.w)
+                    if issue=='land detour' and 22<=u<=23 and 100<=v<=140:
+                        t.update(index=0,sub=0,level=0)
+                    if issue=='rear expansion plot obstructed' and p==xy(64,151,data.w):
+                        t.update(index=314,sub=0,level=0)
+                    if issue=='convoy route too narrow' and p==(data.wp[1][0]+2,data.wp[1][1]):
+                        t.update(index=314,sub=0,level=0)
+                ml.write_map(self.path,text,ml.compress(ml.serialize_tiles(tiles)))
+                with self.assertRaisesRegex(ValueError,issue):
+                    verify(self.path,large=True)
+
+    def test_outposts_preserve_the_rest_of_the_mission(self):
+        class BeforeExpansion(GrandBay):
+            outposts = ()
+
+        generate(self.path,BeforeExpansion)
+        before = ml.Map(self.path)
+        generate(self.path,GrandBay)
+        after = ml.Map(self.path)
+        self.assertEqual({s for s in before.sec.keys() | after.sec.keys()
+                          if before.sec.get(s)!=after.sec.get(s)}, {'Structures','IsoMapPack5'})
+        self.assertEqual({p:t for p,t in before.tiles.items() if ml.project(*p,before.w)[1]>=73},
+                         {p:t for p,t in after.tiles.items() if ml.project(*p,after.w)[1]>=73})
+        def soviet_buildings(m):
+            return Counter(n for k,h,n,_,_ in m.objects if k=='Structures' and h=='Russians House')
+        delta = soviet_buildings(after)-soviet_buildings(before)
+        self.assertEqual(delta,Counter(n for n,_,_ in GrandBay.outposts))
+        self.assertTrue({'NACNST','NAWEAP','NADEPT','NAREFN','NAHAND','NARADR'}<=delta.keys())
+        self.assertTrue(all(delta[name]==0 for name in ('NATECH','NANRCT','NAPOWR')))
+
+    def test_trial_and_site_selection(self):
+        base = GrandBay()
+        base.layout()
+        with self.assertRaisesRegex(ValueError,'occupied'):
+            base.foundation('NAHAND',*base.points[7])
+        site = next(candidates(base,'NAHAND',41,48))
+        counts,waves = trial(GrandBay,[site])
+        self.assertEqual(waves,6)
+        self.assertEqual(counts['NAHAND'],1+sum(n=='NAHAND' for n,_,_ in
+                                                 [*base.defenses,*base.outposts]))
+        self.assertNotIn(site,GrandBay.outposts)
+
+
+if __name__=='__main__':
+    unittest.main(verbosity=2)

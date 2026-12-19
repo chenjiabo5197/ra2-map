@@ -1,0 +1,90 @@
+# 红警 2 改图手册
+
+适用项目里的盟军第一关「雪原回声」。命令在项目根目录用 PowerShell 运行。需要修改外来的手工地图时，先读[格式记录](format-notes.md)并保留输入文件。生成器读取 [allied.ini](../../../../missions/allied.ini) 中的阵营、光照与基础设置，重新构造地形、对象和任务。克隆后可以直接生成，不需要任何原始地图。
+
+## 选对版本
+
+| 版本 | 配置类 | 命令参数 | `新关卡/` 下的输出目录 |
+|---|---|---|---|
+| 南湾大图，当前使用 | [GrandBay](../../../../missions/grand_bay.py) | `--large` | `01-雪原回声-大地图防守反击` |
+| 南湾小图 | [SouthBay](../../../../missions/south_bay.py) | `--defense` | `01-雪原回声-防守反击` |
+| 环湖公路 | [Mission](../../../../missions/snow_echo.py) | 不带参数 | `01-雪原回声` |
+
+三个目录内的地图都叫 `all01t.map`。`新关卡/all01t.map` 是早期样图。先确认用户说的版本及是否有手工改动。只预览时直接用 [render_minimap.py](../../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。
+
+## 最短流程
+
+本机使用 Windows、Python 3.13、`python-lzo`、Pillow 和微软雅黑。若没有 `.venv`，用本机的 Python 3.13 运行 `python -m venv .venv`，再用 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`。已有环境直接执行以下命令。
+
+~~~powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -B -X utf8 -m missions.verify_echo --large
+& $python -B -X utf8 -m missions.probe_echo --large
+~~~
+
+`verify_echo.py` 检查**磁盘上的成品**，若尚无成品从第二条开始。`probe_echo.py` 将**当前源码**生成到临时目录，读回校验并统计初始苏军建筑，退出即清理。两者可能对应不同版本。修改源码后再跑一次试生成，通过后执行以下步骤。任一命令失败就先修复，避免把上次成功的图当成本次结果。
+
+~~~powershell
+& $python -B -X utf8 -m unittest discover -v
+& $python -B -X utf8 -m missions.build_echo --large
+& $python -B -X utf8 -m missions.verify_echo --large
+~~~
+
+[生成脚本](../../../../missions/build_echo.py) 在临时目录里生成、读回校验和画图，全部完成后逐个替换所选目录的同名文件。试生成和正式导出共用 [checked_generate](../../../../missions/verify_echo.py)。只改一版时，试放、生成和检查使用同一个版本参数。单元测试覆盖所有版本，无需版本参数。
+
+## 试放苏军建筑
+
+本次实例把大图的苏军建筑从 38 座增加到 72 座。新增的 34 个落点都在 `GrandBay.outposts`，按西岸、东岸、北岭和实验室分组。下面是在扩建版上继续试放的例子，**没有**把示例里的两座建筑写进成品。
+
+~~~powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -B -X utf8 -m missions.probe_echo --large --suggest NAHAND 41 48
+& $python -B -X utf8 -m missions.probe_echo --large --add NAHAND 39 46 --add NARADR 125 54
+~~~
+
+1. `41,48` 已有西岸重工。`--suggest` 在中心附近各方向 8 个预览坐标内找最多 6 个空位，避开保护区并尽量留周边净空。候选坐标只表示能放下建筑。改过其他数据后建议可能变化。
+2. `--add` 可重复，组合使用会核验同一份临时地图。当前示例应报 74 座苏军建筑、6 波进攻。若同时使用 `--suggest`，工具只在试放后的布局上找空位，需要去掉 `--suggest` 才会跑完整检查。
+3. 想保留时，把通过测试的元组如 `('NAHAND',39,46)` 写入所选类的 `outposts`，然后按最短流程导出。若该类只继承了空的 `outposts`，就在该类新增列表。已写入的坐标再次传给 `--add` 会报占用。
+4. 需要搜一批空位时复用 [probe_echo.py](../../../../missions/probe_echo.py) 中的 `candidates`。先对实例调用一次 `layout()`，为选中的候选调用 `mission.structure(RED,*site)` 占位，再找下一个。最后把整组传给 `trial(GrandBay, additions)` 验证。建议列表并不保证互相兼容。
+
+`outposts` 在原建筑、树木和矿区选址之后、地表过渡之前落位，因此能保留随机分布。本次对照测试检查扩建前后只有 `Structures` 和 `IsoMapPack5` 两段变化，且 `v≥73` 的地形逐格不变。若新需求要调整南部或任务，先明确影响范围，再同步调整这项回归断言。
+
+## 按需求定位代码
+
+| 目标 | 优先修改 | 关联检查 |
+|---|---|---|
+| 加普通苏军建筑，保留林矿 | `outposts` | 试放整组，看 `苏军据点.png` |
+| 重新布置敌我基地和民房 | `defenses`、`base`、`neutral` | 这些位置先于随机散布，可能改变其他区域的树和矿 |
+| 调兵与开局资金 | `armor`、`patrols`、`dogs`、`vehicles`、`infantry`、`credits` | `patrols` 会在 `u+1` 再放一名防空步兵。检查单位和建筑出口 |
+| 改矿、树、可建区 | `deposits`、`forests`、`tree_zone`、`protected`、`expansion_plots` | 矿区元组为 `(u,v,半径,是否宝石)`。保护区限制随机散布，显式摆放仍需检查 |
+| 道路、海岸、高地 | `highways`、`river`、`ridges`、`landscape` | 保留完整子格、岸线和高度。检查 `地形与资源.png`、`完整地图.png` |
+| 改波次和反击援军 | `waves`、`reserve`、`approaches`、`points` | `GrandBay` 复用 `SouthBay` 的波次和路线编号。只改大图时在子类定义新列表，避免直接修改共用列表 |
+| 改任务胜负、断援 | `Mission.triggers_for_mission` 和 `write` | 同步更新 `verify_echo.py` 的任务约束、`test_echo.py` 的破坏性样例、简报及关卡说明 |
+
+### 坐标与占地
+
+- 配置里用整张预览图的 `(u,v)`，向右和向下增大。大图 `LocalSize=(6,10,156,160)`。局部图左上格是 `(6,10)`，简报还带页边，不要直接用截图像素。`rm.pixels` 对应渲染中心，`ml.project` 把原始格投影回预览。
+- `xy(u,v,mission.width)` 得到 `(u+v+1, width-u+v)`，`uv(p,mission.width)` 反算。省略宽度会按 84 计算，大图要传 168。包含半格的原始地形都要保留。地形、建筑、单位和路点共用原始格坐标。`[Structures]` 写的是占地起点，配置给的是摆放中心，交给 `foundation` 换算。
+- 新增建筑类型时，先从对应游戏版本的地图或规则确认 ID。把保守逻辑占地加入 `snow_echo.FOUNDATIONS`，把预览尺寸加入渲染器 `FOOTPRINT`。两者允许不同，逻辑占地可包含出车空间。苏军试放类型还需补 `probe_echo.SUPPORT` 和 `build_echo.enemy_detail` 的图例。已有的唯一实验室和三座核反应堆走任务标签逻辑。
+- 扩大地图要同时处理 `width/height/local`、地形覆盖范围、全部路点、建筑、矿区和预览裁切。密集格数是 `(2W-1)×H`，当前生成器要求 `W+H≤512`。南湾大图放大了可玩范围，入口和建筑占地保持原尺度。使用新尺寸时同步调整检查中的尺寸、通路范围和版面标注。
+
+### 当前南湾任务约定
+
+- 敌军两路依次走 `0→1→2→11→6`、`3→4→5→11→6`。6 是单入口，11 是北岸汇合点。盟军援军走 `12→13`。98、99 在起始视野附近。7、8、9、10 对应西、东、北反应堆和实验室。
+- `waves` 每项为 `(事件13参数, 出生路点, [(数量,单位ID), ...])`。参数控制触发时间，抵达时间还取决于行军和游戏速度。每波有独立的 `TaskForce`、`ScriptType`、`TeamType`。动作 80 叫援军，带防空履带车 `HTK` 的护航小队设置 `Full=no`，防止坦克被预装入车。本项目有相应反例测试。
+- 反应堆毁坏后设置变量 0、1、2。东西两座各用动作 54 关闭该侧尚未触发的波次。胜利要求三变量成立且玩家拥有实验室。事件 32 使用本项目原版建筑顺序中的索引 10，模组需复核。实验室被毁或玩家全灭判负。扩建保持三处供电目标和一座实验室，未追加自动出兵逻辑。
+- `verify_gate` 封闭入口后允许八方向、忽略地形装饰与边界，只让深水阻断，检查能否绕后。实际通路按四邻域避开悬崖、岸线、树和建筑。`wide_track` 验证北部三路及东西汇合前的 5×5 净空，入口窄口另验。地图连通和游戏内整队寻路要分开验证。
+
+## 定位问题与交付
+
+| 现象 | 优先检查 |
+|---|---|
+| `occupied`、`ore or tree`、`terrain` | 报错同时给出原始 XY 和预览 UV。移动整栋建筑，再用 `--suggest`、`--add` 验证 |
+| `land detour`、`convoy route too narrow`、`blocked crossing` | 查看水面是否延伸到地图外缘、路点和车队两侧的净空。检查实际地形，保留与需求相符的验证 |
+| `isolated ore`、`unreachable` | 找被湖岸、建筑、悬崖或树围死的格子。比较旧版时留意固定随机种子也可能因调用次序变化而重新散布 |
+| `wrong reinforcement cutoff` 或 `HTK escorts require Full=no` | 追踪动作指向的队伍、编组、路线与波次编号，检查修改是否影响其他版本 |
+| 图和成品不一致 | 检查输出目录和最后一次生成的退出码。读回同一个文件，核对裁切、比例、`W` 和半格投影 |
+
+看本次导出的图。`作战简报.png` 看路线和目标，`南湾防线.png` 看入口、油井及后方空间，`苏军据点.png` 看实际苏军建筑数量与位置，`preview.png` 是无标注可玩区域。给用户同目录的地图链接，默认在预览交付处停下。无需启动游戏或改写游戏目录。
+
+记录新经验时写清适用版本、复现命令、改动入口、检查结果和剩余实测项。地图压缩、落点、连通、触发引用和胜利组合可离线验证。能否载入、岸线拼接、供电、矿车与坦克寻路、实际波次和胜负效果仍需游戏测试。

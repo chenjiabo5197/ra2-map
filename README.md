@@ -1,0 +1,52 @@
+# 红警 2 战役地图工具
+
+用 Python 生成、检查和预览红警 2 单人任务地图。当前可生成「雪原回声」的三个版本。地图所需的基础设置保存在 [allied.ini](missions/allied.ini)，首次生成无需原始地图或游戏目录。
+
+## 从新仓库生成大地图
+
+以下命令在仓库根目录用 PowerShell 运行。已验证的环境为 Windows、Python 3.13 和微软雅黑字体。已有 `.venv` 时可跳过创建环境。
+
+~~~powershell
+python -m venv .venv
+$python = '.\.venv\Scripts\python.exe'
+& $python -m pip install -r requirements.txt
+& $python -X utf8 -m missions.build_echo --large
+& $python -X utf8 -m missions.verify_echo --large
+~~~
+
+先看 `新关卡/01-雪原回声-大地图防守反击/作战简报.png`。同目录还有 `南湾防线.png`、`苏军据点.png`、`preview.png` 和 `all01t.map`。脚本只更新所选版本的项目输出，不会安装地图或启动游戏。
+
+| 参数 | 版本 | 地图尺寸 | 本地目录 |
+|---|---|---|---|
+| `--large` | 南湾大图，防守反击 | 168 × 180 | `新关卡/01-雪原回声-大地图防守反击/` |
+| `--defense` | 南湾小图，防守反击 | 84 × 90 | `新关卡/01-雪原回声-防守反击/` |
+| 不传版本参数 | 环湖公路 | 84 × 90 | `新关卡/01-雪原回声/` |
+
+## 项目结构
+
+| 路径 | 内容 |
+|---|---|
+| [ra2map](ra2map/) | 通用地图读写、坐标投影、地形与覆盖层编解码、PNG 渲染 |
+| [missions](missions/) | 关卡配置、生成器、建筑试放、任务验证和简报绘制 |
+| [tests](tests/) | 读写一致性、通路、地形、增援和胜负条件测试 |
+| [docs](docs/) | [当前关卡玩法](docs/snow-echo.md)与后续任务设计草案 |
+| [AGENTS.md](AGENTS.md) 和 [项目 Skill](.workbuddy-ai/skills/ra2-map-minimap/SKILL.md) | AI 接手说明、[改图手册](.workbuddy-ai/skills/ra2-map-minimap/references/editing.md)与格式记录 |
+| `新关卡/` | 本地生成的地图、预览与历史样品，首次构建自动创建 |
+
+## 修改与验证
+
+修改大图先看 [grand_bay.py](missions/grand_bay.py)。以下命令可在临时目录检查布局、试放建筑、运行所有版本的测试，或单独渲染已有地图。
+
+~~~powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -X utf8 -m missions.probe_echo --large
+& $python -X utf8 -m missions.probe_echo --large --suggest NAHAND 41 48
+& $python -X utf8 -m unittest discover -v
+& $python -X utf8 -m ra2map.render_minimap '.\新关卡\01-雪原回声-大地图防守反击\all01t.map' '.\预览.png' --local --scale 10
+~~~
+
+静态检查会从地图文件读回数据，验证地形、通路和触发逻辑。载入、出兵节奏和实际寻路仍需进游戏测试。
+
+## Git 保存范围
+
+提交生成逻辑、布局坐标、配置、测试、依赖清单与文档。地图、预览图、游戏存档、虚拟环境和个人工作记录由 [.gitignore](.gitignore) 排除。对成品的手工修改不会自动写回代码，重新生成前请另存或将改动同步到 `missions/`。

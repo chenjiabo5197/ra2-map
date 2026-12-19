@@ -1,0 +1,278 @@
+"""Static checks against the actual exported mission, independent of the generator's in-memory state."""
+from collections import Counter, deque
+from itertools import product
+from ra2map import maplib as ml
+from .snow_echo import FOUNDATIONS, box, generate, OUT, W, H, LOCAL
+
+
+def require(test, message):
+    if not test:
+        raise ValueError(message)
+
+
+def groups(row, width):
+    count,*items = row.split(',')
+    require(len(items)==int(count)*width, f'bad argument count {row}')
+    return [tuple(items[i:i+width]) for i in range(0,len(items),width)]
+
+
+def around(p):
+    x,y = p
+    return [(x+1,y),(x-1,y),(x,y+1),(x,y-1)]
+
+
+def wide_track(land):
+    """Centers with 5 by 5 clearance from static obstacles in raw map cells."""
+    return {(x,y) for x,y in land if all(q in land for q in box(x-2,y-2,5,5))}
+
+
+def flood(passable, start):
+    require(start in passable, f'blocked starting point {start}')
+    seen = {start}
+    todo = deque([start])
+    while todo:
+        for q in around(todo.popleft()):
+            if q in passable and q not in seen:
+                seen.add(q)
+                todo.append(q)
+    return seen
+
+
+def verify_gate(m, land, buildings):
+    # Give a hypothetical flanking unit every advantage: it can move diagonally and
+    # ignore buildings, cliffs, shores, trees and LocalSize. Only deep water stops it.
+    start = m.wp[98]
+    gx,gy = ml.project(*m.wp[6],m.w)
+    def pos(p):
+        u,v = ml.project(*p,m.w)
+        return u-gx,v-gy
+    outside_gate = {p for p in m.tiles if m.kind(p)!='water' and
+                    not (-5<=pos(p)[0]<=6 and -1.5<=pos(p)[1]<=.5)}
+    home = {start}
+    todo = [start]
+    while todo:
+        x,y = todo.pop()
+        for q in box(x-1,y-1,3,3):
+            if q in outside_gate and q not in home:
+                home.add(q)
+                todo.append(q)
+    require(all(m.wp[i] not in home for i in (0,3,11)), 'land detour around the gate')
+    require(all(m.wp[i] in home for i in (12,13)), 'reserve arrives outside base')
+    # In the real layout, keep a central column clear even with both pillboxes standing.
+    width = Counter(v for u,v in map(pos,land) if abs(u)<=1.5)
+    for v in range(-12,19):
+        require(width[v/2]>=3, f'narrow or obstructed gate at {gy+v/2}')
+    safe = flood({p for p in land if pos(p)[1]>=2}, start)
+    clear = land - {p for kind,_,_,p,_ in m.objects if kind!='Structures'}
+    reserve_path = flood(clear,m.wp[12])
+    require(all(m.wp[i] in reserve_path for i in (13,6,11)), 'reserve blocked by initial units')
+    for i in (0,3,12):
+        x,y = m.wp[i]
+        require(set(box(x-2,y-2,5,5))<=clear, f'spawn zone blocked at waypoint {i}')
+    for name,cells,_ in buildings:
+        if name in {'GACNST','GAREFN','GAWEAP','GAPILE','GAPOWR','GAAIRC'}:
+            require(cells<=home and any(q in safe for p in cells for q in around(p)),
+                    f'{name} is outside the defended area')
+    rear_ore = [idx for p,(idx,_) in m.overlay.items() if p in safe]
+    require(rear_ore.count(30)>=20 and len(rear_ore)-rear_ore.count(30)>=110, 'rear resources')
+    defenders = Counter(n for kind,house,n,p,_ in m.objects if house=='Alliance House')
+    for name,count in {'ATESLA':2,'GAPILL':2,'CMIN':2,'GAREFN':2,'GAWEAP':1,'GAPOWR':3}.items():
+        require(defenders[name]>=count, f'missing base support {name}')
+    for kind,house,n,p,_ in m.objects:
+        if house=='Russians House':
+            require(p not in home,'enemy behind defensive line')
+        if n=='CMIN':
+            require(p in safe,'miner outside gate')
+        if n in ('ATESLA','GAPILL') and house=='Alliance House':
+            require(abs(pos(p)[0])<=3 and 0<=pos(p)[1]<=5,'defense away from gate')
+    return safe
+
+
+def verify(path, *, defense=False, large=False):
+    defense = defense or large
+    m = ml.Map(path)
+    sec = lambda name:dict(ml.entries(m.sec[name]))
+    size = (168,180,(6,10,156,160)) if large else (W,H,LOCAL)
+    require((m.w,m.h,m.local,m.theater)==(*size,'SNOW'),'unexpected map properties')
+    require(len(m.tiles)==(m.w*2-1)*m.h,'terrain count')
+    for p,t in m.tiles.items():
+        u,v = ml.project(*p,m.w)
+        require(0<=u<=m.w-1 and 0<=v<m.h and m.kind(p)!='unknown',f'bad tile {t}')
+    require(set(m.terrain).isdisjoint(m.overlay),'tree on ore')
+    require(all(p in m.tiles and m.inside(p) for p in (*m.terrain,*m.overlay,*m.wp.values())),
+            'object outside playable area')
+    require(all((idx==30 or 102<=idx<=113) and 0<=f<=11 for idx,f in m.overlay.values()),'resource encoding')
+    require(sec('Basic')['Player']=='Alliance House' and sec('Alliance House')['PlayerControl']=='yes'
+            and sec('Alliance House')['Credits']==('80' if defense else '60'),'wrong player')
+    require(sec('NANRCT')['Capturable']=='no' and sec('NATECH')['Capturable']=='yes','objective rules')
+    require(sec('Basic')['NextScenario']=='','unexpected campaign link')
+    require(not any(key in m.sec for key in ['CellTags','Digest']),'obsolete sections')
+    for house in sec('Houses').values():
+        require(sec(house)['NodeCount']=='0','stale AI base plan')
+    # Occupancy is conservative. A tree and the entire shore are barriers for this check.
+    land = {p for p,t in m.tiles.items() if m.inside(p) and t['level']==0
+            and m.kind(p) not in {'shore','water','cliff','unknown'}} - m.terrain.keys()
+    occupied = set()
+    buildings = []
+    units = []
+    for kind,house,name,p,f in m.objects:
+        require(house in sec('Houses').values(),f'unknown house {house}')
+        if kind=='Structures':
+            cells = set(box(*p,*FOUNDATIONS[name]))
+            buildings.append((name,cells,f[6]))
+            land -= cells
+        else:
+            cells = {p}
+            units.append((name,p))
+        require(not cells & occupied, f'overlap at {name} {p}')
+        require(not cells & m.terrain.keys() and not cells & m.overlay.keys(), f'blocked {name}')
+        require(all(m.inside(c) and m.tiles[c]['level']==0 and m.kind(c) not in ('water','cliff','shore')
+                    for c in cells),f'bad foundation {name}')
+        occupied.update(cells)
+    start = next(p for name,p in units if name=='ENGINEER')
+    reachable = flood(land,start)
+    for name,footprint,_ in buildings:
+        require(any(n in reachable for p in footprint for n in around(p)),f'unreachable {name}')
+    require(all(p in reachable for _,p in units),'isolated unit')
+    require(all(p in reachable for p in m.overlay),'isolated ore')
+    if defense:
+        safe = verify_gate(m, land, buildings)
+        if large:
+            from .grand_bay import GrandBay
+            for left,right,top,bottom in GrandBay.expansion_plots:
+                plot = {p for p in m.tiles if left<=ml.project(*p,m.w)[0]<=right
+                        and top<=ml.project(*p,m.w)[1]<=bottom}
+                require(plot<=safe and plot.isdisjoint(occupied) and plot.isdisjoint(m.overlay)
+                        and all(m.kind(p) in ('snow','grass') for p in plot),
+                        'rear expansion plot obstructed')
+    # The two roads and central causeway are checked independently, no edge bypass.
+    top,bottom = (66,102) if large else (33,52)
+    lanes = [(28,57,52),(78,90,84),(102,144,139)] if large else [(11,24,18),(32,41,36),(51,65,57)]
+    coords = {p:ml.project(*p,m.w) for p in (wide_track(land) if large else land)}
+    if large:
+        for origin,lo,hi in [(0,6,85),(3,79,161)]:
+            side = {p for p,(u,v) in coords.items() if lo<=u<=hi and v<=114}
+            route = flood(side,m.wp[origin])
+            require(all(m.wp[i] in route for i in (origin+1,origin+2,11)),
+                    f'convoy route too narrow from {origin}')
+    for lo,hi,a in lanes:
+        strip = {p for p,(u,v) in coords.items() if lo<=u<=hi and top<=v<=bottom}
+        require(strip, f'missing crossing {a}')
+        entry = min(strip,key=lambda p:abs(coords[p][0]-a)+abs(coords[p][1]-top-1))
+        require(coords[entry][1]<top+3 and any(coords[p][1]>=bottom-2 for p in flood(strip,entry)),
+                f'blocked crossing {a}')
+
+    tags, triggers, events, actions = map(sec,['Tags','Triggers','Events','Actions'])
+    require(triggers.keys()==events.keys()==actions.keys()=={v.split(',')[2] for v in tags.values()},
+            'unmatched trigger sections')
+    require(len(tags)==len(triggers)==(14 if defense else 13),'trigger count')
+    ev = {k:groups(v,3) for k,v in events.items()}
+    ac = {k:groups(v,8) for k,v in actions.items()}
+    for k,v in triggers.items():
+        require(v.split(',')[0] in sec('Countries').values(),f'unknown trigger owner {k}')
+        require(v.split(',')[3:7]==['0','1','1','1'],f'inactive trigger {k}')
+    require(all(row.startswith('0,') for row in tags.values()),'unexpected repeated tag')
+    flags = []
+    lab_tagged = False
+    for name,cells,tag in buildings:
+        if tag=='None':
+            require(name not in ('NANRCT','NATECH'), f'missing objective tag on {name}')
+            continue
+        k = tags[tag].split(',')[2]
+        require(ev[k]==[('48','0','0')],f'unexpected destruction event {k}')
+        if name=='NANRCT':
+            require(ac[k][0][0]=='56','reactor flag')
+            flags.append(ac[k][0][2])
+        else:
+            require(name=='NATECH' and ac[k][0][0]=='68','lab failure rule')
+            lab_tagged = True
+    goal = Counter(n for n,_,_ in buildings)
+    require(lab_tagged and goal['NATECH']==1 and goal['NANRCT']==3 and sorted(flags)==['0','1','2'],'objectives')
+    require(set(flags)==sec('VariableNames').keys(),'unknown variable')
+    require(all(value.endswith(',0') for value in sec('VariableNames').values()),'nonzero initial goal')
+    require(any(('11','0','1') in ev[k] and a[0][0]=='68' for k,a in ac.items()),'missing player loss')
+    win, = [k for k,a in ac.items() if any(row[0]=='67' for row in a)]
+    require(triggers[win].startswith('Alliance,'),'wrong winner')
+    require(set(ev[win])=={('32','0','10'),*(('36','0',i) for i in flags)},'wrong victory conditions')
+    for states in product([False,True],repeat=4):
+        result = all(states[3] if test=='32' else states[int(arg)] for test,_,arg in ev[win])
+        require(result==all(states),f'bad victory combination {states}')
+    require(set(m.wp).issuperset({98,99}), 'camera waypoints')
+    times = []
+    paths = []
+    launches = {0:set(), 3:set()}
+    reserves = []
+    for k,rows in ac.items():
+        for op,kind,arg,_,_,_,_,wp in rows:
+            if op=='17':
+                require(int(arg) in m.wp,'reveal waypoint')
+            if op!='80':
+                continue
+            require(arg in sec('TeamTypes').values() and ev[k][0][0]=='13','bad reinforcement')
+            team = sec(arg)
+            friendly = team['House']=='Alliance'
+            require(team['Waypoint']==wp and (team['House']=='Russians' or (defense and friendly))
+                    and triggers[k].split(',')[0]==team['House'],'wrong spawn')
+            require(team['Script'] in sec('ScriptTypes').values() and
+                    team['TaskForce'] in sec('TaskForces').values(),'missing wave data')
+            force = [v.split(',') for i,v in sec(team['TaskForce']).items() if i.isdigit()]
+            script = sec(team['Script'])
+            route = [ord(wp)-65]+[int(v.split(',')[1]) for v in script.values() if v.startswith('3,')]
+            require(all(m.wp[i] in reachable for i in route),'wave cannot reach base')
+            require(all(m.wp[i] not in occupied for i in route),'blocked waypoint')
+            if friendly:
+                require(route==[12,13] and sorted(force)==[['2','MTNK'],['2','SREF']]
+                        and script['1']=='5,1' and '0,0' not in script.values(),'allied reserve')
+                reserves.append(int(ev[k][0][2]))
+                continue
+            require(force and all(int(n)>0 and unit in {'E2','FLAKT','HTNK','HTK','V3','APOC'}
+                                  for n,unit in force),'empty or invalid task force')
+            if any(unit=='HTK' for _,unit in force):
+                require(team.get('Full')=='no', f'{arg}: HTK escorts require Full=no')
+            routes = ([0,1,2,11,6],[3,4,5,11,6]) if defense else ([0,1,2,6],[3,4,5,6])
+            require(route in routes and '0,0' in script.values(),'wrong route')
+            if defense:
+                require(all(unit!='V3' for _,unit in force),'siege launcher in defensive variant')
+            launches[route[0]].add(k)
+            times.append(int(ev[k][0][2]))
+            paths.append(route)
+    schedule = [165,295,430,570,720,875] if defense else [95,185,310,445,600,615]
+    require(sorted(times)==schedule and len(set(map(tuple,paths)))==2,'wave times')
+    if defense:
+        require(reserves==[960] and reserves[0]>max(times),'reserve timing')
+        require([r[0] for _,r in sorted(zip(times,paths))]==[0,3,0,3,0,3], 'wave sides must alternate')
+        for j,side in enumerate((0,3, None)):
+            disabled = {row[2] for row in ac[f'0100{j:04d}'] if row[0]=='54'}
+            require(disabled==launches.get(side,set()), 'wrong reinforcement cutoff')
+    return m, paths, times
+
+
+def checked_generate(path, variant):
+    """Use the same export and read-back checks for trials and published previews."""
+    from .grand_bay import GrandBay
+    from .south_bay import SouthBay
+    mission = generate(path,variant)
+    data,paths,times = verify(path,defense=issubclass(variant,SouthBay),
+                              large=issubclass(variant,GrandBay))
+    require((data.tiles,data.overlay,data.terrain)==(mission.tiles,mission.ore,mission.trees),
+            'map round-trip mismatch')
+    return data,paths,times
+
+
+if __name__=='__main__':
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--defense',action='store_true')
+    parser.add_argument('--large',action='store_true')
+    args = parser.parse_args()
+    if args.large:
+        from .grand_bay import OUT
+    elif args.defense:
+        from .south_bay import OUT
+    data,paths,times = verify(OUT/'all01t.map', defense=args.defense,large=args.large)
+    print('PASS',len(data.tiles),'tiles,',len(data.overlay),'resources,',len(data.terrain),
+          'trees,',len(data.objects),'objects,',len(paths),'waves, 3 northern crossings, 16 goal states')
+    if args.defense or args.large:
+        print('PASS single entrance, rear economy, 2 reinforcement cutoffs, allied counterattack')
+    if args.large:
+        print('PASS two rear expansion plots, 5x5 clearance on 3 northern crossings and both approaches')
