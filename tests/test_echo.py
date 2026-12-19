@@ -8,7 +8,7 @@ from missions.snow_echo import OUTPUT_ROOT, Mission, generate, W, H, LOCAL, xy
 from missions.grand_bay import GrandBay
 from missions.probe_echo import candidates, trial
 from missions.south_bay import SouthBay
-from missions.verify_echo import verify
+from missions.verify_echo import verify, groups
 from ra2map import maplib as ml, render_minimap as rm
 
 
@@ -187,6 +187,64 @@ class EchoTest(unittest.TestCase):
         self.assertEqual(counts['NAHAND'],1+sum(n=='NAHAND' for n,_,_ in
                                                  [*base.defenses,*base.outposts]))
         self.assertNotIn(site,GrandBay.outposts)
+
+    def test_production_and_reactor_timing(self):
+        """Trace exported orders, not engine travel or factory completion times."""
+        generate(self.path,GrandBay)
+        m = ml.Map(self.path)
+        sec = lambda name: dict(ml.entries(m.sec[name]))
+        actions = {k:groups(row,8) for k,row in sec('Actions').items()}
+        delays = {k:int(row.split(',')[-1]) for k,row in sec('Events').items()
+                  if row.startswith('1,13,0,')}
+        repeat = {v.split(',')[2] for v in sec('Tags').values() if v.startswith('2,')}
+        reactors = {int(actions[k][0][2]):k for k in actions if actions[k][0][0]=='56'}
+
+        def simulate(losses):
+            due = {k:t for k,t in delays.items() if sec('Triggers')[k].split(',')[3]=='0'}
+            due.update({reactors[side]:time for side,time in losses.items()})
+            orders = []
+            while due:
+                key = min(due,key=due.get)
+                now = due.pop(key)
+                if now>2100:
+                    break
+                if key in repeat:
+                    self.assertGreater(delays[key],0)
+                    due[key] = now+delays[key]
+                for op,_,arg,*_ in actions[key]:
+                    if op=='53':
+                        due[arg] = now+delays[arg]
+                    elif op=='54':
+                        due.pop(arg,None)
+                    elif op=='4':
+                        orders.append((now,sec(sec(arg)['Script'])['0']))
+                    elif op=='80':
+                        self.assertLessEqual(now,960,'free reinforcement after the opening')
+            return orders
+
+        expected = [(1050+150*i,'3,0' if i%2==0 else '3,3') for i in range(8)]
+        self.assertEqual(simulate({}),expected)
+        self.assertEqual(simulate({0:500}),expected[1::2])
+        self.assertEqual(simulate({1:1220}),[expected[0],expected[1],*expected[2::2]])
+        self.assertEqual(simulate({0:900,1:940}),[])
+        self.assertEqual(simulate({2:500}),expected)
+
+    def test_damaged_production_rules(self):
+        generate(self.path,GrandBay)
+        original = self.path.read_bytes()
+        for source,replacement,error in [
+                (b',Harvest,None',b',Guard,None','inactive Soviet miner'),
+                (b'3,3,0,8,0',b'3,3,0,1,0','production not started'),
+                (b'2,West armor repeat 1',b'0,West armor repeat 1','repeat mode'),
+                (b'53,2,01000022',b'53,2,01000024','recurring production'),
+                (b'54,2,01000022',b'54,2,01000024','reinforcement cutoff'),
+                (b'04000000=yes',b'04000000=no','garrison production disabled'),
+                (b'Autocreate=yes',b'Autocreate=no','factory recruitment')]:
+            with self.subTest(source=source):
+                self.assertIn(source,original)
+                self.path.write_bytes(original.replace(source,replacement,1))
+                with self.assertRaisesRegex(ValueError,error):
+                    verify(self.path,large=True)
 
 
 if __name__=='__main__':

@@ -73,7 +73,10 @@ def main():
                 print(repr(option))
             return
         counts,waves = trial(variant,additions)
-        print(f'PASS {variant.__name__}: {counts.total()} Soviet buildings, {waves} enemy waves')
+        print(f'PASS {variant.__name__}: {counts.total()} Soviet buildings, {waves} scripted waves')
+        if variant.production:
+            print(f'{len(variant.production.assaults)} recurring factory orders, '
+                  f'{len(variant.production.guards)} garrison AI rules')
         print('  '.join(f'{n}={c}' for n,c in sorted(counts.items())))
         if additions:
             print('Trial only. To keep these, append to outposts:',additions)

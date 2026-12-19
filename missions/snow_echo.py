@@ -62,6 +62,7 @@ class Mission:
     width, height, local = W, H, LOCAL
     # Optional Soviet structures added on vacant cells after ore and tree placement.
     outposts = ()
+    production = None
     tree_density, scattered = .39, .015
     points = POINTS
     credits = 60
@@ -263,31 +264,31 @@ class Mission:
         for name,u,v in self.neutral:
             self.structure(GRAY,name,u,v)
 
-        def unit(side,name,u,v,foot=False):
-            p = xy(u,v,self.width)
-            if not self.available(p):
-                raise ValueError(f'unit {name} at {u,v} blocked {self.tiles.get(p)}')
-            self.busy.add(p)
-            x,y = p
-            facing = 32 if side==BLUE else 144
-            task = 'Guard' if side==BLUE else 'Area Guard'
-            head = f'{side} House,{name},256,{x},{y}'
-            if foot:
-                self.troops.append(f'{head},1,{task},{facing},None,0,-1,0,1,0')
-            else:
-                self.units.append(f'{head},{facing},{task},None,0,-1,0,-1,1,0')
-
         for name,u,v in self.vehicles:
-            unit(BLUE,name,u,v)
+            self.unit(BLUE,name,u,v)
         for name,u,v in self.infantry:
-            unit(BLUE,name,u,v,True)
+            self.unit(BLUE,name,u,v,True)
         for name,u,v in self.armor:
-            unit(RED,name,u,v)
+            self.unit(RED,name,u,v)
         for u,v in self.patrols:
-            unit(RED,'E2',u,v,True)
-            unit(RED,'FLAKT',u+1,v,True)
+            self.unit(RED,'E2',u,v,True)
+            self.unit(RED,'FLAKT',u+1,v,True)
         for u,v in self.dogs:
-            unit(RED,'DOG',u,v,True)
+            self.unit(RED,'DOG',u,v,True)
+
+    def unit(self,side,name,u,v,foot=False,task=None):
+        p = xy(u,v,self.width)
+        if not self.available(p) or p in self.trees or p in self.ore:
+            raise ValueError(f'unit {name} at {u,v} blocked {self.tiles.get(p)}')
+        self.busy.add(p)
+        x,y = p
+        facing = 32 if side==BLUE else 144
+        task = task or ('Guard' if side==BLUE else 'Area Guard')
+        head = f'{side} House,{name},256,{x},{y}'
+        if foot:
+            self.troops.append(f'{head},1,{task},{facing},None,0,-1,0,1,0')
+        else:
+            self.units.append(f'{head},{facing},{task},None,0,-1,0,-1,1,0')
 
     def tree_zone(self,u,v):
         return not (34<=u<=39 and 32<=v<=51) and 4<u<80 and 6<v<84
@@ -346,9 +347,9 @@ class Mission:
         def act(n,arg=0,kind=0,wp='A'):
             return f'{n},{kind},{arg},0,0,0,0,{wp}'
 
-        def trigger(num, name, tests, actions, repeat=False, owner=BLUE):
+        def trigger(num, name, tests, actions, repeat=False, owner=BLUE, disabled=False):
             key,tag = f'0100{num:04d}',f'0200{num:04d}'
-            self.triggers[key] = f'{owner},<none>,{name},0,1,1,1,0'
+            self.triggers[key] = f'{owner},<none>,{name},{int(disabled)},1,1,1,0'
             self.tags[tag] = f'{2 if repeat else 0},{name} 1,{key}'
             self.events[key] = ','.join([str(len(tests)),*(f'{e},0,{v}' for e,v in tests)])
             self.actions[key] = ','.join([str(len(actions)),*actions])
@@ -358,6 +359,8 @@ class Mission:
             if self.cut_supply and j < 2:
                 actions.extend(act(54,f'0100{10+n:04d}',2) for n,(_,start,_) in enumerate(self.waves)
                                if start == (0,3)[j])
+                if self.production:
+                    actions.extend(act(54,f'0100{num:04d}',2) for num in self.production.trigger_numbers(j))
             trigger(j, f'Reactor {j+1}', [(48,0)], actions)
         trigger(3,'Lab lost',[(48,0)],[act(68)])
         trigger(4,'Outpost lost',[(11,1)],[act(68)])
@@ -390,8 +393,11 @@ class Mission:
             if friendly:
                 actions += [act(17,start),act(21,'EVA_ReinforcementsHaveArrived',6)]
             trigger(10+n,label,[(13,seconds)],actions,owner=side)
+        count = len(waves)
+        if self.production:
+            count = self.production.register(self,count,trigger,act)
         for k,index in enumerate(['TaskForces','ScriptTypes','TeamTypes'],1):
-            self.sections[index] = lines([f'03{k:02d}{n:04d}' for n in range(len(waves))])
+            self.sections[index] = lines([f'03{k:02d}{n:04d}' for n in range(count)])
 
     def write(self, path):
         src = ml.sections(TEMPLATE.read_text(encoding='ascii'))
@@ -406,6 +412,8 @@ class Mission:
                         data.update(Credits=self.credits,Color='DarkBlue',PlayerControl='yes',IQ=1)
                     if item==RED+' House':
                         data.update(Color='DarkRed',Credits=30)
+                        if self.production:
+                            data.update(IQ=self.production.iq,Credits=self.production.credits)
                 self.sections[item] = kv(data)
         basic = dict(ml.entries(src['Basic']))
         basic.update(Name='all01',Player=BLUE+' House',NextScenario='',EndOfGame='yes',

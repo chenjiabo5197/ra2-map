@@ -170,10 +170,16 @@ def board(m, paths, times, *, defense=False):
             label(left,oy+249,'派工程师占领西南油井，',20)
             label(left,oy+283,'在后方采矿、补电、集结坦克。',20)
         section(oy+360,'02','转入反击')
-        label(left,oy+427,f'敌军最多 {len(times)} 波，东西交替进攻。',21,WHITE,True)
-        label(left,oy+472,'末波后，南侧增援两辆光棱坦克',20)
-        label(left,oy+506,'和两辆灰熊。也可提前炸掉一侧的',20)
-        label(left,oy+540,'反应堆，阻止该路后续增援。',20)
+        if large:
+            label(left,oy+427,f'前 {len(times)} 波后，苏军仍会造车进攻',21,WHITE,True)
+            label(left,oy+472,'光棱坦克和灰熊从南侧增援。',20)
+            label(left,oy+506,'炸掉东西两岸反应堆，分路断援。',20)
+            label(left,oy+540,'截矿车、拆重工，拖慢敌军补防。',20)
+        else:
+            label(left,oy+427,f'敌军最多 {len(times)} 波，东西交替进攻。',21,WHITE,True)
+            label(left,oy+472,'末波后，南侧增援两辆光棱坦克',20)
+            label(left,oy+506,'和两辆灰熊。也可提前炸掉一侧的',20)
+            label(left,oy+540,'反应堆，阻止该路后续增援。',20)
         label(left,oy+594,'摧毁三座反应堆，占领实验室。',21,GOLD,True)
         label(left,oy+635,'实验室被毁或我方全灭即失败。',19,MUTED)
     else:
@@ -300,6 +306,9 @@ def enemy_detail(m):
     posts = [(name,rm.center(p,name)) for k,house,name,p,_ in m.objects
              if k=='Structures' and house=='Russians House']
     counts = Counter(name for name,p in posts)
+    miners = [p for _,house,name,p,_ in m.objects if house=='Russians House' and name=='HARV']
+    drills = [p for p,n in m.terrain.items() if n=='TIBTRE01']
+    rallies = [m.wp[i] for i in (14,15,16,17)]
     north = copy(m)
     left,top,width,_ = m.local
     bottom = int(max(ml.project(*p,m.w)[1] for _,p in posts))+5
@@ -307,12 +316,13 @@ def enemy_detail(m):
     scale = 11
     area = rm.render(north,scale,local=True)
     w,h = area.size
-    page = Image.new('RGB',(w+64,h+268),INK)
+    page = Image.new('RGB',(w+64,h+338),INK)
     page.paste(area,(32,110))
     draw = ImageDraw.Draw(page)
     draw.text((34,28),'北部苏军据点',WHITE,font(42,True))
     draw.text((353,51),'雪原回声    /    南湾防线    ·    大地图',MUTED,font(21,True))
-    draw.text((w+30,49),f'苏军建筑   {len(posts)} 座     /     初始部署',GOLD,font(24,True),anchor='rt')
+    draw.text((w+30,49),f'苏军建筑  {len(posts)} 座     /     武装矿车  {len(miners)} 辆     /     补防点  {len(rallies)} 处',
+              GOLD,font(24,True),anchor='rt')
 
     def badge(name,x,y):
         c = ('#973266' if name=='NATECH' else '#a32b26' if name=='NANRCT' else
@@ -328,7 +338,22 @@ def enemy_detail(m):
         x,y = 51+(i%6)*(w//6),h+156+(i//6)*58
         badge(name,x,y)
         draw.text((x+26,y-1),f'{title}  ×  {counts[name]}',WHITE,font(21),anchor='lm')
-    draw.text((w+27,h+214),'彩色方标为苏军建筑',MUTED,font(19),anchor='rm')
+    def symbol(x,y,fill,r):
+        draw.ellipse((x-r,y-r,x+r,y+r),fill,WHITE,2)
+        draw.ellipse((x-2,y-2,x+2,y+2),WHITE)
+
+    draw.line((32,h+251,w+32,h+251),'#36556a',2)
+    for i,(sites,title,col,radius) in enumerate([
+            (miners,'武装矿车','#9e5900',6), (drills,'采矿钻井','#176754',9),
+            (rallies,'补防集结点','#373494',11)]):
+        for p in sites:
+            x,y = rm.pixels(north,p,scale,True)
+            symbol(x+32,y+110,col,radius)
+        x = 51+i*(w//6)
+        symbol(x,h+291,col,11)
+        draw.text((x+26,h+290),f'{title}  ×  {len(sites)}',WHITE,font(21),anchor='lm')
+    draw.text((w+27,h+290),'东西两路交替组建装甲队    /    炸毁对应反应堆可截断该路后续订单',
+              GOLD,font(21,True),anchor='rm')
     return page
 
 
@@ -355,8 +380,8 @@ def build(*, defense=False, large=False):
         rm.render(data,6).save(tmp/'完整地图.png')
         for src in tmp.iterdir():
             src.replace(folder/src.name)
-    print(f'{folder}  |  {len(data.tiles)} tiles, {len(data.terrain)} trees, '
-          f'{len(data.overlay)} resources, {len(data.objects)} objects, {len(paths)} waves')
+    print(f'{folder}  |  {len(data.tiles)} tiles, {len(data.terrain)} terrain objects, '
+          f'{len(data.overlay)} resources, {len(data.objects)} objects, {len(paths)} scripted waves')
 
 
 if __name__=='__main__':

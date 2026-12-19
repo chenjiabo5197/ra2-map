@@ -5,6 +5,7 @@
 - **改图、生成任务、排错**　先读 [项目 Skill](.workbuddy-ai/skills/ra2-map-minimap/SKILL.md) 和 [改图手册](.workbuddy-ai/skills/ra2-map-minimap/references/editing.md)。通用读写和预览在 `ra2map/`，任务代码在 `missions/`。在项目根目录用 `python -m missions.build_echo --large` 等命令运行。
 - **只预览已有地图**　用 Skill 中的 `render_minimap.py` 直接读取用户指定的文件。重新生成同名地图会覆盖输出目录中的手工改动。
 - **当前版本**　用户偏好大地图、防守反击、先看图再进游戏。未指定版本时，第一关优先看 `missions/grand_bay.py` 的 `GrandBay`，命令带 `--large`。没有参数会生成环湖公路原版。三个版本的成品都叫 `all01t.map`，以目录区分。
+- **后续关卡**　防守反击地图要给进攻方配置能采矿、生产、补防的基地。开局留发展时间，固定波次结束后仍有持续进攻，玩家可以通过打经济、拆工厂或切断路线逐步减压。参考 [生产逻辑](missions/production.py) 和[改图手册](.workbuddy-ai/skills/ra2-map-minimap/references/editing.md#持续生产与补防)。保留小图作为原玩法对照。
 - **交付**　给用户展示本次导出的 PNG，附同目录的地图链接，标明静态检查与实机结果。默认只在项目中生成，游戏安装和试玩由用户决定。
 - **版本管理**　参见 [README](README.md)。`新关卡/` 整个目录只保留在本地，生成所需的文本参数在 `missions/allied.ini`。修改可复用代码请直接编辑 `ra2map/`、`missions/` 和 `tests/`。不要把本地样图、个人记忆或游戏目录作为构建的必需输入。
 - **后续积累**　新方法跑通后把复现步骤或故障定位写入[改图手册](.workbuddy-ai/skills/ra2-map-minimap/references/editing.md)，格式结论放入[格式记录](.workbuddy-ai/skills/ra2-map-minimap/references/format-notes.md)。易复发的问题在 `tests/test_echo.py` 留回归测试。玩法、成品和试玩情况记在[关卡说明](docs/snow-echo.md)，区分已测试和待验证。

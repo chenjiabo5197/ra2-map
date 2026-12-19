@@ -15,7 +15,7 @@ description: 修改和生成本项目的红警 2 战役地图，试放建筑，�
 
 ## 第一关
 
-用户偏好大地图，先防守、后反击。当前预览版为“雪原回声 · 南湾防线”大地图版，地图 168 × 180，可玩范围 156 × 160。布局和资源在 `missions/grand_bay.py`，波次沿用 `missions/south_bay.py`，通用生成逻辑在 `missions/snow_echo.py`。
+用户偏好大地图，先防守、后反击。当前预览版为“雪原回声 · 南湾防线”大地图版，地图 168 × 180，可玩范围 156 × 160。布局、矿车和生产订单在 `missions/grand_bay.py`，前六波沿用 `missions/south_bay.py`，通用生成逻辑在 `missions/snow_echo.py`。设计后续关卡时参考[持续生产与补防](references/editing.md#持续生产与补防)，核对敌方能否采矿、持续出兵、补防，以及玩家如何切断进攻。
 
 ~~~powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m missions.build_echo --large

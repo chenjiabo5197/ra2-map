@@ -1,7 +1,8 @@
 """Large South Bay. The strategic distances double, the gate and firing line stay compact."""
 import math
-from .snow_echo import OUTPUT_ROOT, Mission, box, uv, xy
+from .snow_echo import OUTPUT_ROOT, RED, Mission, box, uv, xy
 from .south_bay import SouthBay
+from .production import Assault, Garrison, Production
 
 OUT = OUTPUT_ROOT / '01-雪原回声-大地图防守反击'
 
@@ -15,6 +16,29 @@ class GrandBay(Mission):
     approaches = SouthBay.approaches
     cut_supply = True
     reveal = SouthBay.reveal
+    # West and east follow the same order as the reactors. Keep a break after the reserve.
+    production = Production(
+        assaults=(
+            Assault('West armor',0,1050,300,((5,'HTNK'),)),
+            Assault('East armor',3,1200,300,((4,'HTNK'),(1,'HTK'))),
+        ),
+        guards=(
+            Garrison('West sentries',14,'NAHAND',((4,'E2'),(2,'FLAKT'))),
+            Garrison('East sentries',15,'NAWEAP',((3,'HTNK'),)),
+            Garrison('HQ sentries',16,'NAHAND',((4,'E2'),(2,'FLAKT'))),
+            Garrison('Lab sentries',17,'NAWEAP',((2,'HTNK'),(1,'HTK'))),
+        ),
+    )
+    rallies = {14:(41,56),15:(134,52),16:(82,31),17:(85,56)}
+    miners = [(23,52),(23,51),(146,45),(145,45),(93,21),(74,58),(53,30),(101,49)]
+    drills = [(20,54),(149,45),(97,23),(69,55),(55,24),(104,55)]
+    reserve_armor = [
+        ('HTNK',34,58),('HTNK',39,53),('HTNK',128,53),('HTNK',132,57),
+        ('HTNK',69,28),('APOC',88,29),('HTNK',81,61),('APOC',88,59),
+        ('HTNK',58,34),('HTNK',102,56),('HTK',43,54),('HTK',125,51),
+    ]
+    sentries = [(42,58),(42,57),(24,58),(25,58),(129,55),(131,55),(140,57),(141,57),
+                (70,28),(71,28),(93,27),(94,27),(79,63),(80,63),(88,58),(89,59)]
     points = {
         0:(45,62),1:(36,83),2:(52,104),3:(134,63),4:(128,81),5:(106,103),
         6:(82,121),7:(32,51),8:(138,45),9:(76,22),10:(87,44),
@@ -65,6 +89,12 @@ class GrandBay(Mission):
         # Laboratory perimeter and the central valley, leaving room for engineers.
         ('NAWEAP',97,47),('NADEPT',77,46),('NARADR',87,34),('NAHAND',97,42),
         ('NAHAND',84,61),('NAREFN',77,58),('NAFLAK',90,63),
+        # Expansion mines in the north, branch factories and defenses on the return route.
+        ('NAREFN',54,33),('NAREFN',101,46),('NAWEAP',39,58),('NAWEAP',135,57),
+        ('NAHAND',59,31),('NAHAND',106,56),('NAFLAK',50,28),('NAFLAK',104,57),
+        ('TESLA',43,59),('TESLA',125,54),('TESLA',84,64),('TESLA',85,31),
+        ('NALASR',57,32),('NALASR',103,58),('NALASR',39,62),('NALASR',129,54),
+        ('NADEPT',82,58),('NALASR',88,62),
     ]
     armor = [
         ('HTNK',27,58),('HTK',38,56),('HTNK',35,57),
@@ -129,6 +159,8 @@ class GrandBay(Mission):
 
     def __init__(self):
         super().__init__()
+        # The rallies are fitted to existing clearings after the original random layout.
+        self.points = {**self.points,**self.rallies}
         # Hold two large contiguous plots for the player, and clear the rally corridor.
         for p in self.tiles:
             u,v = uv(p,self.width)
@@ -139,6 +171,24 @@ class GrandBay(Mission):
         for k in (0,3,12,13):
             x,y = xy(*self.points[k],self.width)
             self.protected.update(box(x-3,y-3,7,7))
+
+    def layout(self):
+        masks = super().layout()
+        for site in self.rallies.values():
+            x,y = xy(*site,self.width)
+            self.protected.update(box(x-1,y-1,3,3))
+        for u,v in self.drills:
+            p = xy(u,v,self.width)
+            if not self.available(p) or p in self.trees or p in self.ore:
+                raise ValueError(f'blocked ore drill at {u,v}')
+            self.trees[p] = 'TIBTRE01'
+        for u,v in self.miners:
+            self.unit(RED,'HARV',u,v,task='Harvest')
+        for name,u,v in self.reserve_armor:
+            self.unit(RED,name,u,v)
+        for i,(u,v) in enumerate(self.sentries):
+            self.unit(RED,'FLAKT' if i%2 else 'E2',u,v,foot=True)
+        return masks
 
     def tree_zone(self,u,v):
         return 7<u<161 and 11<v<169 and not (80<=u<=88 and 65<=v<=108)

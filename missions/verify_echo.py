@@ -88,6 +88,112 @@ def verify_gate(m, land, buildings):
     return safe
 
 
+def verify_industry(m, sec, land, occupied):
+    """Check the Soviet economy locally. A single land flood could route via a remote mine."""
+    red = [(k,n,p,f) for k,h,n,p,f in m.objects if h=='Russians House']
+    houses = sec('Russians House')
+    require(int(houses['IQ'])>=4 and int(houses['Credits'])>=100 and
+            houses['TechLevel']=='10' and houses['PlayerControl']=='no','inactive Soviet economy')
+    buildings = Counter(n for k,n,_,_ in red if k=='Structures')
+    require(all(buildings[n]>=minimum for n,minimum in
+                {'NAREFN':6,'NAWEAP':7,'NAHAND':10,'NACNST':1,'NARADR':1}.items()),
+            'missing Soviet production buildings')
+    miners = {p for k,n,p,_ in red if k=='Units' and n=='HARV'}
+    drills = {p for p,n in m.terrain.items() if n=='TIBTRE01'}
+    require(len(miners)>=8 and all(f[6]=='Harvest' for _,n,_,f in red if n=='HARV'),
+            'inactive Soviet miner')
+    require(len(drills)>=6 and sec('Basic')['TiberiumGrowthEnabled']=='yes' and
+            sec('SpecialFlags')['TiberiumGrows']=='yes','ore regeneration disabled')
+
+    def near(points, steps):
+        seen = set(points)
+        edge = seen.copy()
+        for _ in range(steps):
+            edge = {q for p in edge for q in around(p) if q in land and q not in seen}
+            seen.update(edge)
+        return seen
+
+    serviced = set()
+    clear = land - occupied
+    for _,n,p,_ in red:
+        if n not in ('NAWEAP','NAREFN','NAHAND'):
+            continue
+        x,y = p
+        w,h = FOUNDATIONS[n]
+        require(len(set(box(x,y+h,w,1)) & clear)>=2,f'obstructed exit {n} {p}')
+        if n=='NAREFN':
+            area = near(box(x,y,w,h),16)
+            require(area & miners and len(area & m.overlay.keys())>=20,f'isolated refinery {p}')
+            require(any(q in area for d in drills for q in around(d)),f'no ore drill near {p}')
+            serviced.update(area & miners)
+    require(serviced==miners and all(near([p],14) & m.overlay.keys() for p in miners),
+            'no short mining route')
+
+
+def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches):
+    # Only the production loops start disabled. Their first orders enable them once.
+    owners = {name:k for k,name in sec('Countries').items()}
+    require(sec('Basic')['IgnoreGlobalAITriggers']=='yes' and
+            ev['01000020']==[('13','0','0')] and
+            [a[:3] for a in ac['01000020']]==[(op,'0',owners['Russians']) for op in ('3','13','74')],
+            'Soviet production not started')
+    require(all(triggers[f'010000{i}'].startswith('Russians,') for i in range(20,25)),
+            'wrong production owner')
+    require({k for k,rows in ac.items() if any(a[0]=='4' for a in rows)}==
+            {'01000021','01000022','01000023','01000024'},'wrong factory triggers')
+    teams = set()
+
+    def orders(key, guard):
+        require(key in sec('TeamTypes').values() and key not in teams,'factory team registration')
+        teams.add(key)
+        t = sec(key)
+        require(t['House']=='Russians' and t['Autocreate']=='yes' and t['Max']=='1' and
+                t['Reinforce']==('yes' if guard else 'no') and t['AreTeamMembersRecruitable']=='no',
+                'factory recruitment settings')
+        require(t['Script'] in sec('ScriptTypes').values() and t['TaskForce'] in sec('TaskForces').values(),
+                'unregistered production script or force')
+        force = [r.split(',') for i,r in sec(t['TaskForce']).items() if i.isdigit()]
+        require(force and all(int(count)>0 for count,_ in force),'empty production order')
+        units = {n for _,n in force}
+        require('HTK' not in units or t['Full']=='no','HTK escorts require Full=no')
+        script = [r for i,r in sec(t['Script']).items() if i.isdigit()]
+        return units,script
+
+    for side,(first,lane) in enumerate([(1050,0),(1200,3)]):
+        start,loop = (f'0100{j:04d}' for j in (21+2*side,22+2*side))
+        require(ev[start]==[('13','0',str(first))] and ev[loop]==[('13','0','300')],
+                'wrong production timing')
+        require(len(ac[start])==2 and ac[start][0][:2]==('4','1') and
+                ac[start][1][:3]==('53','2',loop) and ac[loop]==ac[start][:1],
+                'broken recurring production order')
+        launches[lane].update((start,loop))
+        units,script = orders(ac[start][0][2],False)
+        require('HTNK' in units and units<={'HTNK','HTK'} and
+                script==[f'3,{i}' for i in (lane,lane+1,lane+2,11,6)]+['0,0'],
+                'bad production attack route')
+
+    rules = sec('AITriggerTypes')
+    require(len(rules)==4 and sec('AITriggerTypesEnable')==dict.fromkeys(rules,'yes'),
+            'garrison production disabled')
+    rallies = set()
+    for rule in rules.values():
+        row = rule.split(',')
+        require(len(row)==18 and row[2:5]==['Russians','1','1'] and
+                row[6]=='0100000003000000'+'0'*48 and all(float(w)>0 for w in row[7:10]) and
+                row[12:] == ['2','0','<none>','1','1','1'],'bad garrison condition')
+        units,script = orders(row[1],True)
+        require((row[5]=='NAHAND' and units=={'E2','FLAKT'}) or
+                (row[5]=='NAWEAP' and units<={'HTNK','HTK'}),'wrong garrison factory')
+        require(len(script)==3 and script[0].startswith('3,') and script[1:]==['5,30','6,1'],
+                'bad garrison patrol')
+        rally = int(script[0].split(',')[1])
+        rallies.add(rally)
+        x,y = m.wp[rally]
+        require(set(box(x-1,y-1,3,3))<=reachable-occupied and ml.project(x,y,m.w)[1]<65,
+                'blocked garrison rally')
+    require(rallies=={14,15,16,17},'missing garrison rally')
+
+
 def verify(path, *, defense=False, large=False):
     defense = defense or large
     m = ml.Map(path)
@@ -138,6 +244,7 @@ def verify(path, *, defense=False, large=False):
     if defense:
         safe = verify_gate(m, land, buildings)
         if large:
+            verify_industry(m,sec,land,occupied)
             from .grand_bay import GrandBay
             for left,right,top,bottom in GrandBay.expansion_plots:
                 plot = {p for p in m.tiles if left<=ml.project(*p,m.w)[0]<=right
@@ -165,13 +272,16 @@ def verify(path, *, defense=False, large=False):
     tags, triggers, events, actions = map(sec,['Tags','Triggers','Events','Actions'])
     require(triggers.keys()==events.keys()==actions.keys()=={v.split(',')[2] for v in tags.values()},
             'unmatched trigger sections')
-    require(len(tags)==len(triggers)==(14 if defense else 13),'trigger count')
+    require(len(tags)==len(triggers)==(19 if large else 14 if defense else 13),'trigger count')
     ev = {k:groups(v,3) for k,v in events.items()}
     ac = {k:groups(v,8) for k,v in actions.items()}
+    loops = {'01000022','01000024'} if large else set()
     for k,v in triggers.items():
         require(v.split(',')[0] in sec('Countries').values(),f'unknown trigger owner {k}')
-        require(v.split(',')[3:7]==['0','1','1','1'],f'inactive trigger {k}')
-    require(all(row.startswith('0,') for row in tags.values()),'unexpected repeated tag')
+        require(v.split(',')[3:7]==[str(int(k in loops)),'1','1','1'],f'wrong initial trigger state {k}')
+    for row in tags.values():
+        mode,_,key = row.split(',')
+        require(mode==('2' if key in loops else '0'),'wrong trigger repeat mode')
     flags = []
     lab_tagged = False
     for name,cells,tag in buildings:
@@ -239,6 +349,8 @@ def verify(path, *, defense=False, large=False):
     schedule = [165,295,430,570,720,875] if defense else [95,185,310,445,600,615]
     require(sorted(times)==schedule and len(set(map(tuple,paths)))==2,'wave times')
     if defense:
+        if large:
+            verify_production(m,sec,triggers,ev,ac,reachable,occupied,launches)
         require(reserves==[960] and reserves[0]>max(times),'reserve timing')
         require([r[0] for _,r in sorted(zip(times,paths))]==[0,3,0,3,0,3], 'wave sides must alternate')
         for j,side in enumerate((0,3, None)):
@@ -271,8 +383,9 @@ if __name__=='__main__':
         from .south_bay import OUT
     data,paths,times = verify(OUT/'all01t.map', defense=args.defense,large=args.large)
     print('PASS',len(data.tiles),'tiles,',len(data.overlay),'resources,',len(data.terrain),
-          'trees,',len(data.objects),'objects,',len(paths),'waves, 3 northern crossings, 16 goal states')
+          'terrain objects,',len(data.objects),'objects,',len(paths),'scripted waves, 3 northern crossings, 16 goal states')
     if args.defense or args.large:
         print('PASS single entrance, rear economy, 2 reinforcement cutoffs, allied counterattack')
     if args.large:
         print('PASS two rear expansion plots, 5x5 clearance on 3 northern crossings and both approaches')
+        print('PASS Soviet mining routes, factory exits, two recurring orders, four garrison AI rules')
