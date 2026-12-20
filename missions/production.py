@@ -10,7 +10,8 @@ class Assault:
     first: int
     period: int
     force: tuple[tuple[int, str], ...]
-    limit: int = 3
+    target: int = 1
+    limit: int = 2
     needs_lab: bool = False
 
 
@@ -20,6 +21,13 @@ class Garrison:
     rally: int
     factory: str
     force: tuple[tuple[int, str], ...]
+
+
+@dataclass(frozen=True)
+class Support:
+    name: str
+    force: tuple[tuple[int, str], ...]
+    limit: int = 1
 
 
 @dataclass(frozen=True)
@@ -79,7 +87,8 @@ class Production:
         sections = mission.sections
         ids = mission.production_ids
         countries = ml.sections(TEMPLATE.read_text(encoding='ascii'))['Countries']
-        country, = [k for k,name in ml.entries(countries) if name==RED]
+        indices = {name:k for k,name in ml.entries(countries)}
+        country = indices[RED]
         trigger(ids.start,'Start Soviet production',[(13,0)],
                 [act(op,country) for op in (3,13,74)],owner=RED)
         if self.depots:
@@ -90,7 +99,7 @@ class Production:
             trigger(watch,'Allied lab spotted',[(32,6)],
                     [act(56,3),act(17,16)],owner=BLUE)
 
-        def team(n, order, start, script, defense):
+        def team(n, order, start, script, defense=False, civilian=False, priority=5):
             tf,sc,key = (f'03{k:02d}{n:04d}' for k in (1,2,3))
             sections[tf] = lines([f'{count},{unit}' for count,unit in order.force])+f'\nName={order.name}\nGroup=-1'
             sections[sc] = lines(script)+f'\nName={order.name}'
@@ -98,17 +107,20 @@ class Production:
             # Preplaced troops have the opposite recruitment flags (1,0).
             sections[key] = kv(dict(
                 Name=order.name,House=RED,Script=sc,TaskForce=tf,Waypoint=chr(65+start),
-                Group=-1,Max=1 if defense else order.limit,Priority=5,TechLevel=0,VeteranLevel=1,
-                Full='no' if any(u=='HTK' for _,u in order.force) else 'yes',
-                Autocreate='yes',Recruiter='no',Prebuild='no',Aggressive='yes',
+                Group=-1,Max=1 if defense else order.limit,Priority=priority,TechLevel=0,VeteranLevel=1,
+                Full='no',
+                Autocreate='yes',Recruiter='no',Prebuild='no',Aggressive='no' if civilian else 'yes',
                 Reinforce='yes' if defense else 'no',Suicide='no',
-                OnlyTargetHouseEnemy='yes',AreTeamMembersRecruitable='no'))
+                OnlyTargetHouseEnemy='no' if civilian else 'yes',AreTeamMembersRecruitable='no'))
             return key
 
         for i,order in enumerate(self.assaults):
-            routes = mission.counter_routes if order.lane in mission.counter_routes else mission.approaches
-            route = [order.lane,*routes[order.lane]]
-            key = team(offset,order,order.lane,[f'3,{wp}' for wp in route]+['0,0'],False)
+            # Acquire enemies immediately. Do not wait for a full team at a
+            # shared ground waypoint, especially with jumpjet units.
+            script = [f'0,{order.target}']
+            if order.target != 1:
+                script.append('0,1')
+            key = team(offset,order,order.lane,script)
             offset += 1
             # Create Team (4) requests production, unlike the free Action 80 waves.
             build = act(4,key,1,chr(65+order.lane))
@@ -121,12 +133,56 @@ class Production:
                     repeat=True,owner=RED,disabled=True)
 
         for i,order in enumerate(self.guards):
-            script = [f'3,{order.rally}','5,30','6,1']
+            script = [f'3,{order.rally}','0,8','5,2','6,1']
             key = team(offset,order,order.rally,script,True)
             offset += 1
             # Mission triggers replace local AI rules: Action 4 requests the team on a timer.
-            # Max=1 makes the order a no-op while the garrison lives and refills after losses.
+            # The one-team cap keeps relief requests bounded.
             guard = ids.guards[i]
             trigger(guard,order.name+' relief',[(13,600+60*i)],
                     [act(4,key,1,chr(65+order.rally))],repeat=True,owner=RED)
+
+        if getattr(mission,'oil_targets',None):
+            offset = self.support_orders(mission,offset,team,trigger,act,indices[BLUE])
+        return offset
+
+    def support_orders(self, mission, offset, team, trigger, act, player):
+        # Kirovs must be able to fire at an opportunity while approaching a structure.
+        mission.sections['ZEP'] = kv(dict(CanPassiveAquire='yes',OpportunityFire='yes'))
+        # Native replacement is also needed after the initially tagged miners die.
+        mission.sections['IQ'] = 'Harvester=1'
+        mission.sections['General'] += '\nHarvestersPerRefinery=1'
+        miners = Support('Replace miner',((1,'HARV'),),len(mission.miners))
+        key = team(offset,miners,16,['11,10'],civilian=True,priority=10)
+        offset += 1
+        for i in range(len(mission.miners)):
+            trigger(mission.miner_start+i,f'Miner loss {i+1}',[(48,0)],
+                    [act(4,key,1,'Q')],owner=RED)
+
+        # Attack the waypoint on the derrick itself. These are Soviet engineers,
+        # not Allied engineers mixed into an armor reinforcement.
+        oil_start = mission.ids.claim_block(len(mission.oil_targets),'Oil capture',80)
+        for i,wp in enumerate(mission.oil_targets):
+            order = Support(f'Secure oil {wp}',((1,'SENGINEER'),))
+            key = team(offset,order,14+i,[f'1,{wp}'],civilian=True)
+            offset += 1
+            trigger(oil_start+i,order.name,[(13,240+150*i)],
+                    [act(4,key,1,chr(65+14+i))],owner=RED)
+
+        # First Allied crossing of each line requests a local intercept, once.
+        first = mission.ids.claim_block(len(mission.alarm_lines),'Base perimeter',90)
+        cells = {}
+        for i,(rally,left,right,v) in enumerate(mission.alarm_lines):
+            num = first+i
+            order = Support(f'Intercept {rally}',((2,'APOC'),))
+            key = team(offset,order,rally,[f'3,{rally}','0,1'],priority=8)
+            offset += 1
+            trigger(num,order.name,[(1,player)],[act(4,key,1,chr(65+rally))],owner=RED)
+            for p,tile in mission.tiles.items():
+                x,y = ml.project(*p,mission.width)
+                if left<=x<=right and v<=y<v+2 and tile['level']==0 and \
+                        ml.terrain_kind(tile['index']) in ('snow','grass','road','concrete','ice'):
+                    if p not in mission.busy and p not in mission.trees:
+                        cells[ml.code(p)] = f'0200{num:04d}'
+        mission.sections['CellTags'] = kv(cells)
         return offset

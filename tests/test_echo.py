@@ -201,7 +201,7 @@ class EchoTest(unittest.TestCase):
         repeat = {v.split(',')[2] for v in sec('Tags').values() if v.startswith('2,')}
         reactors = {int(actions[k][0][2]):k for k in actions if events[k]==[('48','0','0')]
                     and actions[k][0][0]=='56'}
-        end = 3300
+        end = 4300
 
         def simulate(losses, lab=None):
             due = {}
@@ -230,7 +230,7 @@ class EchoTest(unittest.TestCase):
                         due.pop(arg,None)
                     elif op=='4':
                         team = sec(arg)
-                        if team['Reinforce']=='no':
+                        if team['Reinforce']=='no' and team['Aggressive']=='yes':
                             orders.append((now,team['Name']))
                     elif op=='80' and now not in (800,1350):
                         self.assertLessEqual(now,960,'free reinforcement after the opening')
@@ -241,13 +241,44 @@ class EchoTest(unittest.TestCase):
         self.assertEqual(simulate({},lab=600),expected)
         self.assertEqual(simulate({}),[o for o in expected if o[1]!='North air'])
         self.assertEqual([t for t,name in simulate({},lab=2000) if name=='North air'],[2000,3200])
-        self.assertEqual(len({name for _,name in expected}),9)
+        self.assertEqual(len({name for _,name in expected}),11)
         self.assertEqual(len({t for t,_ in expected}),len(expected))
         for losses in ({0:500},{1:1220},{2:500},{2:2100},{0:900,1:940},{0:1450,1:1750,2:2200}):
             with self.subTest(losses=losses):
-                deadlines = {('West','East','North')[side]:t for side,t in losses.items()}
-                self.assertEqual(simulate(losses,lab=600),[(t,name) for t,name in expected
-                                 if t<deadlines.get(name.split()[0],end+1)])
+                self.assertEqual(simulate(losses,lab=600),expected)
+
+    def test_perimeter_covers_ice_shoulders(self):
+        generate(self.path,GrandBay)
+        m = ml.Map(self.path)
+        original = self.path.read_bytes()
+        damaged = original
+        for cell,tag in ml.entries(m.sec['CellTags']):
+            if m.kind(ml.cell(cell))=='ice':
+                damaged = damaged.replace(f'{cell}={tag}\n'.encode(),b'')
+        self.assertTrue(len(damaged)<len(original))
+        self.path.write_bytes(damaged)
+        with self.assertRaisesRegex(ValueError,'uncovered perimeter route'):
+            verify(self.path,large=True)
+
+    def test_damaged_support_orders(self):
+        generate(self.path,GrandBay)
+        original = self.path.read_bytes()
+        for source,replacement,error in [
+                (b'Harvester=1',b'Harvester=6','native miner replacement'),
+                (b'0=11,10',b'0=11,9','support force or script'),
+                (b'1,SENGINEER',b'1,ENGINEER','support force or script'),
+                (b'0=1,18',b'0=1,19','support force or script'),
+                (b'=1,1,0,1\n',b'=1,1,0,8\n','wrong perimeter event'),
+                (b'CanPassiveAquire=yes',b'CanPassiveAquire=no','Kirov engagement'),
+                (b'0=0,3\n1=0,1',b'0=0,1\n1=0,1','attack target'),
+                (b'0=0,9\n1=0,1',b'0=0,1\n1=0,1','attack target'),
+                (b'0=0,2\n1=0,1',b'0=3,16\n1=0,1','attack target'),
+                (b'1=0,8\n',b'1=0,0\n','bad garrison patrol')]:
+            with self.subTest(source=source):
+                self.assertIn(source,original)
+                self.path.write_bytes(original.replace(source,replacement,1))
+                with self.assertRaisesRegex(ValueError,error):
+                    verify(self.path,large=True)
 
     def test_damaged_economy(self):
         generate(self.path,GrandBay)
@@ -275,19 +306,17 @@ class EchoTest(unittest.TestCase):
         sec = lambda name: dict(ml.entries(m.sec[name]))
         actions = {k:groups(row,8) for k,row in sec('Actions').items()}
         loops = sorted({a[2] for rows in actions.values() for a in rows if a[0]=='53'})
-        self.assertEqual(len(loops),9)
-        # Pick targets from different reactors. Swapping two on one side is harmless.
-        west = next(k for k in loops if ',West armor repeat,' in sec('Triggers')[k])
-        east = next(k for k in loops if ',East armor repeat,' in sec('Triggers')[k])
+        self.assertEqual(len(loops),11)
         for source,replacement,error in [
-                (b',Harvest,None',b',Guard,None','inactive Soviet miner'),
+                (b',Harvest,0200',b',Guard,0200','inactive Soviet miner'),
                 (b'3,3,0,8,0',b'3,3,0,1,0','production not started'),
                 (b'2,West armor repeat 1',b'0,West armor repeat 1','repeat mode'),
                 (f'53,2,{loops[0]}'.encode(),f'53,2,{loops[1]}'.encode(),
                  'recurring production|wrong initial trigger state'),
-                (f'54,2,{west}'.encode(),f'54,2,{east}'.encode(),'reinforcement cutoff'),
+                (b'1,56,0,0,0,0,0,0,A',f'2,56,0,0,0,0,0,0,A,54,2,{loops[0]},0,0,0,0,A'.encode(),
+                 'reactors must not disable'),
                 (b'2,West sentries relief 1',b'0,West sentries relief 1','repeat mode'),
-                (b'Max=3',b'Max=1','factory recruitment'),
+                (b'Max=2',b'Max=1','factory recruitment'),
                 (b'1,32,0,6',b'1,32,0,7','missing Allied lab watch'),
                 (b'2,13,0,1890,36,0,3',b'1,13,0,1890','tech condition'),
                 (b'Autocreate=yes',b'Autocreate=no','factory recruitment')]:

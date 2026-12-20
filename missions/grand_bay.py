@@ -19,28 +19,35 @@ class GrandBay(Mission):
     counter_routes = {16:(11,6),17:(11,6)}
     counterattacks = (
         ('North ridge counterattack',800,16,
-         ((2,'ENGINEER'),(3,'HTNK'),(1,'HTK'))),
+         ((3,'HTNK'),(1,'HTK'))),
         ('Lab counterattack',1350,17,
          ((1,'APOC'),(2,'HTNK'),(1,'HTK'))),
     )
-    cut_supply = True
+    # Reactor losses count toward victory. The economy and engine control production.
+    cut_supply = False
     reveal = SouthBay.reveal
-    # Each reactor controls a lane. Leave a break after the allied reserve.
-    supply_lanes = (0,3,16)
+    oil_targets = {18:(21,57),19:(151,54),20:(100,26)}
+    # One alarm per northern approach, beyond the opening defensive perimeter.
+    alarm_lines = ((14,36,57,72),(15,116,140,72),(17,73,93,74))
     production = Production(
         iq=5, credits=200,
         # Two Soviet silos, two more on normal/hard and four more on hard.
         depots=((30,50),(135,49),(72,21),(96,40),(56,35),(108,48),(78,53),(77,25)),
         assaults=(
-            Assault('West armor',0,1050,300,((5,'HTNK'),)),
-            Assault('East armor',3,1200,300,((4,'HTNK'),(1,'HTK'))),
-            Assault('West infantry',0,1110,300,((6,'E2'),(2,'FLAKT')),limit=4),
-            Assault('East infantry',3,1260,300,((4,'E2'),(3,'SHK')),limit=4),
-            Assault('West tesla',0,1440,600,((3,'HTNK'),(2,'TTNK'))),
-            Assault('East tesla',3,1740,600,((4,'TTNK'),(1,'HTK'))),
-            Assault('West heavy',0,1530,900,((2,'APOC'),(2,'HTNK'))),
-            Assault('East heavy',3,1980,900,((3,'APOC'),(1,'HTK'))),
-            Assault('North air',16,1890,1200,((1,'ZEP'),),needs_lab=True),
+            # Smaller, mostly single-type teams leave factories sooner. Later
+            # attacks choose defenses and factories rather than adding escorts.
+            Assault('West armor',0,1050,450,((4,'HTNK'),)),
+            Assault('East armor',3,1200,450,((4,'HTNK'),)),
+            Assault('West infantry',0,1110,450,((3,'E2'),(2,'FLAKT'))),
+            Assault('East infantry',3,1260,450,((3,'E2'),(2,'SHK'))),
+            Assault('West tesla',0,1470,600,((3,'TTNK'),),target=7),
+            Assault('East tesla',3,1740,600,((3,'TTNK'),),target=7),
+            Assault('West heavy',0,2080,600,((3,'APOC'),),target=6,limit=1),
+            Assault('East heavy',3,2320,600,((3,'APOC'),),target=6,limit=1),
+            Assault('North air',16,1890,1200,((1,'ZEP'),),target=2,limit=1,needs_lab=True),
+            # A late raid on logistics and another on power, one active team each.
+            Assault('West miners raid',0,2770,900,((2,'HTNK'),),target=3,limit=1),
+            Assault('East power raid',3,3140,900,((2,'TTNK'),),target=9,limit=1),
         ),
         guards=(
             Garrison('West sentries',14,'NAHAND',((4,'E2'),(2,'FLAKT'))),
@@ -180,7 +187,7 @@ class GrandBay(Mission):
     def __init__(self):
         super().__init__()
         # The rallies are fitted to existing clearings after the original random layout.
-        self.points = {**self.points,**self.rallies}
+        self.points = {**self.points,**self.rallies,**self.oil_targets}
         # Hold two large contiguous plots for the player, and clear the rally corridor.
         for p in self.tiles:
             u,v = uv(p,self.width)
@@ -202,8 +209,9 @@ class GrandBay(Mission):
             if not self.available(p) or p in self.trees or p in self.ore:
                 raise ValueError(f'blocked ore drill at {u,v}')
             self.trees[p] = 'TIBTRE01'
-        for u,v in self.miners:
-            self.unit(RED,'HARV',u,v,task='Harvest')
+        self.miner_start = self.ids.claim_block(len(self.miners),'Initial miner losses',70)
+        for i,(u,v) in enumerate(self.miners):
+            self.unit(RED,'HARV',u,v,task='Harvest',tag=f'0200{self.miner_start+i:04d}')
         for name,u,v in self.reserve_armor:
             self.unit(RED,name,u,v)
         for i,(u,v) in enumerate(self.sentries):

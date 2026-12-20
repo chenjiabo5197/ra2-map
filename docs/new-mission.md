@@ -41,7 +41,7 @@ def triggers_for_mission(self):
     self.ids = TriggerIds()
     # 先保留本关目标需要的固定编号。
     self.ids.claim(0, 'mission start')
-    # 盟军增援也要占一个编号。用返回的起点生成触发器及断援引用。
+    # 盟军增援也要占一个编号。用返回的起点生成触发器及其引用。
     count = len(self.waves) + int(bool(self.reserve))
     if count:
         first = self.ids.claim_block(count, 'Waves and reserve', start=10)
@@ -53,7 +53,7 @@ def triggers_for_mission(self):
 
 - 可选的 `reserve`、`production` 和 `counterattacks` 缺省时分别设为 `None`、`None` 和 `()`。`trigger(num, ...)` 写段前检查 `self.ids.check(num)` 并拒绝重复写入。`write()` 开头调用 `check_sections()`，参见 [snow_echo.py](../missions/snow_echo.py)。
 - 记住三套独立命名空间：`Triggers/Tags/Events/Actions` 共用触发器号；`TeamTypes/TaskForces/ScriptTypes` 共用 `03kknnnn` 计数器；`AITriggerTypes` 独立。
-- 不要复用第一关的编号语义（例如第一关反应堆断援用 0/1/2 号触发器），第二关重新定义。
+- 不要复用第一关的编号语义（例如第一关用 0/1/2 号触发器记录反应堆摧毁进度），第二关重新定义。
 - 新增波次或订单后跑一次“多波子类”式测试（参考 [tests/test_triggers.py](../tests/test_triggers.py)），确认没有编号冲突。
 
 ## 4. 布局与试放
@@ -76,7 +76,7 @@ def triggers_for_mission(self):
 ## 6. 测试与回归
 
 - 为第二关单独记录成品 SHA-256 和字节数。参考 [tests/test_golden.py](../tests/test_golden.py)，保持每关的基线键与该关注册的版本一致。
-- 新增本关测试：触发器不冲突子类、断援/停发逻辑、胜负条件边界、多波扩容。
+- 新增本关测试：触发器不冲突子类、反应堆被毁后保留进攻订单、胜负条件边界、多波扩容。
 - 跑全量：`.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -v`。
 
 ## 7. 文档与交付
@@ -94,4 +94,4 @@ def triggers_for_mission(self):
 - **改随机顺序**：新增或移动 `rng` 调用会改变树/矿散布，黄金哈希会失败。确属有意改动时重新记录基线并在提交说明里写清。
 - **共用列表原地修改**：子类只改大图时定义新列表，不要 `append` 父类列表。
 - **把建议当实现**：[挑战对照](challenge-comparison.md)与[征服对照](conquest-comparison.md)里的经济档位、空袭、多据点都是设计建议，当前导出未包含。新关若要采用，需重新设计并验证，不能只改文档。
-- **验证器绑定第一关**　新关独立核对布局、时间表和胜负条件。扩波测试走完整的导出和读回校验，保留生产、反扑和断援。
+- **验证器绑定第一关**　新关独立核对布局、时间表和胜负条件。扩波测试走完整的导出和读回校验，保留生产、反扑和重建。

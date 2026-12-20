@@ -98,7 +98,6 @@ class Mission:
     approaches = {0:(1,2,6),3:(4,5,6)}
     reserve = None
     cut_supply = False
-    supply_lanes = ()
     defenses = [
         ('NAHAND',16,27),('NALASR',18,32),('NALASR',23,30),('NAFLAK',20,24),
         ('NARADR',72,24),('NAFLAK',65,20),('NALASR',65,26),('TESLA',69,27),
@@ -283,7 +282,7 @@ class Mission:
         for u,v in self.dogs:
             self.unit(RED,'DOG',u,v,True)
 
-    def unit(self,side,name,u,v,foot=False,task=None):
+    def unit(self,side,name,u,v,foot=False,task=None,tag='None'):
         p = xy(u,v,self.width)
         if not self.available(p) or p in self.trees or p in self.ore:
             raise ValueError(f'unit {name} at {u,v} blocked {self.tiles.get(p)}')
@@ -295,7 +294,7 @@ class Mission:
         if foot:
             self.troops.append(f'{head},1,{task},{facing},None,0,-1,0,1,0')
         else:
-            self.units.append(f'{head},{facing},{task},None,0,-1,0,-1,1,0')
+            self.units.append(f'{head},{facing},{task},{tag},0,-1,0,-1,1,0')
 
     def tree_zone(self,u,v):
         return not (34<=u<=39 and 32<=v<=51) and 4<u<80 and 6<v<84
@@ -384,10 +383,6 @@ class Mission:
                 actions.extend(act(54,f'0100{wave_start+n:04d}',2)
                                for n,(_,start,_) in enumerate(self.waves)
                                if start == (0,3)[j])
-            if self.cut_supply and self.production:
-                for order,pair in zip(self.production.assaults,self.production_ids.assaults):
-                    if order.lane==self.supply_lanes[j]:
-                        actions.extend(act(54,f'0100{num:04d}',2) for num in pair)
             trigger(j, f'Reactor {j+1}', [(48,0)], actions)
         trigger(3,'Lab lost',[(48,0)],[act(68)])
         trigger(4,'Outpost lost',[(11,1)],[act(68)])
@@ -404,7 +399,9 @@ class Mission:
             full = 'no' if any(unit in ('ENGINEER','HTK') for _,unit in force) else 'yes'
             self.sections[tf] = lines([f'{count},{unit}' for count,unit in force])+f'\nName={label}\nGroup=-1'
             orders = [f'3,{node}' for node in route]
-            orders.append('5,1' if friendly else '0,0')
+            # The two legacy variants keep their original scripts byte for byte.
+            attack = '0,1' if self.production else '0,0'
+            orders.append('5,1' if friendly else attack)
             self.sections[sc] = lines(orders)+f'\nName={label}'
             side = BLUE if friendly else RED
             self.sections[team] = kv(dict(Name=label,House=side,Script=sc,TaskForce=tf,Waypoint=wp,

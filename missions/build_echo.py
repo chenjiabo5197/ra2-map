@@ -174,8 +174,8 @@ def board(m, paths, times, *, defense=False):
         if large:
             label(left,oy+427,f'守住 {len(times)} 波后，迎击步兵和重装甲',21,WHITE,True)
             label(left,oy+472,'光棱和灰熊从南侧增援，趁机出击。',20)
-            label(left,oy+506,'炸掉东西两岸反应堆，分路断援。',20)
-            label(left,oy+540,'拆掉北岭反应堆，阻止后续空袭。',20)
+            label(left,oy+506,'截矿、拆重工，拖慢敌军补给。',20)
+            label(left,oy+540,'反应堆可重建，摧毁记录保留。',20)
         else:
             label(left,oy+427,f'敌军最多 {len(times)} 波，东西交替进攻。',21,WHITE,True)
             label(left,oy+472,'末波后，南侧增援两辆光棱坦克',20)
@@ -314,7 +314,10 @@ def enemy_detail(m):
     rallies = [m.wp[i] for i in (14,15,16,17)]
     north = copy(m)
     left,top,width,_ = m.local
-    bottom = int(max(ml.project(*p,m.w)[1] for _,p in posts))+5
+    derricks = [m.wp[i] for i in (18,19,20)]
+    alarms = [ml.cell(cell) for cell,_ in ml.entries(m.sec['CellTags'])]
+    visible = [p for _,p in posts]+derricks+alarms
+    bottom = int(max(ml.project(*p,m.w)[1] for p in visible))+5
     north.local = left,top,width,bottom-top
     scale = 11
     area = rm.render(north,scale,local=True)
@@ -323,7 +326,7 @@ def enemy_detail(m):
     page.paste(area,(32,110))
     draw = ImageDraw.Draw(page)
     draw.text((34,28),'北部苏军据点',WHITE,font(42,True))
-    draw.text((353,51),'雪原回声    /    南湾防线    ·    强化生产测试版',MUTED,font(21,True))
+    draw.text((353,51),'雪原回声    /    南湾防线    ·    机动反击测试版',MUTED,font(21,True))
     draw.text((w+30,49),f'固定苏军建筑  {len(posts)} 座     /     武装矿车  {len(miners)} 辆     /     补防点  {len(rallies)} 处',
               GOLD,font(24,True),anchor='rt')
 
@@ -335,6 +338,15 @@ def enemy_detail(m):
         draw.rounded_rectangle((x-r,y-r,x+r,y+r),5,c,WHITE,2)
         draw.text((x,y-1),keys[name][0],WHITE,font(14 if r==10 else 19,True),anchor='mm')
 
+    for p in alarms:
+        x,y = rm.pixels(north,p,scale,True)
+        x,y = x+32,y+110
+        draw.polygon([(x-6,y),(x,y-3),(x+6,y),(x,y+3)],'#ff9633','#a84e0c')
+    for p in derricks:
+        x,y = rm.pixels(north,p,scale,True)
+        x,y = x+32,y+110
+        draw.ellipse((x-14,y-14,x+14,y+14),GOLD,INK,2)
+        draw.text((x,y-1),'井',INK,font(19,True),anchor='mm')
     for name,p in posts:
         x,y = rm.pixels(north,p,scale,True)
         badge(name,x+32,y+110)
@@ -360,13 +372,13 @@ def enemy_detail(m):
         x = 51+i*(w//6)
         symbol(x,h+291,col,11)
         draw.text((x+26,h+290),f'{title}  ×  {len(sites)}',WHITE,font(21),anchor='lm')
-    draw.text((w+27,h+290),'绿仓固定启用    /    灰仓按难度转交    /    摧毁精炼仓可削弱交矿收益',
+    draw.text((w+27,h+290),'金色「井」为占领目标    /    橙色为警戒线    /    灰仓按难度转交',
               GOLD,font(21,True),anchor='rm')
     columns = [
-        ('01    西岸与东岸', '每岸 4 组进攻订单', '步兵、犀牛、磁能坦克、天启分批出击。',
-         '摧毁一侧反应堆，切断该路后续订单。'),
-        ('02    北岭空袭', '建实验室后注意防空', '最早在计时 1890 请求首艘基洛夫。',
-         '北岭反应堆控制空袭。两支计时反扑独立。'),
+        ('01    北岸警戒', '三路设防，工程师争夺油井', '首次越过每段橙线，苏军请求两辆天启拦截。',
+         '反应堆可重建，摧毁后仍会下达进攻指令。'),
+        ('02    后期攻势', '磁能坦克攻防线，天启攻工厂', '拖入持久战后，留意矿车和电厂遇袭。',
+         '建盟军实验室后，最早在计时 1890 请求空袭。'),
         ('03    经济目标', '简单  /  中等  /  困难', '苏军启动金     20,000   /   30,000   /   50,000',
          '交矿倍率         1.5 倍    /    2 倍    /    3 倍   ·   待实测'),
     ]
