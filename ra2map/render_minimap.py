@@ -5,6 +5,7 @@ import random
 from pathlib import Path
 from PIL import Image, ImageColor, ImageDraw
 from . import maplib as ml
+from .naval import SHIPS
 
 PALETTE = dict(snow='#dbe6ea', ground='#adbc93', grass='#97b9ae', rock='#9eafbc',
                cliff='#596c7b', ramp='#afbdca', road='#798897', concrete='#a2b1bf',
@@ -14,7 +15,8 @@ HOUSES = dict(Alliance='#0075c8', Americans='#1577c4', Russians='#d23532',
               British='#2e9589', French='#3da2d3', Germans='#68902e', Africans='#ec6c23')
 TECH = {'CAOILD','CAOUTP','CATHOSP','CAAIRP'}
 DEFENSE = {'GAPILL','NALASR','NAFLAK','TESLA','NASAM','ATESLA','GTGCAN'}
-FOOTPRINT = {'GACNST':(4,4),'GAPOWR':(2,2),'GAREFN':(4,3),'GAPILE':(2,3),
+FOOTPRINT = {'GAYARD':(4,4),'NAYARD':(4,4),
+             'GACNST':(4,4),'GAPOWR':(2,2),'GAREFN':(4,3),'GAPILE':(2,3),
              'GAAIRC':(4,3),
              'NANRCT':(4,4),'NATECH':(3,3),'NARADR':(2,2),'NAHAND':(2,2),
              'NAWEAP':(3,4),'CAOILD':(2,2),'CAOUTP':(3,3),'CATHOSP':(3,3),
@@ -127,7 +129,12 @@ def render(m, scale=4, local=False, viewport=False, terrain_only=False):
             edge = '#fffaf1'
             line = max(1,s//10)
             if section!='Structures':
-                if section=='Infantry':
+                if name in SHIPS:
+                    r = s*.84
+                    d.polygon([(x-r,y-r*.44),(x+r*.45,y-r*.44),(x+r,y),
+                               (x+r*.45,y+r*.44),(x-r,y+r*.44)],c,edge,line)
+                    d.line((x-r*.52,y,x+r*.16,y),edge,line)
+                elif section=='Infantry':
                     circle(x,y,s*.31,c,edge,max(1,line//2))
                 elif section=='Aircraft':
                     d.polygon([(x-s*.55,y+s*.4),(x,y-s*.6),(x+s*.55,y+s*.4)],c,edge,line)
@@ -157,6 +164,10 @@ def render(m, scale=4, local=False, viewport=False, terrain_only=False):
                         d.rectangle((x-dx*r,y-dy*r,x+dx*r,y+dy*r),edge)
                 else:
                     diamond(x,y,r*.34,edge)
+            elif name in ('GAYARD','NAYARD'):
+                d.line((x,y-r*.36,x,y+r*.46),edge,line)
+                circle(x,y-r*.33,r*.14,c,edge,line)
+                d.arc((x-r*.46,y-r*.48,x+r*.46,y+r*.46),12,168,edge,line)
             elif name=='NANRCT':
                 circle(x,y,r*.16,edge)
                 for a in (0,120,240):

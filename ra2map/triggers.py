@@ -47,3 +47,46 @@ class TriggerIds:
         if num not in self.used:
             raise ValueError(f'trigger id {num} was not allocated')
         return num
+
+
+def team_waypoint(index):
+    # Team creation currently uses single-letter waypoints in both the team and the action.
+    if not 0 <= index < 26:
+        raise ValueError(f'team waypoint must be in 0..25: {index}')
+    return chr(65+index)
+
+
+def act(n,arg=0,kind=0,wp='A'):
+    return f'{n},{kind},{arg},0,0,0,0,{wp}'
+
+
+class TriggerWriter:
+    """Write only allocated triggers and validate references before serialization."""
+
+    def trigger(self,num, name, tests, actions, repeat=False, owner=None, disabled=False,
+                difficulties='1,1,1'):
+        if owner is None:
+            owner = self.player
+        self.ids.check(num)
+        key,tag = f'0100{num:04d}',f'0200{num:04d}'
+        if key in self.triggers:
+            raise ValueError(f'trigger {key} already written, cannot reuse for {name!r}')
+        self.triggers[key] = f'{owner},<none>,{name},{int(disabled)},{difficulties},0'
+        self.tags[tag] = f'{2 if repeat else 0},{name} 1,{key}'
+        self.events[key] = ','.join([str(len(tests)),*(f'{e},0,{v}' for e,v in tests)])
+        self.actions[key] = ','.join([str(len(actions)),*actions])
+
+    def check_sections(self):
+        """Fail before writing if trigger ids or their references are inconsistent."""
+        if not (set(self.triggers) == set(self.events) == set(self.actions) ==
+                {row.split(',')[2] for row in self.tags.values()}):
+            raise ValueError('unmatched trigger/tag/event/action keys')
+        for key, row in self.actions.items():
+            parts = row.split(',')
+            count, items = int(parts[0]), parts[1:]
+            if len(items) != count * 8:
+                raise ValueError(f'bad action count in {key}')
+            for i in range(0, len(items), 8):
+                op, arg = items[i], items[i+2]
+                if op in ('53', '54') and arg not in self.triggers:
+                    raise ValueError(f'action in {key} references missing trigger {arg}')

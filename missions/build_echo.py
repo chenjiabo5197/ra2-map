@@ -1,16 +1,14 @@
 """Build and verify the standalone mission and draw its briefing from the exported file."""
 import heapq
-import os
-import tempfile
 from collections import Counter
 from copy import copy
-from functools import lru_cache
-from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from ra2map import maplib as ml, render_minimap as rm
 from .snow_echo import FOUNDATIONS, Mission, box
 from .registry import add_modes, select
-from .verify_echo import checked_generate, around, wide_track
+from .checks import around, wide_track
+from .pipeline import publish
+from .briefing import font
 
 INK = '#102637'
 MUTED = '#abc3d0'
@@ -18,12 +16,6 @@ WHITE = '#f2f7f9'
 BLUE = '#0c609c'
 RED = '#ac292e'
 GOLD = '#ffcb73'
-FONT = Path(os.environ.get('WINDIR','C:/Windows')) / 'Fonts'
-
-
-@lru_cache(maxsize=40)
-def font(size, bold=False):
-    return ImageFont.truetype(str(FONT/('msyhbd.ttc' if bold else 'msyh.ttc')),size)
 
 
 def road_path(m, nodes):
@@ -478,24 +470,7 @@ def enemy_detail(m, *, fronts=None):
 
 def build(*, defense=False, large=False, fronts=None):
     spec = select(large=large, defense=defense, fronts=fronts)
-    folder, variant = spec.out, spec.cls
-    folder.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=folder) as temp:
-        tmp = Path(temp)
-        path = tmp/'all01t.map'
-        data,paths,times = checked_generate(path,variant)
-        board(data,paths,times,defense=spec.defense,fronts=fronts).save(tmp/'作战简报.png')
-        if spec.defense:
-            defense_detail(data).save(tmp/'南湾防线.png')
-        if spec.large:
-            enemy_detail(data,fronts=fronts).save(tmp/'苏军据点.png')
-        rm.render(data,12,True).save(tmp/'preview.png')
-        rm.render(data,12,True,terrain_only=True).save(tmp/'地形与资源.png')
-        rm.render(data,6).save(tmp/'完整地图.png')
-        for src in tmp.iterdir():
-            src.replace(folder/src.name)
-    print(f'{folder}  |  {len(data.tiles)} tiles, {len(data.terrain)} terrain objects, '
-          f'{len(data.overlay)} resources, {len(data.objects)} objects, {len(paths)} scripted waves')
+    return publish(spec)
 
 
 if __name__=='__main__':

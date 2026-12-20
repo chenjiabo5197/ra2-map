@@ -1,44 +1,14 @@
 """Static checks against the actual exported mission, independent of the generator's in-memory state."""
-from collections import Counter, deque
+from collections import Counter
 from itertools import combinations, product
 from math import gcd
 from ra2map import maplib as ml
-from .registry import add_modes, for_class, select
-from .snow_echo import FOUNDATIONS, box, generate, xy, W, H, LOCAL
-
-
-def require(test, message):
-    if not test:
-        raise ValueError(message)
-
-
-def groups(row, width):
-    count,*items = row.split(',')
-    require(len(items)==int(count)*width, f'bad argument count {row}')
-    return [tuple(items[i:i+width]) for i in range(0,len(items),width)]
-
-
-def around(p):
-    x,y = p
-    return [(x+1,y),(x-1,y),(x,y+1),(x,y-1)]
-
-
-def wide_track(land):
-    """Centers with 5 by 5 clearance from static obstacles in raw map cells."""
-    return {(x,y) for x,y in land if all(q in land for q in box(x-2,y-2,5,5))}
-
-
-def flood(passable, start, *, diagonal=False):
-    require(start in passable, f'blocked starting point {start}')
-    seen = {start}
-    todo = deque([start])
-    while todo:
-        x,y = todo.popleft()
-        for q in (box(x-1,y-1,3,3) if diagonal else around((x,y))):
-            if q in passable and q not in seen:
-                seen.add(q)
-                todo.append(q)
-    return seen
+from .checks import (around, flood, groups, inspect_layout, nearby, require, sections,
+                     trigger_tables, verify_economy, verify_rebuild, wide_track)
+from .order_checks import verify_factories
+from .registry import add_modes, select
+from .pipeline import checked_generate, verify as verify_export
+from .snow_echo import FOUNDATIONS, box, xy, W, H, LOCAL
 
 
 def verify_gate(m, land, buildings, enemies):
@@ -84,7 +54,7 @@ def verify_gate(m, land, buildings, enemies):
     return safe
 
 
-def verify_industry(m, sec, land, occupied, variant, country):
+def verify_industry(m, sec, land, variant, country):
     # Check mining and reconstruction separately. A nearby allied factory
     # cannot supply a missing production chain or a construction yard.
     multi = len(variant.enemy_countries)>1
@@ -108,20 +78,7 @@ def verify_industry(m, sec, land, occupied, variant, country):
             u,_ = ml.project(*p,m.w)
             require(variant.owner_at('Russians',u)==country,f'wrong sector for {name}')
     order = ('NANRCT','NACNST','NAWEAP','NAHAND','NAREFN','NADEPT','NARADR')
-    sites = {(name,pos) for kind,name,pos,_ in red if kind=='Structures' and name in order}
-    keys = sorted(k for k in houses if k.isdigit())
-    require(houses.get('NodeCount')==str(len(sites)) and
-            keys==[f'{i:03d}' for i in range(len(sites))],'base plan count or numbering mismatch')
-    previous = -1
-    for key in keys:
-        row = houses[key].split(',')
-        require(len(row)==3 and row[1].isdigit() and row[2].isdigit(),f'bad base node {key}')
-        site = (row[0],(int(row[1]),int(row[2])))
-        require(site in sites,f'duplicate or unexpected base node {key}')
-        sites.remove(site)
-        rank = order.index(row[0])
-        require(rank>=previous,'base plan out of dependency order')
-        previous = rank
+    verify_rebuild(m,sec,country,order)
     miners = {p for k,n,p,_ in red if k=='Units' and n=='HARV'}
     drills = {p for p,n in m.terrain.items() if n=='TIBTRE01'}
     require(len(miners)>=(2 if multi else 8) and all(f[6]=='Harvest' for _,n,_,f in red if n=='HARV'),
@@ -129,79 +86,15 @@ def verify_industry(m, sec, land, occupied, variant, country):
     require(len(drills)>=6 and sec('Basic')['TiberiumGrowthEnabled']=='yes' and
             sec('SpecialFlags')['TiberiumGrows']=='yes','ore regeneration disabled')
 
-    def near(points, steps):
-        seen = set(points)
-        edge = seen.copy()
-        for _ in range(steps):
-            edge = {q for p in edge for q in around(p) if q in land and q not in seen}
-            seen.update(edge)
-        return seen
-
     serviced = set()
-    clear = land - occupied
     for _,n,p,_ in red:
-        if n not in ('NAWEAP','NAREFN','NAHAND'):
-            continue
-        x,y = p
-        w,h = FOUNDATIONS[n]
-        require(len(set(box(x,y+h,w,1)) & clear)>=2,f'obstructed exit {n} {p}')
         if n=='NAREFN':
-            area = near(box(x,y,w,h),16)
+            area = nearby(box(*p,*FOUNDATIONS[n]),land,16)
             require(area & miners and len(area & m.overlay.keys())>=20,f'isolated refinery {p}')
             require(any(q in area for d in drills for q in around(d)),f'no ore drill near {p}')
             serviced.update(area & miners)
-    require(serviced==miners and all(near([p],14) & m.overlay.keys() for p in miners),
+    require(serviced==miners and all(nearby([p],land,14) & m.overlay.keys() for p in miners),
             'no short mining route')
-
-
-def verify_economy(m, sec, triggers, tags, ev, ac, variant):
-    # Compute both per-house ore bonuses and the total initial grant, including
-    # transfers. Each conditional building needs its own one-shot trigger.
-    general = sec('General')
-    groups = variant.production.depot_groups()
-    bonus = 50 if len(groups)>1 else 25
-    require(general.get('CampaignMoneyDeltaEasy')==general.get('CampaignMoneyDeltaHard')=='0'
-            and general.get('PurifierBonus')==f'{bonus}%', 'wrong campaign economy')
-    countries = {v:k for k,v in sec('Countries').items()}
-    buildings = {p:(h,n,f[6]) for kind,h,n,p,f in m.objects
-                 if kind=='Structures' and n in {g[1] for g in groups}}
-    masks = {}
-    totals = [0,0,0]
-    for owner,name,grant,fixed,sites in groups:
-        silo = sec(name)
-        require(silo.get('OrePurifier')=='yes' and silo.get('Powered')=='no'
-                and silo.get('NeedsEngineer')=='no' and silo.get('ProduceCashStartup')==str(grant)
-                and silo.get('ProduceCashAmount')=='0' and silo.get('Capturable')=='no'
-                and silo.get('Unsellable')=='yes','wrong ore depot rules')
-        active = [0,0,0]
-        w,h = FOUNDATIONS[name]
-        for i,(u,v) in enumerate(sites):
-            x,y = xy(u,v,m.w)
-            pos = x-(w-1)//2,y-(h-1)//2
-            require(pos in buildings and v<65,'missing or misplaced ore depot')
-            house,kind,tag = buildings.pop(pos)
-            require(kind==name,'wrong ore depot type')
-            if i<fixed:
-                require(house==owner+' House' and tag=='None','unexpected Soviet depot tag')
-                continue
-            require(house=='Neutral House' and tag in tags,'unattached ore depot')
-            key = tags[tag].split(',')[2]
-            require(key not in masks and ev[key]==[('13','0','0')]
-                    and ac[key]==[('14','0',countries[owner],'0','0','0','0','A')]
-                    and triggers[key].startswith(owner+','),'invalid ore depot transfer')
-            mask = tuple(triggers[key].split(',')[4:7])
-            require(mask in (('0','1','1'),('0','0','1')),'invalid ore depot difficulty')
-            masks[key] = mask
-            for level,bit in enumerate(mask):
-                active[level] += int(bit)
-        for level,extra in enumerate(active):
-            totals[level] += int(sec(owner+' House')['Credits'])*100 + extra*grant
-            require(100+(fixed+extra)*bonus==(150,200,300)[level],
-                    f'wrong economy at difficulty {level} for {owner}')
-    transfers = {k for k,rows in ac.items() if any(a[0]=='14' for a in rows)}
-    require(not buildings and transfers==masks.keys(),'wrong ore depot count')
-    require(totals==[20000,30000,50000],'wrong economy across Soviet bases')
-    return masks
 
 
 def verify_support(m, sec, triggers, ev, ac, reachable, occupied, variant):
@@ -331,58 +224,19 @@ def verify_coordinated_orders(orders):
             'missing coordinated economy raids')
 
 
-def verify_production(m, sec, triggers, ev, ac, reachable, occupied, guards, variant):
+def verify_production(m, sec, triggers, ev, ac, reachable, occupied, variant):
     production = variant.production
     support = verify_support(m,sec,triggers,ev,ac,reachable,occupied,variant)
-    # Only the production loops start disabled. Their first orders enable them once.
-    owners = {name:k for k,name in sec('Countries').items()}
+    factory,_ = verify_factories(m,sec,triggers,ev,ac,variant,3)
+    require({k for k,rows in ac.items() if any(a[0]=='4' for a in rows)}-support==
+            {k for k in factory if ac[k][0][0]=='4'},'wrong factory triggers')
     require(sec('Basic')['IgnoreGlobalAITriggers']==('yes' if variant.ignore_global_ai else 'no'),
             'unexpected global AI mode')
-    for country in variant.enemy_countries:
-        starts = [k for k,rows in ev.items() if rows==[('13','0','0')] and
-                  [a[:3] for a in ac[k]]==[(op,'0',owners[country]) for op in ('3','13','74')]]
-        require(len(starts)==1,'Soviet production not started')
-        require(triggers[starts[0]].startswith(country+','),'wrong production owner')
-    factory = {k for k,rows in ac.items() if any(a[0]=='4' for a in rows)} - support
-    require(len(factory)==2*len(production.assaults)+len(guards),'wrong factory triggers')
-    # Pair each recurring starter with the loop it enables through action 53.
-    paired = {}
-    for k in factory:
-        refs = [a[2] for a in ac[k] if a[0]=='53']
-        if refs:
-            require(len(refs)==1 and refs[0] in factory,'broken recurring production order')
-            paired[k] = refs[0]
-    require(len(paired)==len(set(paired.values()))==len(production.assaults)
-            and factory==set(paired)|set(paired.values())|guards,'broken recurring production order')
     watchers = [k for k,rows in ac.items() if any(a[:3]==('56','0','3') for a in rows)]
     require(len(watchers)==1 and triggers[watchers[0]].startswith('Alliance,')
             and ev[watchers[0]]==[('32','0','6')]
             and [a[:3] for a in ac[watchers[0]]]==[('56','0','3'),('17','0','16')],
             'missing Allied lab watch')
-    teams = set()
-
-    def orders(key, guard, owner, limit=1, recruitable=False, priority=5):
-        require(key in sec('TeamTypes').values() and key not in teams,'factory team registration')
-        teams.add(key)
-        t = sec(key)
-        require(t['House']==owner and t['Autocreate']=='yes' and t['Max']==str(limit) and
-                t['Full']=='no' and t['Aggressive']=='yes' and t['Suicide']=='no' and
-                t['Priority']==str(priority) and t['Reinforce']==('yes' if guard else 'no') and
-                t['AreTeamMembersRecruitable']==('yes' if recruitable else 'no'),
-                'factory recruitment settings')
-        require(t['Script'] in sec('ScriptTypes').values() and t['TaskForce'] in sec('TaskForces').values(),
-                'unregistered production script or force')
-        force = [r.split(',') for i,r in sec(t['TaskForce']).items() if i.isdigit()]
-        require(force and all(int(count)>0 for count,_ in force),'empty production order')
-        units = {n for _,n in force}
-        require('HTK' not in units or t['Full']=='no','HTK escorts require Full=no')
-        script = [r for i,r in sec(t['Script']).items() if i.isdigit()]
-        return tuple((int(count),name) for count,name in force),script
-
-    # Multiple houses may receive simultaneous orders. Match each trigger
-    # by its actual TeamType, so two requests in one factory don't get mixed up.
-    require(len({o.name for o in production.assaults})==len(production.assaults),
-            'duplicate assault names')
     if variant.variant=='fronts-coordinated':
         verify_coordinated_orders(production.assaults)
     else:
@@ -391,27 +245,12 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, guards, var
         require(sorted((o.target,o.first,o.limit) for o in production.assaults if o.target in (3,9))
                 ==[(3,2770,1),(9,3140,1)],'missing late economy raids')
     for order in production.assaults:
-        tests = [('13','0',str(order.first))]
-        if order.needs_lab:
-            tests.append(('36','0','3'))
-        hits = [k for k in paired if ev[k]==tests and ac[k][0][2] in sec('TeamTypes').values()
-                and sec(ac[k][0][2]).get('Name')==order.name]
-        require(len(hits)==1,'wrong production timing or tech condition')
-        start = hits[0]
-        loop = paired[start]
-        require(order.period>0 and ev[loop]==[('13','0',str(order.period))],'wrong production timing')
-        require(len(ac[start])==2 and ac[start][0][:2]==('4','1') and
-                ac[start][1][:3]==('53','2',loop) and ac[loop]==ac[start][:1],
-                'broken recurring production order')
-        lane = order.lane
-        require(lane in (0,3,16) and order.needs_lab==(order.force[0][1]=='ZEP'),'unknown attack lane')
+        lane,force = order.lane,order.force
         owner = variant.command_for(lane)
-        require(all(triggers[k].startswith(owner+',') for k in (start,loop)),'wrong assault owner')
-        key = ac[start][0][2]
-        force,script = orders(key,False,owner,order.limit,order.recruitable,order.priority)
+        require(lane in (0,3,16) and order.needs_lab==(force[0][1]=='ZEP'),'unknown attack lane')
         require(owner=='Russians' or not any(u in ('APOC','TTNK','ZEP') for _,u in force),
                 'advanced unit assigned outside northern command')
-        require(1<=order.limit<=2 and force==order.force and sum(n for n,_ in force)<=5,
+        require(1<=order.limit<=2 and sum(n for n,_ in force)<=5,
                 'wrong assault composition')
         target = order.target
         if any(u=='V3' for _,u in force):
@@ -420,57 +259,26 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, guards, var
                     'invalid siege production')
         allowed = {'V3':(7,9),'TTNK':(7,9),'APOC':(6,),'ZEP':(2,),'HTNK':(1,3,6,7,9)}
         require(target in allowed.get(force[0][1],(1,)),'invalid assault target')
-        expected_script = ['0,1'] if target==1 else [f'0,{target}','0,1']
-        require(ac[start][0][7]==sec(key)['Waypoint']==chr(65+lane)
-                and script==expected_script,'bad production attack target')
-
-    require('AITriggerTypes' not in m.sec and 'AITriggerTypesEnable' not in m.sec,
-            'stale local AI rules')
-    # Garrison relief now uses mission triggers with Action 4, the same path as armor orders.
-    # A repeat tag keeps requesting the team; Max=1 refills it only after the squad dies.
-    require(sorted(int(ev[k][0][2]) for k in guards)==[600,660,720,780],
-            'wrong garrison relief timing')
-    rallies = set()
-    for key in guards:
-        key_team = ac[key][0][2]
-        owner = triggers[key].split(',')[0]
-        force,script = orders(key_team,True,owner)
-        units = {unit for _,unit in force}
-        wp = ac[key][0][7]
-        require((units=={'E2','FLAKT'}) or (units<={'HTNK','HTK'}),
-                'wrong garrison force')
-        require(len(script)==4 and script[0].startswith('3,') and script[1:]==['0,8','5,2','6,1'],
-                'bad garrison patrol')
-        rally = int(script[0].split(',')[1])
-        require(rally in variant.rallies and chr(65+rally)==wp and variant.command_for(rally)==owner,
-                'garrison rally waypoint mismatch')
-        rallies.add(rally)
+    rallies = {g.rally for g in production.guards}
+    require(rallies=={14,15,16,17},'missing garrison rally')
+    for rally in rallies:
         x,y = m.wp[rally]
         require(set(box(x-1,y-1,3,3))<=reachable-occupied and ml.project(x,y,m.w)[1]<65,
                 'blocked garrison rally')
-    require(rallies=={14,15,16,17},'missing garrison rally')
 
 
 def verify(path, *, defense=False, large=False, fronts=None):
     spec = select(defense=defense,large=large,fronts=fronts)
-    return _verify(path, spec, spec.cls)
+    return verify_export(path,spec.cls)
 
 
-def _verify(path, spec, variant):
+def inspect_echo(m, spec, variant):
     """Read the export against the selected layout and the declared wave schedule."""
     defense,large = spec.defense,spec.large
-    m = ml.Map(path)
-    sec = lambda name:dict(ml.entries(m.sec[name]))
+    sec = sections(m)
     size = (168,180,(6,10,156,160)) if large else (W,H,LOCAL)
     require((m.w,m.h,m.local,m.theater)==(*size,'SNOW'),'unexpected map properties')
-    require(len(m.tiles)==(m.w*2-1)*m.h,'terrain count')
-    for p,t in m.tiles.items():
-        u,v = ml.project(*p,m.w)
-        require(0<=u<=m.w-1 and 0<=v<m.h and m.kind(p)!='unknown',f'bad tile {t}')
-    require(set(m.terrain).isdisjoint(m.overlay),'tree on ore')
-    require(all(p in m.tiles and m.inside(p) for p in (*m.terrain,*m.overlay,*m.wp.values())),
-            'object outside playable area')
-    require(all((idx==30 or 102<=idx<=113) and 0<=f<=11 for idx,f in m.overlay.values()),'resource encoding')
+    layout = inspect_layout(m,sec,variant)
     require(sec('Basic')['Player']=='Alliance House' and sec('Alliance House')['PlayerControl']=='yes'
             and sec('Alliance House')['Credits']==('80' if defense else '60'),'wrong player')
     require(sec('Alliance House').get('Allies')=='Alliance House','wrong player alliance')
@@ -482,26 +290,8 @@ def _verify(path, spec, variant):
         if house in enemies and large:
             continue  # Soviet base plan is checked in verify_industry.
         require(sec(house)['NodeCount']=='0','stale AI base plan')
-    # Occupancy is conservative. A tree and the entire shore are barriers for this check.
-    land = {p for p,t in m.tiles.items() if m.inside(p) and t['level']==0
-            and m.kind(p) not in {'shore','water','cliff','unknown'}} - m.terrain.keys()
-    occupied = set()
-    buildings = []
-    units = []
-    for kind,house,name,p,f in m.objects:
-        require(house in sec('Houses').values(),f'unknown house {house}')
-        if kind=='Structures':
-            cells = set(box(*p,*FOUNDATIONS[name]))
-            buildings.append((name,cells,f[6]))
-            land -= cells
-        else:
-            cells = {p}
-            units.append((name,p))
-        require(not cells & occupied, f'overlap at {name} {p}')
-        require(not cells & m.terrain.keys() and not cells & m.overlay.keys(), f'blocked {name}')
-        require(all(m.inside(c) and m.tiles[c]['level']==0 and m.kind(c) not in ('water','cliff','shore')
-                    for c in cells),f'bad foundation {name}')
-        occupied.update(cells)
+    land,occupied = layout.land,layout.occupied
+    buildings,units = layout.buildings,layout.units
     start = next(p for name,p in units if name=='ENGINEER')
     reachable = flood(land,start)
     for name,footprint,_ in buildings:
@@ -512,9 +302,8 @@ def _verify(path, spec, variant):
         safe = verify_gate(m, land, buildings, enemies)
         if large:
             for country in variant.enemy_countries:
-                verify_industry(m,sec,land,occupied,variant,country)
-            from .grand_bay import GrandBay
-            for left,right,top,bottom in GrandBay.expansion_plots:
+                verify_industry(m,sec,land,variant,country)
+            for left,right,top,bottom in variant.expansion_plots:
                 plot = {p for p in m.tiles if left<=ml.project(*p,m.w)[0]<=right
                         and top<=ml.project(*p,m.w)[1]<=bottom}
                 require(plot<=safe and plot.isdisjoint(occupied) and plot.isdisjoint(m.overlay)
@@ -537,9 +326,7 @@ def _verify(path, spec, variant):
         require(coords[entry][1]<top+3 and any(coords[p][1]>=bottom-2 for p in flood(strip,entry)),
                 f'blocked crossing {a}')
 
-    tags, triggers, events, actions = map(sec,['Tags','Triggers','Events','Actions'])
-    require(triggers.keys()==events.keys()==actions.keys()=={v.split(',')[2] for v in tags.values()},
-            'unmatched trigger sections')
+    triggers,tags,ev,ac,_,_ = trigger_tables(sec)
     expected = 7 + len(variant.waves) + int(defense) + len(variant.counterattacks)
     if large:
         production = variant.production
@@ -549,11 +336,9 @@ def _verify(path, spec, variant):
                      + len(variant.oil_targets) + len(variant.alarm_lines)
                      + len(variant.mine_posts) + len(variant.flank_responses))
     require(len(tags)==len(triggers)==expected,'trigger count')
-    ev = {k:groups(v,3) for k,v in events.items()}
-    ac = {k:groups(v,8) for k,v in actions.items()}
     loops = ({a[2] for rows in ac.values() for a in rows if a[0]=='53'}
              if large else set())
-    depot_masks = verify_economy(m,sec,triggers,tags,ev,ac,variant) if large else {}
+    depot_masks = verify_economy(m,sec,triggers,tags,ev,ac,variant,north_of=65) if large else {}
     garrison = set()
     if large:
         require(len(loops)==len(variant.production.assaults),'broken recurring production order')
@@ -667,7 +452,7 @@ def _verify(path, spec, variant):
         if large:
             require(not any(row[0]=='54' for rows in ac.values() for row in rows),
                     'reactors must not disable production or reinforcement')
-            verify_production(m,sec,triggers,ev,ac,reachable,occupied,garrison,variant)
+            verify_production(m,sec,triggers,ev,ac,reachable,occupied,variant)
         require(variant.reserve and reserves==[variant.reserve[0]] and reserves[0]>max(times),
                 'reserve timing')
         require(len(set(times))==len(times) and
@@ -678,22 +463,12 @@ def _verify(path, spec, variant):
     return m, paths, times
 
 
-def checked_generate(path, variant):
-    """Use the same export and read-back checks for trials and published previews."""
-    spec = for_class(variant)
-    mission = generate(path,variant)
-    data,paths,times = _verify(path,spec,variant)
-    require((data.tiles,data.overlay,data.terrain)==(mission.tiles,mission.ore,mission.trees),
-            'map round-trip mismatch')
-    return data,paths,times
-
-
 if __name__=='__main__':
     import argparse
     parser = argparse.ArgumentParser()
     add_modes(parser)
     spec = select(**vars(parser.parse_args()))
-    data,paths,times = _verify(spec.out/'all01t.map', spec, spec.cls)
+    data,paths,times = verify_export(spec.out/spec.filename,spec.cls)
     print('PASS',len(data.tiles),'tiles,',len(data.overlay),'resources,',len(data.terrain),
           'terrain objects,',len(data.objects),'objects,',len(paths),'scripted waves, 3 northern crossings, 16 goal states')
     if spec.defense:

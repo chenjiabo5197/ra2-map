@@ -1,97 +1,83 @@
-# 从零创建第二关
+# 按需组合一张新地图
 
-在「雪原回声」之后新建独立任务，先读[关卡设计准则](design-principles.md)和[功能状态](ROADMAP.md)。如果只想给第一关加波次或改布局，直接按[改图手册](skill/references/editing.md)操作。
+现有组件适用于盟军雪地任务。普通新关新增一个关卡文件，在[注册表](../missions/registry.py)加一项，定稿后在[成品测试](../tests/test_golden.py)加一条基线。生成、试放、读回校验、简报和通用测试都用现成的。特殊地形和任务规则可在关卡类中补充。
 
-## 0. 先明确哪些能直接用
+设计前读[关卡设计准则](design-principles.md)和[功能状态](ROADMAP.md)。下面的小图示例只演示接入流程。正式防守反击关还要安排发展时间、采矿、持续生产、补防和能被玩家切断的进攻路线。
 
-| 模块 | 能否直接用于第二关 | 说明 |
+## 1. 用一个文件定义地图
+
+例如在 `missions/hill_post.py` 写入以下内容。编号 3 仅用于演示，仓库没有注册第三关。可运行的临时关卡与各模块组合见 [test_modules.py](../tests/test_modules.py)。
+
+~~~python
+from .core import Campaign
+from .objectives import Objectives
+
+
+class HillPost(Campaign):
+    number = 3
+    title = '山口哨站'
+    labels = {'NALASR': '机枪碉堡'}
+    width, height, local = 44, 48, (3, 5, 38, 38)
+    points = {0: (20,18), 1: (20,27), 7: (30,14), 8: (14,18),
+              98: (21,35), 99: (22,35)}
+    goals = Objectives(destroy=(('NALASR', 7, 'PostLost'),))
+    reveal = (98, 7)
+    base = (('GACNST',16,35),)
+    defenses = (('NACNST',10,10), ('NAWEAP',17,10), ('NAHAND',24,10))
+    waves = ((180, 0, ((2,'HTNK'), (1,'HTK'))),)
+    approaches = {0: (1,)}
+~~~
+
+坐标用预览图的 `(u,v)`。`width + height` 不超过 512。保留镜头路点 98、99。出兵与集结路点用 0–25，对应 A–Z。目标建筑由 `goals` 按路点放置，不要再写入基地清单。`title`、`labels` 用于中文简报，地图文件中的触发器名称用英文。
+
+## 2. 在同一张表注册
+
+在 [registry.py](../missions/registry.py) 顶部导入 `from .hill_post import HillPost`，在 `MISSIONS` 中增加以下一项。按[战役槽位](https://modenc.renegadeprojects.com/Campaign_Progression)选择文件名。`playtest=True` 另存一份相同内容的 `独立试玩/all01t.map`，方便从盟军第一关入口试玩。
+
+~~~python
+3: {'default': Variant('default', HillPost, OUTPUT_ROOT/'03-山口哨站',
+                       filename='all03u.map', playtest=True)},
+~~~
+
+多版本在同一编号下加键，每个类的 `variant` 与键一致，每版单独使用一个目录。`python -m missions.build --list` 会列出所有注册项。
+
+## 3. 选本关需要的功能
+
+| 功能 | 在关卡类中配置 | 实现与参考 |
 |---|---|---|
-| [ra2map/maplib.py](../ra2map/maplib.py) | 可以 | 地图读写、压缩、覆盖层、投影，与关卡无关 |
-| [ra2map/render_minimap.py](../ra2map/render_minimap.py) | 可以 | 任意 `.map` 预览 |
-| [ra2map/triggers.py](../ra2map/triggers.py) | 可以 | `TriggerIds` 分配器，与关卡无关 |
-| [ra2map/campaign_stats.py](../ra2map/campaign_stats.py) | 可以 | 分析外部任务包 |
-| [missions/production.py](../missions/production.py) | 基本可以 | `Production.allocate/register` 可复用；它从 `snow_echo` 导入 `RED`、`TEMPLATE`，新关若改阵营需先解除这层依赖 |
-| [missions/snow_echo.py](../missions/snow_echo.py) | 作为参考 | `Mission` 类混合了第一关数据与通用生成流程；新关应新建自己的模块，不要往第一关类里加分支 |
-| [missions/verify_echo.py](../missions/verify_echo.py) | **不能** | 波次按版本配置核对，尺寸、路线、生产和胜负条件仍绑定第一关，第二关需另写验证 |
+| 雪地、公路、海岸、树林和矿区 | `seed`、`ridges`、`forests`、`deposits`，按需实现 `highways()`、`river()` | [地形](../ra2map/terrain.py)、[建筑与单位](../ra2map/placement.py)、[舰船和船厂](../ra2map/naval.py) |
+| 基地与驻军 | `base`、`defenses`、`neutral`、`vehicles`、`infantry`、`armor`。散布后增补的建筑用 `outposts` | [Campaign](../missions/core.py) |
+| 摧毁、保护、摧毁后揭图 | `Objectives(destroy=..., protect=..., reveal_on_loss=...)`。只有 `destroy` 计入胜利 | [目标](../missions/objectives.py)、[海峡封锁](../missions/mission02.py) |
+| 开局波次、友军增援、定时反扑 | `waves`、`reserve` 共用 `approaches`。`counterattacks` 用 `counter_routes` | [直接增援](../missions/reinforcement.py) |
+| 循环攻势、补防、条件空袭 | `production = Production(assaults=(...), guards=(...))`。空袭订单选 `needs_lab=True`，可配 `air_alert` | [生产订单](../missions/production.py)、[补防和支援](../missions/defense.py) |
+| 三档经济与重建 | 单基地可用 `Production(iq=5, credits=200, depots=八个坐标)`。多基地用 `depot_plan`、`enemy_countries`、`owner_at`、`command_for`、`configure_enemy`。重建顺序用 `rebuild_order` | [经济](../missions/economy.py)、[多据点](../missions/fronts.py) |
+| 采矿与应援 | 初始矿车用 `miners`，原生补车用 `miners_per_refinery`。`mine_posts` 绑定矿车遇袭，`scripted_miners` 和 `miner_rally` 绑定矿车损失。两种标签不能同时挂在同一辆车上 | [组合测试](../tests/test_modules.py) |
+| 占井、越线拦截、跨区反扑 | 占井用 `oil_targets`、`oil_rallies`。拦截用 `alarm_lines`、`intercepts`，可加 `naval_alarms`、`alarm_origins`、`flank_responses` | [南湾](../missions/grand_bay.py)、[三线反击](../missions/fronts.py) |
 
-## 1. 确定版本与输出目录
+工厂支援需要 `Production`。护矿、补车、占井可分别启用，无需配置警戒线。`Production()` 默认启用原生补车，设 `miners_per_refinery=None` 可关闭本图的补车规则。三档经济需单独配置，玩家 8,000，敌方各基地合计 20,000 / 30,000 / 50,000，矿石结算目标为 1.5 / 2 / 3 倍。读回核对分支后仍需逐档实测。
 
-1. 选地图尺寸与 `LocalSize`，确认 `W + H ≤ 512`（密集格数为 `(2W-1)×H`，当前生成器限制）。
-2. 决定玩家与敌方阵营、地图文件名（如 `all02t.map`）、`新关卡/` 下的输出目录。
-3. 在 `missions/` 新建 `mission02.py`（或按关卡建子目录），类名如 `Mission02`。
-4. 在 [missions/registry.py](../missions/registry.py) 集中注册。当前 `VARIANTS`、`select()` 和 `for_class()` 只识别第一关。接入第二关时先按关卡分组，再在各关内解析版本键，保留第一关现有命令与输出目录。测试两关的同名版本能否各自解析到正确的类、目录和地图文件。
+## 4. 在项目根目录试放、导出和回归
 
-## 2. 编写本关的任务类
+~~~powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -B -X utf8 -m missions.build 3 --probe
+& $python -B -X utf8 -m missions.build 3 --suggest NAFLAK 12 13
+& $python -B -X utf8 -m missions.build 3 --add NAFLAK 12 13
+& $python -B -X utf8 -m missions.build 3
+& $python -B -X utf8 -m missions.build 3 --verify
+~~~
 
-参考 [snow_echo.py](../missions/snow_echo.py) 中 `Mission` 的类属性，逐项确定本关配置。
+前三条都不改成品。`--suggest` 只列空位，`--add` 会试放并校验。要保留建筑，把坐标写入 `outposts`。不带操作参数时正式导出，会替换所选目录同名文件，先保留手工改动。`--verify` 只读已导出的地图。只看现有地图用[预览工具](skill/SKILL.md#任意地图)。
 
-- **基础**：`variant`、`width/height/local`、玩家/敌方所属方、`credits`（单位百）、初始视野、`NextScenario`（独立任务留空）。
-- **地形**：`highways`、`river`、`ridges`、`landscape` 等方法决定海岸、高地、公路。固定随机种子（`self.rng = random.Random(<新种子>)`）。
-- **点位**：`points` 路点表，命名与编号只在本关内一致即可，但 `verify` 要按语义检查（入口、汇合点、目标）。
-- **部署**：`base`、`defenses`、`neutral`、`vehicles`、`infantry`、`armor`、`patrols`、`dogs`、`deposits`、`forests`。
-- **波次**：`waves` 每项 `(事件13参数, 出生路点, [(数量, 单位ID), ...])`；`approaches` 路线；`reserve` 反击援军。
-- **生产（可选）**：类属性 `production = Production(assaults=(...), guards=(...), iq=..., credits=...)`，在 `__init__` 里先置 `self.production_ids = None`，在 `triggers_for_mission` 里分配。
+[统一流程](../missions/pipeline.py)从地图读回[占地、通路与经济](../missions/checks.py)和[目标、波次与生产订单](../missions/order_checks.py)。默认检查一片大陆和连通海域，孤岛可用 `island_points` 指定岛上路点。特定航道宽度、绕行、事件联动等要求需单独写断言。可在关卡类中定义 `@classmethod validator(cls, m, spec)`，先调用 `standard_checks(m, cls)`，再补本关检查。自定义验证会替换默认入口。专属简报用 `charts` 逐个返回文件名和图像，例见 [Mission02](../missions/mission02.py)。
 
-## 3. 触发器编号一律走分配器
+1. 新增触发器统一通过 `self.ids.claim` 或 `claim_block` 分配，测试按事件、对象标签和动作查找。扩波见 [test_triggers.py](../tests/test_triggers.py)。不要原地修改父类配置或无意改变随机调用顺序。
+2. 核对 PNG 和地图后，在 `tests/test_golden.py` 的 `GOLDEN` 加入 `3: {'default': ('小写 SHA-256', 字节数)}`。用下面两条命令取得实值。注册表和基线必须一一对应。只在确认有意改图后更新已有基线。
+3. 运行全部测试。公共机制的正反例放到 `tests/test_modules.py`，独有玩法才补关卡专用测试。记录本关玩法、输出目录和待试玩项，展示同一次导出的 PNG 和地图链接。
 
-```python
-from ra2map.triggers import TriggerIds
-
-def triggers_for_mission(self):
-    self.ids = TriggerIds()
-    # 先保留本关目标需要的固定编号。
-    self.ids.claim(0, 'mission start')
-    # 盟军增援也要占一个编号。用返回的起点生成触发器及其引用。
-    count = len(self.waves) + int(bool(self.reserve))
-    if count:
-        first = self.ids.claim_block(count, 'Waves and reserve', start=10)
-        wave_ids = range(first, first + count)
-    self.production_ids = self.production.allocate(self.ids) if self.production else None
-    if self.counterattacks:
-        counter_start = self.ids.claim_block(len(self.counterattacks), 'Counterattacks', start=30)
-```
-
-- 可选的 `reserve`、`production` 和 `counterattacks` 缺省时分别设为 `None`、`None` 和 `()`。`trigger(num, ...)` 写段前检查 `self.ids.check(num)` 并拒绝重复写入。`write()` 开头调用 `check_sections()`，参见 [snow_echo.py](../missions/snow_echo.py)。
-- 记住三套独立命名空间：`Triggers/Tags/Events/Actions` 共用触发器号；`TeamTypes/TaskForces/ScriptTypes` 共用 `03kknnnn` 计数器；`AITriggerTypes` 独立。
-- 不要复用第一关的编号语义（例如第一关用 0/1/2 号触发器记录反应堆摧毁进度），第二关重新定义。
-- 新增波次或订单后跑一次“多波子类”式测试（参考 [tests/test_triggers.py](../tests/test_triggers.py)），确认没有编号冲突。
-
-## 4. 布局与试放
-
-- 复用 `probe_echo.py` 的思路写本关的 `probe02.py`：把源码生成到临时目录，读回校验，支持 `--suggest <TYPE> <u> <v>` 找空位、`--add` 试放建筑，退出即清理。
-- 新建筑类型要同步四处：`FOUNDATIONS`（逻辑占地，可含出车空间）、渲染器 `FOOTPRINT`（预览尺寸）、`probe_echo.SUPPORT`（可试放类型）、`build_echo` 的图例。
-- 建筑落位顺序：先放固定基地与据点，再放随机树/矿，最后放 `outposts`。顺序变化会改变随机散布，进而改变成品哈希。
-
-## 5. 生成与静态验证
-
-- 新建 `build02.py` / `verify02.py`，共用“临时目录生成 → 读回校验 → 画图 → 全部成功后替换输出”的流程（参考 `build_echo.py` 与 `verify_echo.checked_generate`）。
-- 验证项按本关设计写，至少覆盖：
-  - 尺寸、地形格数、半格 tile 投影都在可玩区内；资源编码合法；树与矿不重叠；
-  - 建筑占地不重叠、不压水/悬崖/岸线/树/矿，所有建筑和单位可达，矿点可达；
-  - 入口/通道净空、绕后阻断（`verify_gate` 思路）、车队路线宽度；
-  - 胜负条件的所有组合；
-  - 触发引用完整性：动作 53/54 指向存在的触发器、动作 80 的队伍存在、`Full=no` 护航规则。
-- 验证器**不要写死触发器编号**：按角色找（事件特征、动作 4/53/54/80、所属方），否则加一波就失效。参考 `verify_production` 的写法。
-
-## 6. 测试与回归
-
-- 为第二关单独记录成品 SHA-256 和字节数。参考 [tests/test_golden.py](../tests/test_golden.py)，保持每关的基线键与该关注册的版本一致。
-- 新增本关测试：触发器不冲突子类、反应堆被毁后保留进攻订单、胜负条件边界、多波扩容。
-- 跑全量：`.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -v`。
-
-## 7. 文档与交付
-
-1. 新建 `docs/<第二关>.md`：玩法、波次表、输出目录、生成/验证命令、实机复测项。
-2. 更新 [ROADMAP.md](ROADMAP.md)：把对应项从“已记录设计”移到“已实现”，并把实机未验证项列进“待实机验证”。
-3. 更新 [README.md](../README.md) 版本表与 [AGENTS.md](../AGENTS.md) 的“当前版本”说明。
-4. 新踩的坑写入 [改图手册](skill/references/editing.md) 或 [格式记录](skill/references/format-notes.md)。
-5. 导出后展示 PNG 与地图路径，区分静态检查结论和实机结果。
-
-## 常见坑
-
-- **编号撞车**：手写 `10+n` 波次与生产起点 20 冲突（第一关曾出现，10 波 + reserve 会撞上生产触发器）。一律用 `TriggerIds`。
-- **测试也写死编号**：只加分配器不够，`tests/` 里替换字节的断言也要改成按角色定位。
-- **改随机顺序**：新增或移动 `rng` 调用会改变树/矿散布，黄金哈希会失败。确属有意改动时重新记录基线并在提交说明里写清。
-- **共用列表原地修改**：子类只改大图时定义新列表，不要 `append` 父类列表。
-- **把建议当实现**：[挑战对照](challenge-comparison.md)与[征服对照](conquest-comparison.md)里的经济档位、空袭、多据点都是设计建议，当前导出未包含。新关若要采用，需重新设计并验证，不能只改文档。
-- **验证器绑定第一关**　新关独立核对布局、时间表和胜负条件。扩波测试走完整的导出和读回校验，保留生产、反扑和重建。
+~~~powershell
+$map = '.\新关卡\03-山口哨站\all03u.map'
+(Get-FileHash -Algorithm SHA256 -LiteralPath $map).Hash.ToLowerInvariant()
+(Get-Item -LiteralPath $map).Length
+& $python -B -X utf8 -m unittest discover -v
+~~~

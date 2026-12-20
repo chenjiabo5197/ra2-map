@@ -1,20 +1,18 @@
 """Three independent allied Soviet bases. A and B vary only the global AI switch."""
 from .grand_bay import GrandBay
+from .economy import DepotGroup
 from .production import Assault, Production
-from .snow_echo import RED, box, xy
+from .settings import RED
+from ra2map.terrain import box, xy
 
 WEST, EAST, NORTH = 'Arabs', 'Confederation', RED
 
 
-class FrontProduction(Production):
-    """One 50% purifier per base at start, then one on normal and two on hard."""
-
-    def depot_groups(self):
-        return (
-            (WEST,'CAFARM02',3000,1,((30,50),(48,52),(37,39),(56,35))),
-            (EAST,'CAFARM02',3000,1,((135,49),(108,48),(139,54),(146,39))),
-            (NORTH,'CAFARM01',4000,1,((72,22),(94,31),(75,49),(95,40))),
-        )
+DEPOTS = (
+    DepotGroup(WEST,'CAFARM02',3000,1,((30,50),(48,52),(37,39),(56,35))),
+    DepotGroup(EAST,'CAFARM02',3000,1,((135,49),(108,48),(139,54),(146,39))),
+    DepotGroup(NORTH,'CAFARM01',4000,1,((72,22),(94,31),(75,49),(95,40))),
+)
 
 
 class Fronts(GrandBay):
@@ -36,7 +34,8 @@ class Fronts(GrandBay):
     # coastal garrisons have no battle lab and request conventional armor.
     intercepts = {14:(((3,'HTNK'),),False),15:(((3,'HTNK'),),False),
                   17:(((2,'APOC'),),True)}
-    production = FrontProduction(
+    production = Production(
+        depot_plan=DEPOTS,
         iq=5, credits=200, guards=GrandBay.production.guards,
         assaults=(
             Assault('West armor',0,1050,450,((4,'HTNK'),),recruitable=True),
@@ -96,7 +95,8 @@ class CoordinatedFronts(Fronts):
                   17:(((2,'APOC'),),True)}
     # Attacking the west draws an eastern power raid, and vice versa for miners.
     flank_responses = {14:(3,9),15:(0,3)}
-    production = FrontProduction(
+    production = Production(
+        depot_plan=DEPOTS,
         iq=5, credits=200, guards=Fronts.production.guards, miners_per_refinery=2,
         assaults=(
             Assault('West infantry',0,990,480,((3,'E2'),(2,'FLAKT')),recruitable=True),

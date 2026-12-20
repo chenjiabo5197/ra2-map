@@ -11,13 +11,18 @@ description: 修改和生成本项目的红警 2 战役地图，试放建筑，�
 
 ## 先区分任务
 
-- **修改生成的关卡**　读[改图手册](references/editing.md)，从对应版本的 Python 配置入手。先用 `probe_echo.py` 在临时目录试跑，再用 `build_echo.py` 导出正式地图和预览。新增敌军建筑有可直接执行的[试放实例](references/editing.md#试放苏军建筑)。
+- **新建关卡**　按[新关清单](../new-mission.md)继承 `Campaign`，注册版本并补成品基线。通用命令、校验、简报和测试可复用。
+- **修改生成的关卡**　读[改图手册](references/editing.md)，从对应版本的 Python 配置入手。用 `python -m missions.build --list` 选择关卡与版本。`--probe` 临时试跑，`--verify` 只读成品，去掉操作参数后正式导出。新增敌军建筑有可直接执行的[试放实例](references/editing.md#试放苏军建筑)。
 - **仅看图、比对外部文件**　跳到[任意地图](#任意地图)。`build_echo.py` 从项目模板重建任务，不能用来保留用户给的任意地图内容。
 - **研究压缩、坐标、地形错位**　读[格式记录](references/format-notes.md)，实际读写库在 `ra2map/maplib.py`。早期实验笔记含已淘汰的解析方式。
 
+## 第二关
+
+[海峡封锁](../strait-blockade.md)使用独立的 `missions/mission02.py` 和海陆校验器。按[手册](references/editing.md#第二关海峡封锁)运行 `python -m missions.build 2 --probe`、`python -m missions.build 2` 和 `python -m missions.build 2 --verify`。展示 `新关卡/02-海峡封锁/作战简报.png`，附 `all02s.map`、`preview.png` 与独立试玩副本 `独立试玩/all01t.map`。不要覆盖第一关。
+
 ## 第一关
 
-用户偏好大地图，先防守、后反击。当前预览版为“雪原回声 · 南湾防线”大地图版，地图 168 × 180，可玩范围 156 × 160。布局、矿车和生产订单在 `missions/grand_bay.py`，前六波沿用 `missions/south_bay.py`，通用生成逻辑在 `missions/snow_echo.py`。设计后续关卡时参考[持续生产与补防](references/editing.md#持续生产与补防)，核对敌方能否采矿、持续出兵、补防，以及截矿和拆厂能否减压。大图摧毁反应堆后保留订单。占井、补车、滞留和越线拦截看[排查步骤](references/editing.md#排查滞留占井与补车)。
+用户偏好大地图，先防守、后反击。当前预览版为“雪原回声 · 南湾防线”大地图版，地图 168 × 180，可玩范围 156 × 160。布局、矿车和生产订单在 `missions/grand_bay.py`，前六波沿用 `missions/south_bay.py`，第一关目标在 `missions/snow_echo.py`，通用生成逻辑在 `missions/core.py`。设计后续关卡时参考[持续生产与补防](references/editing.md#持续生产与补防)，核对敌方能否采矿、持续出兵、补防，以及截矿和拆厂能否减压。大图摧毁反应堆后保留订单。占井、补车、滞留和越线拦截看[排查步骤](references/editing.md#排查滞留占井与补车)。
 
 ~~~powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m missions.build_echo --large

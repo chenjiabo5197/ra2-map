@@ -1,8 +1,36 @@
 # 红警 2 改图手册
 
-适用项目里的盟军第一关「雪原回声」。命令在项目根目录用 PowerShell 运行。需要修改外来的手工地图时，先读[格式记录](format-notes.md)并保留输入文件。生成器读取 [allied.ini](../../../missions/allied.ini) 中的阵营、光照与基础设置，重新构造地形、对象和任务。克隆后可以直接生成，不需要任何原始地图。
+适用项目里的盟军战役。命令在项目根目录用 PowerShell 运行。需要修改外来的手工地图时，先读[格式记录](format-notes.md)并保留输入文件。生成器读取 [allied.ini](../../../missions/allied.ini) 中的阵营、光照与基础设置，重新构造地形、对象和任务。克隆后可以直接生成，不需要任何原始地图。
 
-## 选对版本
+## 共用生成和测试
+
+从[新关清单](../../new-mission.md)选择组件。`python -m missions.build --list` 列出版本。以南湾大图为例，`python -m missions.build 1 --variant large --probe` 临时试跑，换成 `--verify` 只读已发布的地图，去掉 `--probe` 正式导出。旧命令保留。常规新关使用 [Campaign](../../../missions/core.py)、[Objectives](../../../missions/objectives.py) 和[默认简报](../../../missions/briefing.py)。
+
+遇到地形、重建、经济错误先查 [checks.py](../../../missions/checks.py)，遇到编队、增援、胜负错误查 [order_checks.py](../../../missions/order_checks.py)。[生产](../../../missions/production.py)、[经济](../../../missions/economy.py)和[支援](../../../missions/defense.py)可分别配置。补车、护矿和占井不依赖越线警戒。启动生产不自动配置三档经济。工厂队和直接增援的出发点都使用 0–25。
+
+用 `python -m unittest tests.test_modules -v` 测试各组件组合，`python -m unittest tests.test_golden -v` 遍历注册表、读回地图并比较字节数和 SHA-256。新增地图时检查 [GOLDEN](../../../tests/test_golden.py) 的关卡编号和版本键。旧成品头两行注释按原样保留，第二关也带第一关的旧注释。判断任务编号请读 `[Basic] Name`。新地图可自定义 `header`。
+
+## 第二关海峡封锁
+
+[配置](../../../missions/mission02.py)和[验收记录](../../strait-blockade.md)独立于南湾。通过 `select(mission=2)` 取得注册项。正式地图名为 `all02s.map`，同内容的盟军新战役入口放入 `独立试玩/all01t.map`。预览已有成品时仍用 `ra2map.render_minimap`，避免覆盖手改。
+
+~~~powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -B -X utf8 -m missions.build 2 --probe --suggest NAFLAK 42 46
+& $python -B -X utf8 -m missions.build 2 --probe --add NAFLAK 40 45
+& $python -B -X utf8 -m missions.build 2 --probe
+& $python -B -X utf8 -m unittest discover -v
+& $python -B -X utf8 -m missions.build 2
+& $python -B -X utf8 -m missions.build 2 --verify
+~~~
+
+1. **试放与归属。** `--add` 仅修改临时实例，示例在西部重工附近试放防空炮。要保留则在本关定义 `outposts`。苏军按预览坐标 u 小于 72 归西部，其余归北部。三座 `TESLA` 绑定胜利目标，试放工具不额外添加。共用版本表、读回工具和难度检查分别在 [registry.py](../../../missions/registry.py) 与 [checks.py](../../../missions/checks.py)。
+2. **船厂和出港。** 按[原版规则样本](https://raw.githubusercontent.com/coltlv1994/RulesChanged/72a4fea47cbf353950c5ef103771c4c6d9fb4ce1/RulesChangedWPFNET/Examples/rules.ini)区分 `GAYARD`、`NAYARD` 和陆地工厂。船厂用 4×4 保守占地，另验外圈两格全在可达深水中。先看舰船和港口是不是同一片水，再单独封住中岛另一侧，验证本侧航道有 5×5 净空。岸线不能算作深水。中岛要单独从岛上路点验连通，是否能上下艇需进游戏检查。
+3. **路点与订单。** 西堤用 0→1→2→6，内航道 3→4→5，外航道 11→12→13，盟军援军 22→23。生产队通过 `Assault.via` 指定海上中继点，地面和空袭队留空。路点 15 的警戒带筛选深水，14 的警戒带筛选陆地。改地形后，封住警戒格并允许八方向移动，确认无法绕过警戒带。
+4. **任务进度。** 先用 `TriggerIds.claim_block` 给船厂、线圈与反应堆分配标签，再注册胜负、增援和生产。变量 0–3 记录四个主目标，4–5 记录反应堆，6 记录盟军实验室。生产模块通过 `mission.lab_flag` 引用科技变量。按建筑标签回查事件 48 和动作 56，确认重建不会逆转胜利进度。目标和母港的标签不能互换。
+5. **核验。** [verify02.py](../../../missions/verify02.py) 读取导出的地图，[test_mission02.py](../../../tests/test_mission02.py) 覆盖编号偏移、20 波、错误标签与航道阻塞。构建时先核验临时文件再发布。只在有意改图并看过新图后更新本关基线。
+
+## 第一关选对版本
 
 | 版本 | 配置类 | 命令参数 | `新关卡/` 下的输出目录 |
 |---|---|---|---|
@@ -13,7 +41,7 @@
 | 南湾小图 | [SouthBay](../../../missions/south_bay.py) | `--defense` | `01-雪原回声-防守反击` |
 | 环湖公路 | [Mission](../../../missions/snow_echo.py) | 不带参数 | `01-雪原回声` |
 
-六个目录内的地图都叫 `all01t.map`。`新关卡/all01t.map` 是早期样图。先确认用户说的版本及是否有手工改动。只预览时直接用 [render_minimap.py](../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。版本与输出目录统一在 [registry.py](../../../missions/registry.py) 注册，`build/verify/probe` 都经 `select()` 解析，不要在各脚本里另写版本分支。
+六个目录内的地图都叫 `all01t.map`。`新关卡/all01t.map` 是早期样图。先确认用户说的版本及是否有手工改动。只预览时直接用 [render_minimap.py](../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。版本与输出目录统一在 [registry.py](../../../missions/registry.py) 注册，统一命令经 `lookup()` 解析，旧命令经 `select()` 解析，不要在各脚本里另写版本分支。
 
 ## 最短流程
 
@@ -33,7 +61,7 @@ $python = '.\.venv\Scripts\python.exe'
 & $python -B -X utf8 -m missions.verify_echo --large
 ~~~
 
-[生成脚本](../../../missions/build_echo.py) 在临时目录里生成、读回校验和画图，全部完成后逐个替换所选目录的同名文件。试生成和正式导出共用 [checked_generate](../../../missions/verify_echo.py)。只改一版时，试放、生成和检查使用同一个版本参数。单元测试覆盖所有版本，无需版本参数。
+[生成流程](../../../missions/pipeline.py) 在临时目录里生成、读回校验和画图，全部完成后逐个替换所选目录的同名文件。试生成和正式导出共用 [checked_generate](../../../missions/pipeline.py)。只改一版时，试放、生成和检查使用同一个版本参数。单元测试覆盖所有版本，无需版本参数。
 
 ## 试放苏军建筑
 
@@ -48,7 +76,7 @@ $python = '.\.venv\Scripts\python.exe'
 1. `41,48` 已有西岸重工。`--suggest` 在中心附近各方向 8 个预览坐标内找最多 6 个空位，避开保护区并尽量留周边净空。候选坐标只表示能放下建筑。改过其他数据后建议可能变化。
 2. `--add` 可重复，组合使用会核验同一份临时地图。当前示例应报 94 座固定苏军建筑、6 波开局增援、11 条循环进攻订单、4 条补防请求和 2 支计时反扑。若同时使用 `--suggest`，工具只在试放后的布局上找空位，需要去掉 `--suggest` 才会跑完整检查。
 3. 想保留时，把通过测试的元组如 `('NAHAND',39,46)` 写入所选类的 `outposts`，然后按最短流程导出。若该类只继承了空的 `outposts`，就在该类新增列表。已写入的坐标再次传给 `--add` 会报占用。
-4. 需要搜一批空位时复用 [probe_echo.py](../../../missions/probe_echo.py) 中的 `candidates`。先对实例调用一次 `layout()`，为选中的候选调用 `mission.structure(RED,*site)` 占位，再找下一个。最后把整组传给 `trial(GrandBay, additions)` 验证。建议列表并不保证互相兼容。
+4. 需要搜一批空位时复用 [probe.py](../../../missions/probe.py) 中的 `candidates`。先对实例调用一次 `layout()`，为选中的候选调用 `mission.structure(RED,*site)` 占位，再找下一个。最后把整组传给 `trial(GrandBay, additions)` 验证。建议列表并不保证互相兼容。
 
 `outposts` 在原建筑、树木和矿区选址之后、地表过渡之前落位，因此能保留随机分布。当前大图扩建前后的差异集中在 `Structures`、`IsoMapPack5` 和 `Russians House` 三段。最后一段随可重建建筑的增减更新。回归测试还检查 `v≥73` 的地形逐格不变。
 
@@ -62,13 +90,13 @@ $python = '.\.venv\Scripts\python.exe'
 | 改矿、树、可建区 | `deposits`、`forests`、`tree_zone`、`protected`、`expansion_plots` | 矿区元组为 `(u,v,半径,是否宝石)`。保护区限制随机散布，显式摆放仍需检查 |
 | 道路、海岸、高地 | `highways`、`river`、`ridges`、`landscape` | 保留完整子格、岸线和高度。检查 `地形与资源.png`、`完整地图.png` |
 | 改波次和反击援军 | `waves`、`reserve`、`approaches`、`points` | `GrandBay` 初始化时复制 `SouthBay` 的配置。只改大图时在 `GrandBay` 中覆盖，临时试验用新子类 |
-| 改任务胜负、断援 | `Mission.triggers_for_mission` 和 `write` | 同步更新 `verify_echo.py` 的任务约束、`test_echo.py` 的破坏性样例、简报及关卡说明 |
+| 改任务胜负、断援 | 第一关用 `Mission.register_objectives`，常规新关用 `Objectives` | 同步更新 `verify_echo.py` 的任务约束、`test_echo.py` 的破坏性样例、简报及关卡说明 |
 
 ### 坐标与占地
 
 - 配置里用整张预览图的 `(u,v)`，向右和向下增大。大图 `LocalSize=(6,10,156,160)`。局部图左上格是 `(6,10)`，简报还带页边，不要直接用截图像素。`rm.pixels` 对应渲染中心，`ml.project` 把原始格投影回预览。
 - `xy(u,v,mission.width)` 得到 `(u+v+1, width-u+v)`，`uv(p,mission.width)` 反算。省略宽度会按 84 计算，大图要传 168。包含半格的原始地形都要保留。地形、建筑、单位和路点共用原始格坐标。`[Structures]` 写的是占地起点，配置给的是摆放中心，交给 `foundation` 换算。
-- 新增建筑类型时，先从对应游戏版本的地图或规则确认 ID。把保守逻辑占地加入 `snow_echo.FOUNDATIONS`，把预览尺寸加入渲染器 `FOOTPRINT`。两者允许不同，逻辑占地可包含出车空间。苏军试放类型还需补 `probe_echo.SUPPORT` 和 `build_echo.enemy_detail` 的图例。已有的唯一实验室和三座核反应堆走任务标签逻辑。
+- 新增建筑类型时，先从对应游戏版本的地图或规则确认 ID。把保守逻辑占地加入 `ra2map.placement.FOUNDATIONS`，把预览尺寸加入渲染器 `FOOTPRINT`。两者允许不同，逻辑占地可包含出车空间。苏军试放类型还需补 `missions.probe.SUPPORT` 和 `build_echo.enemy_detail` 的图例。已有的唯一实验室和三座核反应堆走任务标签逻辑。
 - 扩大地图要同时处理 `width/height/local`、地形覆盖范围、全部路点、建筑、矿区和预览裁切。密集格数是 `(2W-1)×H`，当前生成器要求 `W+H≤512`。南湾大图放大了可玩范围，入口和建筑占地保持原尺度。使用新尺寸时同步调整检查中的尺寸、通路范围和版面标注。
 
 ### 当前南湾任务约定
@@ -84,7 +112,7 @@ $python = '.\.venv\Scripts\python.exe'
 2. 调用 `checked_generate(临时路径, 子类)`，同时检查生成、压缩读回、路线及各版本的反应堆行为。命令行 `verify_echo --large` 核对正式大图配置。临时子类的时间表只在使用该类试生成时生效。
 3. 用 `.\.venv\Scripts\python.exe -B -X utf8 -m unittest tests.test_triggers -v` 复现 10、11、20 波的编号边界。测试用的密集时间表只用于检查编号。正式版仍为六波。
 
-开局增援、盟军援军和两支计时反扑都经过 `Mission.triggers_for_mission` 里的 `reinforcement`。带 `HTK` 时分别检查动作 80 的增援及动作 4 的生产队，确保 `Full=no`。反扑还要核对计时、出发路点和编组，避免两队误用同一个计时。
+开局增援、盟军援军和两支计时反扑都经过 `Campaign.triggers_for_mission` 调用的 [reinforcement](../../../missions/reinforcement.py)。带 `HTK` 时分别检查动作 80 的增援及动作 4 的生产队，确保 `Full=no`。反扑还要核对计时、出发路点和编组，避免两队误用同一个计时。
 
 ## 持续生产与补防
 

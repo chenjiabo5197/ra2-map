@@ -1,82 +1,45 @@
-"""Generate the first Allied mission. All coordinates in the map file are raw RA2 X,Y."""
+"""Snow Echo, Allied mission 01. Legacy coordinate and generate imports remain available."""
 import math
-import random
-from pathlib import Path
+from ra2map.terrain import box, near, uv, xy
+from ra2map.placement import FOUNDATIONS
+from .settings import BLUE, GRAY, LEGACY_HEADER, RED, TEMPLATE, OUTPUT_ROOT
+from .core import Campaign, generate as generate_campaign
 
-from ra2map import maplib as ml
-from ra2map.triggers import TriggerIds
-
-TEMPLATE = Path(__file__).with_name('allied.ini')
-OUTPUT_ROOT = TEMPLATE.parents[1] / '新关卡'
 OUT = OUTPUT_ROOT / '01-雪原回声'
 W, H = 84, 90
 LOCAL = (3, 5, 78, 80)
-BLUE, RED, GRAY = 'Alliance', 'Russians', 'Neutral'
-# Corners of a 2 x 2 shore tile, in raw X,Y order. One bit per wet vertex.
-SHORE = {1:125, 2:123, 3:105, 4:127, 5:113, 7:111, 8:121,
-         10:97, 11:103, 12:89, 13:119, 14:95}
 # Trigger waypoints A/B/C and D/E/F use the same numbering as the scripts.
 POINTS = {0:(14,31), 1:(18,41), 2:(20,51), 3:(67,32), 4:(57,42),
           5:(42,58), 6:(26,68), 7:(20,28), 8:(68,22), 9:(38,11),
           10:(45,21), 98:(23,69), 99:(24,69)}
 
 
-def xy(u, v, width=W):
-    return u+v+1, width-u+v
+class Mission(Campaign):
+    # Old neutral oil/outpost sites straddle the snow-to-ice transition.
+    foundation_surfaces = Campaign.foundation_surfaces + ('ice',)
+    auto_harvest = False
 
+    @classmethod
+    def validator(cls,m,spec):
+        from .verify_echo import inspect_echo
+        return inspect_echo(m,spec,cls)
 
-def uv(p, width=W):
-    return ml.project(*p, width)
+    @staticmethod
+    def charts(spec,m,preview,paths,times):
+        from .build_echo import board, defense_detail, enemy_detail
+        from .registry import FRONT_KEYS
+        fronts = next((mode for mode,key in FRONT_KEYS.items() if key==spec.key),None)
+        yield '作战简报.png',board(m,paths,times,defense=spec.defense,fronts=fronts)
+        if spec.defense:
+            yield '南湾防线.png',defense_detail(m)
+        if spec.large:
+            yield '苏军据点.png',enemy_detail(m,fronts=fronts)
 
-
-def box(x, y, w, h):
-    for j in range(y, y+h):
-        for i in range(x, x+w):
-            yield i, j
-
-
-def near(center, rx, ry, p, width=W):
-    u, v = uv(p,width)
-    return ((u-center[0])/rx)**2 + ((v-center[1])/ry)**2
-
-
-def lines(rows):
-    return '\n'.join(f'{i}={v}' for i, v in enumerate(rows))
-
-
-def kv(d):
-    return '\n'.join(f'{k}={v}' for k, v in d.items())
-
-
-def new_terrain(width=W,height=H):
-    if width+height>ml.STRIDE:
-        raise ValueError('map exceeds overlay bounds')
-    tiles = {}
-    for v in range(height):
-        for col in range(2*width-1):
-            x, y = col//2 + col%2 + v + 1, width-col//2 + v
-            tiles[x, y] = dict(x=x, y=y, index=0, sub=0, level=0, ice=0)
-    return tiles
-
-
-class Mission:
-    variant = 'default'
+    number = 1
+    header = LEGACY_HEADER
+    seed = 24001
+    progress = ('WestOffline','EastOffline','NorthOffline')
     width, height, local = W, H, LOCAL
-    # Optional Soviet structures added on vacant cells after ore and tree placement.
-    outposts = ()
-    production = None
-    enemy_countries = (RED,)
-    ignore_global_ai = True
-    reactor_rules = 'Capturable=no\nUnsellable=yes'
-
-    @classmethod
-    def command_for(cls, waypoint):
-        return RED
-
-    @classmethod
-    def owner_at(cls, side, u):
-        return side
-
     tree_density, scattered = .39, .015
     points = POINTS
     credits = 60
@@ -129,31 +92,6 @@ class Mission:
                (61,73,7,5),(71,68,5,6),(75,81,10,5),(36,78,8,6),
                (12,76,6,3),(6,63,3,5),(31,35,3,3),(68,56,3,5)]
 
-    def __init__(self):
-        self.rng = random.Random(24001)
-        self.tiles = new_terrain(self.width,self.height)
-        self.buildings, self.units, self.troops = [], [], []
-        self.busy = set()
-        self.protected = {xy(*p,self.width) for p in self.points.values()}
-        self.trees = {}
-        self.ore = {}
-        self.sections = {}
-        self.ids = TriggerIds()
-        self.variables = ['WestOffline,0','EastOffline,0','NorthOffline,0']
-        if self.production and self.production.watch_lab:
-            self.variables.append('AlliedLabSeen,0')
-        self.triggers, self.tags, self.events, self.actions = {}, {}, {}, {}
-
-    def set_tile(self, p, i, sub=0, z=0):
-        self.tiles[p].update(index=i, sub=sub, level=z)
-
-    def stamp(self, i, x, y, w, h):
-        for sub, p in enumerate(box(x,y,w,h)):
-            if p in self.tiles:
-                if self.tiles[p]['index']:
-                    raise ValueError(f'tile overlap {p} {i}')
-                self.set_tile(p, i, sub)
-
     def highways(self):
         # A ring road. Straight sections and all four bends retain complete TMP footprints.
         self.stamp(306,59,54,3,4)
@@ -195,86 +133,6 @@ class Mission:
             wet.add((a,b))
         self.stamp_water(wet)
 
-    def stamp_water(self,wet):
-        span = (self.width+self.height)//2+2
-        for a, b in box(0,0,span,span):
-            mask = sum(1<<i for i,q in enumerate(box(a,b,2,2)) if q in wet)
-            if mask == 0:
-                continue
-            index = self.rng.randint(314,318) if mask==15 else SHORE[mask]
-            self.stamp(index,2*a-1,2*b-1,2,2)
-
-    def mesa(self, u, v, w, h):
-        # Height 4 on the plateau. The north and west cliff faces have no low row.
-        x, y = xy(u,v,self.width)
-        x, y = x-w//2, y-h//2
-        r, b = x+w-1, y+h-1
-        assert w%2==h%2==0
-        for p in box(x,y,w+1,h+1):
-            if self.tiles[p]['index']:
-                raise ValueError(f'cliff overlap {u,v} at {uv(p,self.width)}')
-        for p in box(x,y,w,h):
-            self.set_tile(p,0,z=4)
-        def place(i, px, py, cells):
-            for dx,dy,sub,z in cells:
-                self.set_tile((px+dx,py+dy),i,sub,z)
-        place(75,x,y,[(0,0,0,4),(1,0,1,4),(0,1,2,4)])
-        place(49,x,b-1,[(0,0,0,4),(0,1,2,0),(1,1,3,4),(1,2,5,0)])
-        place(69,r-1,y,[(0,0,0,4),(1,0,1,0),(1,1,4,4),(2,1,5,0)])
-        self.set_tile((r,b),60)
-        for a in range(x+2,r-1,2):
-            place(self.rng.choice([71,72]),a,y,[(0,0,0,4),(1,0,1,4)])
-            place(self.rng.randint(53,55),a,b,[(0,0,0,4),(1,0,1,4),(0,1,2,0),(1,1,3,0)])
-        for j in range(y+2,b-1,2):
-            place(self.rng.choice([83,84]),x,j,[(0,0,0,4),(0,1,1,4)])
-            place(self.rng.randint(63,65),r,j,[(0,0,0,4),(1,0,1,0),(0,1,2,4),(1,1,3,0)])
-        # Short end pieces close the two remaining front segments.
-        for p,i,s,z in [((r-1,b),56,0,4),((r-1,b+1),56,1,0),
-                        ((r,b-1),66,0,4),((r+1,b-1),66,1,0)]:
-            self.set_tile(p,i,s,z)
-
-    def landscape(self):
-        self.highways()
-        self.river()
-        for spec in self.ridges:
-            self.mesa(*spec)
-
-    def available(self, p):
-        t = self.tiles.get(p)
-        return (t and t['level']==0 and t['index'] in (0,293,294,734,298,299,300,301,302,303,305,306)
-                and p not in self.busy)
-
-    def foundation(self, name, u, v):
-        w,h = FOUNDATIONS[name]
-        x,y = xy(u,v,self.width)
-        x,y = x-(w-1)//2,y-(h-1)//2
-        left,top,width,height = self.local
-        for p in box(x,y,w,h):
-            a,b = uv(p,self.width)
-            if not (left<=a<left+width and top<=b<top+height):
-                reason = 'outside LocalSize'
-            elif p in self.busy:
-                reason = 'occupied'
-            elif p in self.ore or p in self.trees:
-                reason = 'ore or tree'
-            elif self.tiles[p]['level'] or self.tiles[p]['index'] not in (0,734):
-                reason = 'terrain'
-            else:
-                continue
-            raise ValueError(f'building {name} at {u,v}: {reason} at XY={p} UV={a,b}')
-        return x,y,w,h
-
-    def structure(self, house, name, u, v, tag='None'):
-        house = self.owner_at(house,u)
-        x,y,w,h = self.foundation(name,u,v)
-        self.busy.update(box(x,y,w,h))
-        self.buildings.append(f'{house} House,{name},256,{x},{y},64,{tag},1,0,1,0,0,None,None,None,0,0')
-        if name not in ('CAOILD','CAOUTP','CATHOSP'):
-            for p in box(x-1,y-1,w+2,h+2):
-                t = self.tiles.get(p)
-                if t and not t['index'] and not t['level'] and p not in self.ore and p not in self.trees:
-                    self.set_tile(p,734)
-
     def place_objects(self):
         for name,u,v in self.base:
             self.structure(BLUE,name,u,v)
@@ -286,114 +144,17 @@ class Mission:
         for name,u,v in self.neutral:
             self.structure(GRAY,name,u,v)
 
-        for name,u,v in self.vehicles:
-            self.unit(BLUE,name,u,v)
-        for name,u,v in self.infantry:
-            self.unit(BLUE,name,u,v,True)
-        for name,u,v in self.armor:
-            self.unit(RED,name,u,v)
-        for u,v in self.patrols:
-            self.unit(RED,'E2',u,v,True)
-            self.unit(RED,'FLAKT',u+1,v,True)
-        for u,v in self.dogs:
-            self.unit(RED,'DOG',u,v,True)
-
-    def unit(self,side,name,u,v,foot=False,task=None,tag='None'):
-        p = xy(u,v,self.width)
-        if not self.available(p) or p in self.trees or p in self.ore:
-            raise ValueError(f'unit {name} at {u,v} blocked {self.tiles.get(p)}')
-        self.busy.add(p)
-        x,y = p
-        side = self.owner_at(side,u)
-        facing = 32 if side==BLUE else 144
-        task = task or ('Guard' if side==BLUE else 'Area Guard')
-        head = f'{side} House,{name},256,{x},{y}'
-        if foot:
-            self.troops.append(f'{head},1,{task},{facing},None,0,-1,0,1,0')
-        else:
-            self.units.append(f'{head},{facing},{task},{tag},0,-1,0,-1,1,0')
+        self.deploy()
 
     def tree_zone(self,u,v):
         return not (34<=u<=39 and 32<=v<=51) and 4<u<80 and 6<v<84
 
-    def scatter(self):
-        rnd = self.rng
-        for u,v,r,gem in self.deposits:
-            for p,t in self.tiles.items():
-                if t['index'] or not self.available(p) or p in self.protected:
-                    continue
-                d = near((u,v),r,r*.78,p,self.width)
-                if d<1.45 and d < .45 + rnd.random():
-                    self.ore[p] = (30 if gem else rnd.randint(102,113),rnd.randint(6,11))
-        masks = {}
-        for p,t in self.tiles.items():
-            if t['index'] or p in self.ore or p in self.busy or p in self.protected:
-                continue
-            u,v = uv(p,self.width)
-            d = min(((u-a)/r)**2 + ((v-b)/s)**2 for a,b,r,s in self.forests)
-            if self.tree_zone(u,v) and rnd.random() < (self.tree_density*(1.25-d) if d<1.1 else self.scattered):
-                self.trees[p] = rnd.choice(('TREE06','TREE11','TREE12','TREE06','TREE01'))
-            if d < rnd.uniform(.63,1.08) or t['level']:
-                masks[p] = 131 if (not t['level'] or d<.6) else 696
-            elif any(self.tiles.get(q,{}).get('index',0) in range(89,131)
-                     for q in box(p[0]-1,p[1]-1,3,3)):
-                masks[p] = 713
-        return masks
-
-    def layout(self):
-        self.landscape()
-        self.place_objects()
-        masks = self.scatter()
-        # Keep the random sequence independent of infill. Pave before LAT transitions.
-        for name,u,v in self.outposts:
-            self.structure(RED,name,u,v)
-        return masks
-
-    def finish_ground(self, masks):
-        for p,i in masks.items():
-            if not self.tiles[p]['index']:
-                self.set_tile(p,i,z=self.tiles[p]['level'])
-        # LAT transition mask in the order south, west, north, east on the raw grid.
-        for (x,y),t in self.tiles.items():
-            if t['index'] or (x,y) in self.ore:
-                continue
-            adj = [masks.get(p) for p in [(x,y+1),(x-1,y),(x,y-1),(x+1,y)]]
-            for base in (713,131,696,734):
-                if base==734:
-                    adj=[self.tiles.get(p,{}).get('index') for p in [(x,y+1),(x-1,y),(x,y-1),(x+1,y)]]
-                mask = sum(1<<j for j,n in enumerate(adj) if n==base)
-                if mask:
-                    t['index'] = (749 if base==734 else base+1)+mask
-                    break
-
-    def triggers_for_mission(self):
-        def act(n,arg=0,kind=0,wp='A'):
-            return f'{n},{kind},{arg},0,0,0,0,{wp}'
-
+    def reserve_objectives(self):
         for num, name in enumerate(('Reactor 1','Reactor 2','Reactor 3',
                                     'Lab lost','Outpost lost','Recover lab','Begin')):
             self.ids.claim(num, name)
-        waves = list(self.waves)
-        if self.reserve:
-            waves.append(self.reserve)
-        # These are preferred starts, not fixed slots. Each group can move
-        # when the preceding one grows, including the allied reserve.
-        wave_start = self.ids.claim_block(len(waves), 'Waves and reserve', 10) if waves else None
-        self.production_ids = self.production.allocate(self.ids) if self.production else None
-        if self.counterattacks:
-            counter_start = self.ids.claim_block(len(self.counterattacks), 'Counterattacks', 30)
 
-        def trigger(num, name, tests, actions, repeat=False, owner=BLUE, disabled=False,
-                    difficulties='1,1,1'):
-            self.ids.check(num)
-            key,tag = f'0100{num:04d}',f'0200{num:04d}'
-            if key in self.triggers:
-                raise ValueError(f'trigger {key} already written, cannot reuse for {name!r}')
-            self.triggers[key] = f'{owner},<none>,{name},{int(disabled)},{difficulties},0'
-            self.tags[tag] = f'{2 if repeat else 0},{name} 1,{key}'
-            self.events[key] = ','.join([str(len(tests)),*(f'{e},0,{v}' for e,v in tests)])
-            self.actions[key] = ','.join([str(len(actions)),*actions])
-
+    def register_objectives(self,trigger,act,wave_start):
         for j in range(3):
             actions = [act(56,j)]
             if self.cut_supply and j < 2:
@@ -408,140 +169,10 @@ class Mission:
                 [act(113,1),act(21,'EVA_MissionAccomplished',6),act(67)])
         trigger(6,'Begin',[(13,0)],[act(112,98,wp='CU'),act(21,'EVA_EstablishBattlefieldControl',6),
                                      *(act(17,j) for j in self.reveal)])
-        # All one-shot reinforcements use the same team and transport rules.
-        def reinforcement(n, num, label, seconds, start, force, route, friendly=False):
-            tf,sc,team = (f'03{k:02d}{n:04d}' for k in (1,2,3))
-            wp = chr(65+start)
-            # Action 80 preloads a Full team into its transport. HTK escorts must drive separately.
-            full = 'no' if any(unit in ('ENGINEER','HTK') for _,unit in force) else 'yes'
-            self.sections[tf] = lines([f'{count},{unit}' for count,unit in force])+f'\nName={label}\nGroup=-1'
-            orders = [f'3,{node}' for node in route]
-            # The two legacy variants keep their original scripts byte for byte.
-            attack = '0,1' if self.production else '0,0'
-            orders.append('5,1' if friendly else attack)
-            self.sections[sc] = lines(orders)+f'\nName={label}'
-            side = BLUE if friendly else self.command_for(start)
-            self.sections[team] = kv(dict(Name=label,House=side,Script=sc,TaskForce=tf,Waypoint=wp,
-                Max=1,Full=full,Group=-1,Priority=5,TechLevel=0,VeteranLevel=1,Aggressive='yes',
-                Autocreate='no',Prebuild='no',Recruiter='no',Reinforce='no',Suicide='no',
-                OnlyTargetHouseEnemy='yes',AreTeamMembersRecruitable='no'))
-            actions = [act(80,team,1,wp)]
-            if friendly:
-                actions += [act(17,start),act(21,'EVA_ReinforcementsHaveArrived',6)]
-            trigger(num,label,[(13,seconds)],actions,owner=side)
-
-        for n,(seconds,start,force) in enumerate(waves):
-            friendly = n == len(self.waves)
-            label = 'Allied reserve' if friendly else f'Wave {n+1}'
-            reinforcement(n, wave_start+n, label, seconds, start, force,
-                          self.approaches[start], friendly)
-        count = len(waves)
-        for i,(name,seconds,start,force) in enumerate(self.counterattacks):
-            reinforcement(count+i, counter_start+i, name, seconds, start, force,
-                          self.counter_routes[start])
-        count += len(self.counterattacks)
-        if self.production:
-            count = self.production.register(self,count,trigger,act)
-        for k,index in enumerate(['TaskForces','ScriptTypes','TeamTypes'],1):
-            self.sections[index] = lines([f'03{k:02d}{n:04d}' for n in range(count)])
-
-    rebuild_order = ('NANRCT','NACNST','NAWEAP','NAHAND','NAREFN','NADEPT','NARADR')
-
-    def rebuild_nodes(self, country=RED):
-        """Base-plan nodes for engine-driven rebuilding of key Soviet buildings.
-
-        Coordinates are the raw top-left XY already used in [Structures]. The
-        three mission reactors are included: winning is driven by variables set
-        on their destruction, so a rebuilt reactor cannot undo a goal. Objective
-        lab and defensive towers are excluded so capture and player pushes hold.
-        """
-        red = [row.split(',') for row in self.buildings
-               if row.startswith(country+' House,')]
-        rank = {name:i for i,name in enumerate(self.rebuild_order)}
-        sites = [(rank[row[1]],row[1],int(row[3]),int(row[4])) for row in red
-                 if row[1] in rank]
-        sites.sort()
-        return [(name,x,y) for _,name,x,y in sites]
-
-    def configure_enemy(self, country, data):
-        data.update(Color='DarkRed',Credits=30)
-        if self.production:
-            data.update(IQ=self.production.iq,Credits=self.production.credits)
-            nodes = self.rebuild_nodes(country)
-            data['NodeCount'] = str(len(nodes))
-            data.update({f'{i:03d}':f'{name},{x},{y}' for i,(name,x,y) in enumerate(nodes)})
-
-    def check_sections(self):
-        """Fail before writing if trigger ids or their references are inconsistent."""
-        if not (set(self.triggers) == set(self.events) == set(self.actions) ==
-                {row.split(',')[2] for row in self.tags.values()}):
-            raise ValueError('unmatched trigger/tag/event/action keys')
-        for key, row in self.actions.items():
-            parts = row.split(',')
-            count, items = int(parts[0]), parts[1:]
-            if len(items) != count * 8:
-                raise ValueError(f'bad action count in {key}')
-            for i in range(0, len(items), 8):
-                op, arg = items[i], items[i+2]
-                if op in ('53', '54') and arg not in self.triggers:
-                    raise ValueError(f'action in {key} references missing trigger {arg}')
-
-    def write(self, path):
-        self.check_sections()
-        src = ml.sections(TEMPLATE.read_text(encoding='ascii'))
-        for name in ('Countries','Houses'):
-            self.sections[name] = src[name]
-            for _,item in ml.entries(src[name]):
-                data = dict(ml.entries(src[item]))
-                if name=='Houses':
-                    data = {k:v for k,v in data.items() if not k.isdigit()}
-                    data.update(NodeCount=0,Allies=item,Credits=0,IQ=0,PlayerControl='no')
-                    if item==BLUE+' House':
-                        data.update(Credits=self.credits,Color='DarkBlue',PlayerControl='yes',IQ=1)
-                    if data['Country'] in self.enemy_countries:
-                        self.configure_enemy(data['Country'],data)
-                self.sections[item] = kv(data)
-        basic = dict(ml.entries(src['Basic']))
-        basic.update(Name='all01',Player=BLUE+' House',NextScenario='',EndOfGame='yes',
-                     IgnoreGlobalAITriggers='yes' if self.ignore_global_ai else 'no',FreeRadar='yes')
-        light = dict(ml.entries(src['Lighting']))
-        light.update(Ambient='0.92',Red='0.98',Green='1.00',Blue='1.04',Level='0.016')
-        self.sections.update(Basic=kv(basic),Map=f'Size=0,0,{self.width},{self.height}\nTheater=SNOW\nLocalSize='+','.join(map(str,self.local)),
-             Lighting=kv(light),SpecialFlags=src['SpecialFlags'],Preview='',PreviewPack='',
-             NANRCT=self.reactor_rules,NATECH='Capturable=yes\nUnsellable=yes',
-             Structures=lines(self.buildings),Units=lines(self.units),Infantry=lines(self.troops),
-             Terrain=kv({ml.code(k):v for k,v in self.trees.items()}),
-             Waypoints=kv({k:ml.code(xy(*p,self.width)) for k,p in self.points.items()}),
-             VariableNames=lines(self.variables),
-             Triggers=kv(self.triggers),Tags=kv(self.tags),Events=kv(self.events),Actions=kv(self.actions))
-        ids, frames = bytearray([255])*512**2, bytearray(512**2)
-        for (x,y),(typ,frame) in self.ore.items():
-            ids[x+512*y],frames[x+512*y] = typ,frame
-        ordered = sorted(self.tiles.values(),key=lambda t:(t['y'],t['x']))
-        self.sections.update(IsoMapPack5=ml.rebuild_iso(ml.compress(ml.serialize_tiles(ordered))),
-                             OverlayPack=ml.pack_overlay(ids), OverlayDataPack=ml.pack_overlay(frames))
-        content = '; Snow Echo | Allied mission 01\n; Destroy three reactors and capture the Soviet battle lab.\n\n'
-        content += '\n\n'.join(f'[{name}]\n{body.strip()}' for name,body in self.sections.items())+'\n'
-        path.write_bytes(content.encode('latin1'))
 
 
-# Conservative placement bounds for buildings and the refinery/war factory exits.
-FOUNDATIONS = {'GACNST':(4,4),'GAPOWR':(2,2),'GAREFN':(4,4),'GAPILE':(2,3),'GAPILL':(1,1),
-               'NACNST':(4,4),'NADEPT':(4,4),'NAREFN':(4,4),
-               'NANRCT':(4,4),'NATECH':(3,3),'NARADR':(2,2),'NAHAND':(3,3),'NAWEAP':(4,4),
-               'NAFLAK':(1,1),'NALASR':(1,1),'TESLA':(1,1),'CAOILD':(2,2),'CAOUTP':(3,3),
-               'CATHOSP':(3,3),'CAAIRP':(5,4),'CAFARM01':(3,3),
-               'GAWEAP':(4,5),'ATESLA':(1,1),'GAAIRC':(4,4),'NASAM':(2,2),'CAFARM02':(1,1),
-               **{f'CAHSE0{n}':(3,3) for n in range(1,5)}}
-
-
-def generate(path, variant=Mission):
-    mission = variant()
-    masks = mission.layout()
-    mission.finish_ground(masks)
-    mission.triggers_for_mission()
-    mission.write(path)
-    return mission
+def generate(path,variant=Mission):
+    return generate_campaign(path,variant)
 
 
 if __name__ == '__main__':
