@@ -195,7 +195,7 @@ foreach ($mode in 'A','B') {
 
 ## 外部任务包对照
 
-需要比较多张外部任务地图时，用 `新关卡/分析/analyze_packs.py` 只读扫描目录，输出 `maps.csv`、`csf_labels.csv` 和 `summary.json`；脚本与数据都在 Git 忽略目录，不参与生成。统计口径与 [campaign_stats](../../../ra2map/campaign_stats.py) 一致，但跳过严格动作数校验，并按 MD5 去重。100 个本地任务包的结果和可借鉴做法见[任务包调查](../../mission-pack-survey.md)。其中 CSF 字符串与地图触发的写法结论见[格式记录](format-notes.md#csf-字符串表)。
+需要比较多张外部任务地图时，用入库脚本 `python -m ra2map.pack_survey --packs <任务包根目录> --out 新关卡\分析` 只读扫描，输出 `maps.csv`、`csf_labels.csv` 和 `summary.json`。索引表 `data/pack-survey/maps.csv` 已入库，大的文本表留在本地；分层规则见[资料保存规范](../../artifact-policy.md)。统计口径与 [campaign_stats](../../../ra2map/campaign_stats.py) 一致，但跳过严格动作数校验，并按 MD5 去重。100 个本地任务包的结果和可借鉴做法见[任务包调查](../../mission-pack-survey.md)。其中 CSF 字符串与地图触发的写法结论见[格式记录](format-notes.md#csf-字符串表)。
 
 ## 定位问题与交付
 

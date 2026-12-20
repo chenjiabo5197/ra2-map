@@ -11,7 +11,7 @@ description: 修改和生成本项目的红警 2 战役地图，试放建筑，�
 
 ## 先区分任务
 
-- **新建关卡**　按[新关清单](../new-mission.md)继承 `Campaign`，注册版本并补成品基线。通用命令、校验、简报和测试可复用。
+- **新建关卡**　按[新关清单](../new-mission.md)继承 `Campaign`，注册版本并补成品基线。设计前先按玩法查[地图设计知识库](../mission-patterns.md)，了解现有案例、可复用模块和实测状态。新增资料按[资料保存规范](../artifact-policy.md)归档，结论写进文档、不留孤儿 CSV。
 - **修改生成的关卡**　读[改图手册](references/editing.md)，从对应版本的 Python 配置入手。用 `python -m missions.build --list` 选择关卡与版本。`--probe` 临时试跑，`--verify` 只读成品，去掉操作参数后正式导出。新增敌军建筑有可直接执行的[试放实例](references/editing.md#试放苏军建筑)。
 - **仅看图、比对外部文件**　跳到[任意地图](#任意地图)。`build_echo.py` 从项目模板重建任务，不能用来保留用户给的任意地图内容。
 - **研究压缩、坐标、地形错位**　读[格式记录](references/format-notes.md)，实际读写库在 `ra2map/maplib.py`。早期实验笔记含已淘汰的解析方式。

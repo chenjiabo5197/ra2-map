@@ -59,4 +59,6 @@
 - 关卡玩法与复测项：[雪原回声](snow-echo.md)、[海峡封锁](strait-blockade.md)
 - 新关从零创建流程：[new-mission.md](new-mission.md)
 - 任务包对照与统计：[challenge-comparison.md](challenge-comparison.md)、[conquest-comparison.md](conquest-comparison.md)
+- 按玩法查机制案例：[mission-patterns.md](mission-patterns.md)
+- 资料入库与临时分析管理：[artifact-policy.md](artifact-policy.md)
 - 早期五关草案（仅玩法构想，字段有误，不可直接生成）：[红警2-挑战24关-后续关卡设计.md](红警2-挑战24关-后续关卡设计.md)

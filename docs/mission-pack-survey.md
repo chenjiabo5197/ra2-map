@@ -2,7 +2,7 @@
 
 本次只读分析了 `D:\BaiduNetdiskDownload\红警2任务001~152` 下的 100 个任务包目录（编号 001–152，非连续）：364 个 `.map`，按 MD5 去重后 294 张；57 个 `.csf`，共 251,786 条字符串；48 个包带任务专属简报。所有文件都能解析，没有改动游戏或任务包目录。
 
-统计口径与[挑战对照](challenge-comparison.md)一致：数字来自文件里的 INI 配置，不是引擎实机结果。整方移交按动作 36 保守剔除，重复文件按 MD5 去重。本地中间数据放在被 Git 忽略的 `新关卡/分析/`：`maps.csv`、`csf_labels.csv`、`summary.json`、`preview/`，复现脚本为同目录的 `analyze_packs.py`。
+统计口径与[挑战对照](challenge-comparison.md)一致：数字来自文件里的 INI 配置，不是引擎实机结果。整方移交按动作 36 保守剔除，重复文件按 MD5 去重。索引表 `data/pack-survey/maps.csv` 已入库；体积大的 `csf_labels.csv`、`summary.json`、`preview/` 留在本地 `新关卡/分析/`（Git 忽略）。复现脚本是入库的 `python -m ra2map.pack_survey`。资料怎么分层保存见[资料保存规范](artifact-policy.md)。
 
 设计新关按玩法查[地图设计知识库](mission-patterns.md)。本页保留调查时的对照图和统计口径，当前实现与实机情况见[功能状态](ROADMAP.md)。
 
@@ -32,7 +32,7 @@
 
 ### 1. 用 CellTag 把玩家的推进变成一次反应
 
-原调查的 `CellTag数` 统计引用的不同标签。按本地 `maps.csv` 的 MD5 去重后，重新读取 294 张地图，逐图统计后求和。不同地图使用相同 ID 仍分别计数。
+原调查的 `CellTag数` 统计引用的不同标签。按入库索引 `data/pack-survey/maps.csv` 的 MD5 去重后，重新读取 294 张地图，逐图统计后求和。不同地图使用相同 ID 仍分别计数。
 
 | 逐层追查 | 涉及地图 | 合计 |
 |---|---:|---:|
@@ -94,10 +94,10 @@
 
 ## 按机制查原图
 
-先读[玩法索引](mission-patterns.md#按玩法查)。若还要找同类样本，可在项目根目录只读筛选本地表。例中 `进入区域触发`、`循环调兵触发` 和至少两座敌方重工在同一张图上出现，共 27 张去重候选。三项可能分属不同触发器或所属方。`041` 与 `140` 的《征服》12 张同名地图逐一相同。
+先读[玩法索引](mission-patterns.md#按玩法查)。若还要找同类样本，可在项目根目录只读筛选入库索引 `data/pack-survey/maps.csv`。例中 `进入区域触发`、`循环调兵触发` 和至少两座敌方重工在同一张图上出现，共 27 张去重候选。三项可能分属不同触发器或所属方。`041` 与 `140` 的《征服》12 张同名地图逐一相同。
 
 ~~~powershell
-$rows = Import-Csv -LiteralPath '.\新关卡\分析\maps.csv' -Encoding UTF8
+$rows = Import-Csv -LiteralPath '.\data\pack-survey\maps.csv' -Encoding UTF8
 $unique = $rows | Sort-Object -Property MD5 -Unique
 $candidates = @($unique | Where-Object {
     [int]$_.'进入区域触发' -gt 0 -and
@@ -111,10 +111,10 @@ $candidates | Sort-Object { [int]$_.'进入区域触发' } -Descending |
 
 找登陆脚本可另筛 `调兵兵种` 含 `SAPC` 或 `LCRF` 的行。找中文提示先查 `文字提示动作`，再按同一包的 `csf_labels.csv` 查标签。快捷统计只收录部分所属方与调兵方式，筛不到的图也可能有手工摆放、友军或剧情队伍。若需精分动作 4 与 7、80，按[批量比较](conquest-comparison.md#批量比较)查选中的任务包。
 
-以 `011 垂直打击` 为例，复核[切断增援](mission-patterns.md#切断增援)时从候选表回到原图。把 `$packs` 换成实际的任务包根目录。下例只输出有关行，不会覆盖地图。
+以 `011 垂直打击` 为例，复核[切断增援](mission-patterns.md#切断增援)时从候选表回到原图。**任务包原图不在版本库**，先把 `$packs` 换成自己保存任务包的根目录（目录结构为「根目录/包名/地图文件」）。下例只输出有关行，不会覆盖地图。
 
 ~~~powershell
-$packs = 'D:\BaiduNetdiskDownload\红警2任务001~152'
+$packs = '<任务包根目录>'   # 例如 D:\BaiduNetdiskDownload\红警2任务001~152，需自备
 $case = $rows | Where-Object { $_.包 -like '011*' -and $_.文件 -eq 'sov01t.map' } |
     Select-Object -First 1
 $map = Join-Path (Join-Path $packs $case.包) $case.文件
@@ -130,10 +130,12 @@ Select-String -LiteralPath $map -Encoding ASCII -Pattern 'RP1|^010001(71|75|77)=
 
 ## 复现
 
-在项目根目录运行（脚本位于被 Git 忽略的本地分析目录）：
+在项目根目录运行入库的扫描脚本（`--packs` 指向自己保存的任务包根目录）：
 
 ```powershell
-& .\.venv\Scripts\python.exe -X utf8 .\新关卡\分析\analyze_packs.py
+$packs = '<任务包根目录>'
+& .\.venv\Scripts\python.exe -B -X utf8 -m ra2map.pack_survey --packs $packs --out 新关卡\分析
+Copy-Item .\新关卡\分析\maps.csv .\data\pack-survey\maps.csv -Force
 ```
 
-输出写入 `新关卡/分析/`。预览图用 Skill 的 `render_minimap.py` 从原始 `.map` 生成，只读输入文件。
+输出写入 `新关卡/分析/`：`maps.csv`、`csf_labels.csv`、`summary.json`。其中 `maps.csv` 体积小、可入库，刷新后复制到 `data/pack-survey/maps.csv`；`csf_labels.csv`（约 4 MB）和 `summary.json` 不入库。预览图用 Skill 的 `render_minimap.py` 从原始 `.map` 生成，只读输入文件。

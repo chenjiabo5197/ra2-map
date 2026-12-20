@@ -57,7 +57,8 @@ $python = '.\.venv\Scripts\python.exe'
 | [ra2map](ra2map/) | 通用地图读写、坐标投影、地形与覆盖层编解码、PNG 渲染 |
 | [missions](missions/) | 关卡配置、生成器、建筑试放、任务验证和简报绘制 |
 | [tests](tests/) | 读写一致性、通路、地形、增援和胜负条件测试 |
-| [docs](docs/) | [关卡设计准则](docs/design-principles.md)、[功能状态与路线](docs/ROADMAP.md)、[新建下一关清单](docs/new-mission.md)、[当前关卡玩法](docs/snow-echo.md)、[挑战 24 关与经济标准](docs/challenge-comparison.md)、[征服与持续进攻设计](docs/conquest-comparison.md)和早期任务设计草案 |
+| [docs](docs/) | [关卡设计准则](docs/design-principles.md)、[功能状态与路线](docs/ROADMAP.md)、[新建下一关清单](docs/new-mission.md)、[当前关卡玩法](docs/snow-echo.md)、[地图设计知识库](docs/mission-patterns.md)、[资料保存规范](docs/artifact-policy.md)、[挑战 24 关与经济标准](docs/challenge-comparison.md)、[征服与持续进攻设计](docs/conquest-comparison.md)和早期任务设计草案 |
+| [data](data/) | 入库的小体积调查索引（`pack-survey/maps.csv`），由 `python -m ra2map.pack_survey` 生成 |
 | [AGENTS.md](AGENTS.md) 和 [项目 Skill](docs/skill/SKILL.md) | AI 接手说明、[改图手册](docs/skill/references/editing.md)与格式记录 |
 | `新关卡/` | 本地生成的地图、预览与历史样品，首次构建自动创建 |
 

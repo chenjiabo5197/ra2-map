@@ -10,7 +10,8 @@
 - **只预览已有地图**　用 Skill 中的 `render_minimap.py` 直接读取用户指定的文件。重新生成同名地图会覆盖输出目录中的手工改动。
 - **当前版本**　用户偏好大地图、防守反击、先看图再进游戏。未指定版本时，第一关优先看 `missions/grand_bay.py` 的 `GrandBay`，命令带 `--large`。没有参数会生成环湖公路原版。[三线反击对照版](docs/snow-echo.md#三线反击对照版)在 `missions/fronts.py`，用 `--fronts A` 或 `--fronts B`，两图只允许全局 AI 触发器开关不同。[三线反击加强版](docs/snow-echo.md#三线反击-c-版)使用 `--fronts C`，由 `CoordinatedFronts` 生成，保留 A、B 对照。六个版本的成品都叫 `all01t.map`，以目录区分。
 - **用户喜欢的任务包**　[征服 140](docs/conquest-comparison.md)提供多据点和循环进攻的例子，[挑战 24 关](docs/challenge-comparison.md)提供随玩家行动变化的例子。分析新样本先用[批量比较](docs/conquest-comparison.md#批量比较)区分直接增援和请求组队，再追查具体关卡。保留截矿与拆基地能实际减压的设计。
-- **本地 100 个任务包调查**　[任务包调查](docs/mission-pack-survey.md)汇总 294 张去重地图与 57 个 CSF 的统计、区域触发/文字提示/多据点案例，以及 CSF 异或格式。结论均为文件静态分析，需按[关卡准则](docs/design-principles.md)和实机结果取舍。
+- **本地 100 个任务包调查**　[任务包调查](docs/mission-pack-survey.md)汇总 294 张去重地图与 57 个 CSF 的统计、区域触发/文字提示/多据点案例，以及 CSF 异或格式。结论均为文件静态分析，需按[关卡准则](docs/design-principles.md)和实机结果取舍。设计新关先按玩法查[地图设计知识库](docs/mission-patterns.md)。
+- **资料保存规范**　[资料保存规范](docs/artifact-policy.md)规定哪些入库：知识层（docs）、工具层（ra2map）、索引层（`data/pack-survey/maps.csv`）入库；大文本表（`新关卡/分析/` 的 csf_labels.csv 等）和任务包原图不入库；临时分析用完提炼进文档或删除，不留孤儿文件。新发现写进现有文档条目，不轻易新建文件。
 - **后续关卡**　防守反击地图要给进攻方配置能采矿、生产、补防的基地。开局留发展时间，固定波次结束后仍有持续进攻，玩家可以通过打经济、拆工厂或切断路线逐步减压。参考 [生产逻辑](missions/production.py) 和[改图手册](docs/skill/references/editing.md#持续生产与补防)。大图摧毁反应堆只记进度，允许重建并保留后续订单。后期升级攻击目标，实测关注补造矿车能否卸矿、工程师占井（仅有此任务的版本）、离厂接战和越线拦截。保留小图作为原玩法对照。
 - **经济与节奏**　新关按玩家选择的战役难度采用[三档经济目标](docs/challenge-comparison.md#后续关卡的经济标准)。玩家开局 8,000，AI 开局 20,000 / 30,000 / 50,000，同量同种矿结算目标为基础值的 1.5 / 2 / 3 倍。核验导出的难度分支和实机结算后再标记实现。对照[挑战任务包](docs/challenge-comparison.md)检查玩家发展、越线反攻和切断生产能否改变战局。
 - **交付**　给用户展示本次导出的 PNG，附同目录的地图链接，标明静态检查与实机结果。默认只在项目中生成，游戏安装和试玩由用户决定。
