@@ -115,11 +115,20 @@ foreach ($mode in 'A','B') {
 }
 ~~~
 
-1. **拆分所属方。** `owner_at` 按预览横坐标将苏军对象分给西岸 `Arabs`（u < 62）、北岭 `Russians`、东岸 `Confederation`（u ≥ 100）。`command_for` 单独负责路点归属，西岸 0、14，东岸 3、15，北岭 16、17。建筑和初始单位用 House 名，触发器和编队用国家名。每方单独启动动作 3、13、74，按国家索引发指令，检查同盟、工厂、科技和 `NodeCount`。每方重建只取本方建筑。两岸另加建造厂，地图内 `NANRCT.Prerequisite=NACNST` 避免依赖北岭的唯一实验室。
+1. **拆分所属方。** `owner_at` 按预览横坐标将苏军对象分给西岸 `Arabs`（u < 62）、北岭 `Russians`、东岸 `Confederation`（u ≥ 100）。`command_for` 单独负责路点归属，西岸 0、14，东岸 3、15，北岭 16、17。建筑和初始单位用 House 名，触发器和编队用国家名。每方单独启动动作 3、13、74，按国家索引发指令，检查同盟、工厂、科技和 `NodeCount`。每方重建只取本方建筑。两岸另加建造厂，对照图中 `NANRCT.Prerequisite=NACNST` 是该版本特例，见下方实测说明。
 2. **分摊经济。** `depot_groups()` 每项为所属方、精炼仓类型、单次转交金额、固定仓数、全部坐标。三方基础钱按 3∶3∶4 分配，每方 1 座固定，普通和困难都加 1 座，困难再加 2 座。`PurifierBonus=50%` 全图共用。两岸用 `CAFARM02` 每次 3,000，北岭用 `CAFARM01` 每次 4,000。由于同类型共用规则，原村庄的 `CAFARM01` 换成 `CAHSE03`，防止误产生精炼收益。
 3. **隔离补车条件。** 不给初始矿车挂标签，不下 `HARV` 组队单，保留 `Harvest`、`Harvester=1` 和 `HarvestersPerRefinery=1`。移除三座敌后油井和占井指令，保留原位置的地形散布禁区。`IgnoreGlobalAITriggers` 控制[全局 AI 触发器](https://modenc.renegadeprojects.com/AITriggers)，不要据此断言游戏一定会补车。`AITriggerTypesEnable` 列表和地图自己定义的 `AITriggerTypes` 要分开统计。
 4. **追踪接战。** 只给两岸普通装甲和步兵队开 `AreTeamMembersRecruitable`，观察现有队员能否被调走。北岭每单 2 艘基洛夫，`Max=1` 限制同时存在的队数。首次越线时两翼各用动作 4 请求 3 辆犀牛，中路用动作 80 直接增援 2 辆天启，均不循环。用 `verify_support` 核查事件 1、格子、来源、所属方、脚本和动作类型。
 5. **验证对照。** `test_global_ai_pair` 逐字节核对只有 `IgnoreGlobalAITriggers=yes/no` 不同。`test_independent_bases` 核对三处产业和兵种，`test_damaged_fronts` 注入错误。两图在同一环境分别新开局，按[复测清单](../../snow-echo.md#ab-复测)记录两轮补车和卸矿，区分补员、寻路和开火。
+
+### 核电厂和矿车的判断依据
+
+结合[本轮 A/B 实测](../../snow-echo.md#三线反击实机结果)，先确认实际加载的地图和游戏版本，再分别查规则、基地节点和任务订单。下面的[规则样本](https://github.com/coltlv1994/RulesChanged/blob/72a4fea47cbf353950c5ef103771c4c6d9fb4ce1/RulesChangedWPFNET/Examples/rules.ini)取自[作者注明的红警 2 1.006 版](https://forums.cncnet.org/topic/12172-self-made-rulesini-editor-some-questions/)，本轮未读取玩家游戏目录。
+
+- **核电厂。** 原版 `[NANRCT]` 要求 `NATECH,NACNST`。原南湾 `--large` 不覆盖此字段。三线反击两版将其改为 `NACNST`，并把三家的核电厂都排在各自基地节点 `000`。据[基地节点指南第 1 节](https://www.sohu.com/a/586194565_121422451)和 [ModEnc](https://modenc.renegadeprojects.com/The_Prerequisite_System)，AI 按节点重建可以绕过科技前提。单独还原 `Prerequisite` 不能保证生效。排查时要固定重建清单，只改变该字段，分别观察无实验室时的重建行为。
+- **基洛夫。** 先查地图里谁收到 `ZEP` 订单。两版的 `North air` 仅归 `Russians`，两岸没有此订单，也没有自己的 `NATECH`。玩家建造盟军实验室负责触发首单，区别于生产方科技树。
+- **矿车。** `[IQ] Harvester=1` 控制[补造所需 IQ](https://modenc.renegadeprojects.com/Harvester)。`HarvestersPerRefinery` 决定[每厂目标车数](https://modenc.renegadeprojects.com/HarvestersPerRefinery)，原版样本为 2，A/B 都改为 1。西岸两厂对应 2 辆。数值 1 不代表只允许补一次。两版均无脚本补车队，不能靠调整 `--large` 的 `Replace miner` 优先级来解释这次现象。
+- **复现第二轮损失。** 同一版、同一存档分两路观察同样长时间，一路保留两座矿厂，一路只拆一座。记录重工是否持续出坦克、两座重工各自出车时间、矿厂重建时间及新车能否卸矿。矿厂建成时[附带的矿车](https://www.modenc2.markjfox.net/FreeUnit)要单列。西岸有两座重工，[多工厂可能同时出同型车](https://bbs.ra2diy.com/forum.php?mod=viewthread&tid=16828)，不能凭两辆就认定有两次独立补车。若有条件，再固定资金和矿厂数量，单独暂停战斗编队请求以排查队列竞争。
 
 ### 排查滞留、占井与补车
 

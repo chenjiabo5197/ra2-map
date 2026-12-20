@@ -22,6 +22,8 @@
 
 实现方式：`snow_echo.rebuild_nodes()` 从已放置的苏军建筑生成 `NodeCount` 节点，坐标是建筑的原始左上角 XY，顺序为 反应堆 → 建造厂 → 战车工厂 → 兵营 → 矿厂 → 维修厂 → 雷达。宏观逻辑见 [GrandBay](../missions/grand_bay.py)，校验在 `verify_echo.verify_industry`。
 
+**科技依赖要单独验收。** AI 按基地节点重建时可能绕过玩家科技树。核对本方实际拥有的科技建筑、地图规则覆盖和重建清单，分别记录开局预置与摧毁后重建。三线反击两岸没有实验室，也能重建核电厂。这个特例不能当成新关遵守科技前提的验证依据。见[排查记录](skill/references/editing.md#核电厂和矿车的判断依据)。
+
 ## 三、敌方的主动行为（用户 2026-12-20 明确）
 
 敌方不能"除了定时出坦克就呆呆不动"。新关至少要有：
@@ -32,7 +34,7 @@
 
 配置入口是 `GrandBay.counterattacks` 和 `counter_routes`。`counterattacks` 每项为 `(名称, 计时, 出生路点, [(数量,单位ID), ...])`，用一次性动作 80 增援。注意避开被建筑占用的路点（如第一关的 9、10），路线在 `verify_echo` 中检查可达与净空。
 
-南湾大图在 `GrandBay.production` 声明进攻与补防，`Production.support_orders` 生成矿车、占井和越线拦截请求。[三线反击](snow-echo.md#三线反击对照版)由 `Fronts.production` 分配三处订单，保留越线拦截，单独观察原生补车。两种设计都要求玩家建过盟军实验室并满足计时条件才发出首次空袭订单。实战效果待测。
+南湾大图在 `GrandBay.production` 声明进攻与补防，`Production.support_orders` 生成矿车、占井和越线拦截请求。[三线反击](snow-echo.md#三线反击对照版)由 `Fronts.production` 分配三处订单，保留越线拦截，单独观察原生补车。两种设计都要求玩家建过盟军实验室并满足计时条件才发出首次空袭订单。三线反击已观察到北岭空袭，连续补车仍待验证。
 
 ## 四、经济标准（已导出难度分支，结算待测）
 
