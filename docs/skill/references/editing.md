@@ -109,6 +109,10 @@ $python = '.\.venv\Scripts\python.exe'
 
 参考资料包括[任务中的矿车与招募](https://ra2map.github.io/posts/mission-tips)、[小队招募和数量限制](https://ppmforums.com/topic-44884/unit-recruitment-in-maps-and-ai/)、[AI 触发字段](https://www.modenc2.markjfox.net/AITriggerTypes)及[本地规则启用](https://www.modenc2.markjfox.net/AITriggerTypesEnable)。项目的具体时序与兵力以源码和导出地图为准。
 
+## 外部任务包对照
+
+需要比较多张外部任务地图时，用 `新关卡/分析/analyze_packs.py` 只读扫描目录，输出 `maps.csv`、`csf_labels.csv` 和 `summary.json`；脚本与数据都在 Git 忽略目录，不参与生成。统计口径与 [campaign_stats](../../../ra2map/campaign_stats.py) 一致，但跳过严格动作数校验，并按 MD5 去重。100 个本地任务包的结果和可借鉴做法见[任务包调查](../../mission-pack-survey.md)。其中 CSF 字符串与地图触发的写法结论见[格式记录](format-notes.md#csf-字符串表)。
+
 ## 定位问题与交付
 
 | 现象 | 优先检查 |

@@ -27,6 +27,10 @@ v = (X + Y - W - 1) / 2
 2. 游戏截图只比较实际雷达内的轮廓与阵营分布。若截图可用，排除外框、视口和迷雾，用阵营色像素的分区计数或聚类位置检查方向，避免把点大小和配色当成偏移。
 3. 运行 `tests/test_echo.py` 可核验覆盖层、原图、错位格绘制、任务输出及损坏触发器的拒绝行为。进入游戏后另验坡岸拼接、建筑出入口、寻路与胜负条件。
 
+## CSF 字符串表
+
+本次调查的 57 个任务包 `ra2.csf` 均为版本 3。文件头 16 字节为 ` FSC`、版本、标签数、字符串数，后接 8 字节保留区。标签类型按反序字节存储，读入时依次看到 ` LBL`、` RTS`、`WRTS`；`STR` 后跟 `uint32` 码元数，`STRW` 在文本后还有长度和扩展数据（如语音文件名）。**字符串每个字节都与 `0xFF` 异或**，需先异或再按 UTF-16LE 解码；直接读会得到半角假名或乱码。写入中文简报时同样要异或。任务标签见[任务包调查](../../mission-pack-survey.md#csf-文本格式本次新增的格式结论)。
+
 ## 格式资料
 
 [覆盖层布局](https://modenc2.markjfox.net/OverlayPack) · [分块与 Format80](https://github.com/tcrs/ra2ff/blob/master/ra2ff.txt) · [地形索引](https://modenc2.markjfox.net/IsoMapPack5) · [雪地地形分类参考](https://github.com/CnC-RaVaGe/ra2yr-terrain-expansion/blob/main/Development%20Files/RA2/INI%20Embedded/snow.ini)
