@@ -14,6 +14,7 @@ class Assault:
     limit: int = 2
     needs_lab: bool = False
     recruitable: bool = False
+    priority: int = 5
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class Production:
     iq: int = 4
     credits: int = 120
     depots: tuple[tuple[int, int], ...] = ()
+    miners_per_refinery: int = 1
 
     @property
     def watch_lab(self):
@@ -137,7 +139,7 @@ class Production:
             script = [f'0,{order.target}']
             if order.target != 1:
                 script.append('0,1')
-            key = team(offset,order,order.lane,script)
+            key = team(offset,order,order.lane,script,priority=order.priority)
             offset += 1
             # Create Team (4) requests production, unlike the free Action 80 waves.
             build = act(4,key,1,chr(65+order.lane))
@@ -167,9 +169,9 @@ class Production:
     def support_orders(self, mission, offset, team, trigger, act, player):
         # Kirovs must be able to fire at an opportunity while approaching a structure.
         mission.sections['ZEP'] = kv(dict(CanPassiveAquire='yes',OpportunityFire='yes'))
-        # Both trials rely on native replacement. GrandBay also tags its first miners.
+        # The IQ threshold and fleet target are independent of scripted loss orders.
         mission.sections['IQ'] = 'Harvester=1'
-        mission.sections['General'] += '\nHarvestersPerRefinery=1'
+        mission.sections['General'] += f'\nHarvestersPerRefinery={self.miners_per_refinery}'
         if mission.scripted_miners:
             miners = Support('Replace miner',((1,'HARV'),),len(mission.miners))
             key = team(offset,miners,16,['11,10'],civilian=True,priority=10)
@@ -177,6 +179,15 @@ class Production:
             for i in range(len(mission.miners)):
                 trigger(mission.miner_start+i,f'Miner loss {i+1}',[(48,0)],
                         [act(4,key,1,'Q')],owner=RED)
+
+        # Each post has a single alarm shared by the nearby starting miners.
+        # Their task stays Harvest. Only the factory response gets a combat script.
+        for wp in mission.mine_posts:
+            order = Support(f'Mine relief {wp}',((3,'HTNK'),))
+            key = team(offset,order,wp,[f'3,{wp}','0,8','0,1'],priority=9)
+            offset += 1
+            trigger(mission.mine_ids[wp],order.name,[(44,player)],
+                    [act(4,key,1,chr(65+wp))],owner=mission.command_for(wp))
 
         if mission.oil_targets:
             oil_start = mission.ids.claim_block(len(mission.oil_targets),'Oil capture',80)
@@ -197,8 +208,20 @@ class Production:
             script = ['0,1'] if direct else [f'3,{rally}','0,1']
             key = team(offset,order,rally,script,priority=8,direct=direct)
             offset += 1
-            trigger(num,order.name,[(1,player)],[act(80 if direct else 4,key,1,chr(65+rally))],
-                    owner=mission.command_for(rally))
+            alarm = [act(80 if direct else 4,key,1,chr(65+rally))]
+            if rally in mission.flank_responses:
+                # Signal the other house: its own factories must supply the raid.
+                lane,target = mission.flank_responses[rally]
+                signal = len(mission.variables)
+                mission.variables.append(f'Breach{rally},0')
+                alarm.append(act(56,signal))
+                raid = Support(f'Counter raid {rally}',((4,'HTNK'),))
+                response = team(offset,raid,lane,[f'0,{target}','0,1'],priority=8)
+                offset += 1
+                response_id = mission.ids.claim_block(1,raid.name,100)
+                trigger(response_id,raid.name,[(36,signal)],
+                        [act(4,response,1,chr(65+lane))],owner=mission.command_for(lane))
+            trigger(num,order.name,[(1,player)],alarm,owner=mission.command_for(rally))
             for p,tile in mission.tiles.items():
                 x,y = ml.project(*p,mission.width)
                 if left<=x<=right and v<=y<v+2 and tile['level']==0 and \

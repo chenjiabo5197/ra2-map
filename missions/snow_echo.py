@@ -139,6 +139,9 @@ class Mission:
         self.ore = {}
         self.sections = {}
         self.ids = TriggerIds()
+        self.variables = ['WestOffline,0','EastOffline,0','NorthOffline,0']
+        if self.production and self.production.watch_lab:
+            self.variables.append('AlliedLabSeen,0')
         self.triggers, self.tags, self.events, self.actions = {}, {}, {}, {}
 
     def set_tile(self, p, i, sub=0, z=0):
@@ -503,16 +506,13 @@ class Mission:
                      IgnoreGlobalAITriggers='yes' if self.ignore_global_ai else 'no',FreeRadar='yes')
         light = dict(ml.entries(src['Lighting']))
         light.update(Ambient='0.92',Red='0.98',Green='1.00',Blue='1.04',Level='0.016')
-        variables = ['WestOffline,0','EastOffline,0','NorthOffline,0']
-        if self.production and self.production.watch_lab:
-            variables.append('AlliedLabSeen,0')
         self.sections.update(Basic=kv(basic),Map=f'Size=0,0,{self.width},{self.height}\nTheater=SNOW\nLocalSize='+','.join(map(str,self.local)),
              Lighting=kv(light),SpecialFlags=src['SpecialFlags'],Preview='',PreviewPack='',
              NANRCT=self.reactor_rules,NATECH='Capturable=yes\nUnsellable=yes',
              Structures=lines(self.buildings),Units=lines(self.units),Infantry=lines(self.troops),
              Terrain=kv({ml.code(k):v for k,v in self.trees.items()}),
              Waypoints=kv({k:ml.code(xy(*p,self.width)) for k,p in self.points.items()}),
-             VariableNames=lines(variables),
+             VariableNames=lines(self.variables),
              Triggers=kv(self.triggers),Tags=kv(self.tags),Events=kv(self.events),Actions=kv(self.actions))
         ids, frames = bytearray([255])*512**2, bytearray(512**2)
         for (x,y),(typ,frame) in self.ore.items():

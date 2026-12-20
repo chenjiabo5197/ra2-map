@@ -1,6 +1,7 @@
 """Static checks against the actual exported mission, independent of the generator's in-memory state."""
 from collections import Counter, deque
-from itertools import product
+from itertools import combinations, product
+from math import gcd
 from ra2map import maplib as ml
 from .registry import add_modes, for_class, select
 from .snow_echo import FOUNDATIONS, box, generate, xy, W, H, LOCAL
@@ -205,22 +206,27 @@ def verify_economy(m, sec, triggers, tags, ev, ac, variant):
 
 def verify_support(m, sec, triggers, ev, ac, reachable, occupied, variant):
     """Trace each one-shot support request back to the object, timer or entry cells."""
-    require(sec('IQ').get('Harvester')=='1' and sec('General').get('HarvestersPerRefinery')=='1',
+    player, = [i for i,v in sec('Countries').items() if v=='Alliance']
+    require(sec('IQ').get('Harvester')=='1' and
+            sec('General').get('HarvestersPerRefinery')==str(variant.production.miners_per_refinery),
             'missing native miner replacement')
     require(sec('ZEP').get('CanPassiveAquire')==sec('ZEP').get('OpportunityFire')=='yes',
             'inactive Kirov engagement')
     tags = {k:v.split(',')[2] for k,v in sec('Tags').items()}
     used = set()
 
-    def check(k, force, script, wp, civilian, limit=1, direct=False):
+    def check(k, force, script, wp, civilian, limit=1, direct=False, extra=(), priority=None):
         owner = variant.command_for(wp)
         op = '80' if direct else '4'
-        require(k in ac and k not in used and len(ac[k])==1 and ac[k][0][:2]==(op,'1')
+        require(k in ac and k not in used and len(ac[k])==1+len(extra) and ac[k][0][:2]==(op,'1')
+                and tuple(a[:3] for a in ac[k][1:])==extra
                 and triggers[k].startswith(owner+','),'invalid support order')
         used.add(k)
         team = ac[k][0][2]
         require(team in sec('TeamTypes').values(),'unregistered support order')
         t = sec(team)
+        if priority is not None:
+            require(t.get('Priority')==str(priority),'wrong support priority')
         require(t['TaskForce'] in sec('TaskForces').values() and t['Script'] in sec('ScriptTypes').values()
                 and t['House']==owner and t['Max']==str(limit) and t['Autocreate']==('no' if direct else 'yes')
                 and t['Full']=='no' and t['Reinforce']=='no'
@@ -238,9 +244,26 @@ def verify_support(m, sec, triggers, ev, ac, reachable, occupied, variant):
             require(tag in tags and ev[tags[tag]]==[('48','0','0')],'miner loss event')
             check(tags[tag],'1,HARV',['11,10'],16,True,8)
     else:
-        require(miners==['None']*8,'unexpected miner loss tags')
+        if variant.mine_posts:
+            remaining = {p:(h,f[7]) for _,h,n,p,f in m.objects if n=='HARV'}
+            for wp,(rally,sites) in variant.mine_posts.items():
+                x,y = xy(*rally,m.w)
+                require(m.wp.get(wp)==(x,y) and set(box(x-1,y-1,3,3))<=reachable-occupied,
+                        'blocked mine relief rally')
+                alarms = set()
+                for site in sites:
+                    owner,tag = remaining.pop(xy(*site,m.w),(None,None))
+                    require(owner==variant.command_for(wp)+' House' and tag in tags
+                            and max(abs(a-b) for a,b in zip(site,rally))<=6,'invalid mine alarm')
+                    alarms.add(tags[tag])
+                require(len(alarms)==1 and ev[next(iter(alarms))]==[('44','0',player)],
+                        'wrong miner attack event')
+                check(next(iter(alarms)),'3,HTNK',[f'3,{wp}','0,8','0,1'],wp,False,priority=9)
+            require(not remaining and len(miners)==8,'unprotected starting miner')
+        else:
+            require(miners==['None']*8,'unexpected miner loss tags')
         require(oil=={xy(u,v,m.w) for n,u,v in variant.neutral if n=='CAOILD'}
-                and len(oil)==6 and not {18,19,20}.intersection(m.wp)
+                and len(oil)==6 and not ({18,19,20}-variant.mine_posts.keys()).intersection(m.wp)
                 and sum(n=='CAOILD' for _,_,n,_,_ in m.objects)==6,'unexpected oil layout')
         for tf in sec('TaskForces').values():
             require(all(v.split(',')[-1] not in ('HARV','SENGINEER','ENGINEER')
@@ -252,7 +275,6 @@ def verify_support(m, sec, triggers, ev, ac, reachable, occupied, variant):
                 and len(ac[k])==1 and ac[k][0][0]=='4']
         require(len(hits)==1,'missing engineer order')
         check(hits[0],'1,SENGINEER',[f'1,{wp}'],14+i,True)
-    player, = [i for i,v in sec('Countries').items() if v=='Alliance']
     sectors = {}
     alarms = set()
     for cell,tag in sec('CellTags').items():
@@ -265,16 +287,48 @@ def verify_support(m, sec, triggers, ev, ac, reachable, occupied, variant):
         sectors.setdefault(lines[0],set()).add(tags[tag])
     require(set(sectors)=={14,15,17},'missing perimeter')
     for rally,keys in sectors.items():
-        require(len(keys)==1 and ev[next(iter(keys))]==[('1','0',player)],'wrong perimeter event')
+        require(len(keys)==1,'wrong perimeter event')
+        alarm, = keys
+        require(ev[alarm]==[('1','0',player)],'wrong perimeter event')
         force,direct = variant.intercepts[rally]
         (count,unit), = force
         script = ['0,1'] if direct else [f'3,{rally}','0,1']
-        check(next(iter(keys)),f'{count},{unit}',script,rally,False,direct=direct)
+        extra = ()
+        if rally in variant.flank_responses:
+            lane,target = variant.flank_responses[rally]
+            require(variant.command_for(lane)!=variant.command_for(rally),'counter raid must switch banks')
+            signals = [i for i,name in sec('VariableNames').items() if name==f'Breach{rally},0']
+            require(len(signals)==1,'missing breach signal')
+            signal = signals[0]
+            extra = (('56','0',signal),)
+            setters = [k for k,rows in ac.items() for a in rows if a[:3]==extra[0]]
+            raids = [k for k,rows in ev.items() if rows==[('36','0',signal)]]
+            require(setters==[alarm] and len(raids)==1,'broken flank signal')
+            check(raids[0],'4,HTNK',[f'0,{target}','0,1'],lane,False,priority=8)
+        check(alarm,f'{count},{unit}',script,rally,False,direct=direct,
+              extra=extra,priority=8)
     # A moving unit can leave a hole, and the shoulders of the roads are ice.
     # Try all eight directions with units removed and alarm tiles blocked.
     bypass = flood(reachable-alarms,m.wp[6],diagonal=True)
     require(all(m.wp[i] not in bypass for i in (14,15,16,17)),'uncovered perimeter route')
     return used
+
+
+def verify_coordinated_orders(orders):
+    """Check synchronization and avoid simultaneous orders for a single production queue."""
+    require(len(orders)==13 and all(o.period>0 and o.first>960 for o in orders),
+            'invalid coordinated schedule')
+    ground = [o for o in orders if not o.needs_lab]
+    for a,b in combinations(ground,2):
+        if a.lane==b.lane and (a.force[0][1]=='E2')==(b.force[0][1]=='E2'):
+            # Two arithmetic progressions can coincide even if their first requests differ.
+            require((a.first-b.first)%gcd(a.period,b.period)!=0,'overlapping factory orders')
+    for kind,units in [('HTNK',5),('V3',2)]:
+        pair = [o for o in ground if o.force==((units,kind),) and o.target in (1,7)]
+        require({o.lane for o in pair}=={0,3} and len({(o.first,o.period) for o in pair})==1,
+                'unsynchronized coastal attack')
+    require({(o.lane,o.target) for o in ground if o.limit==1 and o.first>2000}=={(0,3),(3,9)},
+            'missing coordinated economy raids')
 
 
 def verify_production(m, sec, triggers, ev, ac, reachable, occupied, guards, variant):
@@ -307,13 +361,13 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, guards, var
             'missing Allied lab watch')
     teams = set()
 
-    def orders(key, guard, owner, limit=1, recruitable=False):
+    def orders(key, guard, owner, limit=1, recruitable=False, priority=5):
         require(key in sec('TeamTypes').values() and key not in teams,'factory team registration')
         teams.add(key)
         t = sec(key)
         require(t['House']==owner and t['Autocreate']=='yes' and t['Max']==str(limit) and
                 t['Full']=='no' and t['Aggressive']=='yes' and t['Suicide']=='no' and
-                t['Reinforce']==('yes' if guard else 'no') and
+                t['Priority']==str(priority) and t['Reinforce']==('yes' if guard else 'no') and
                 t['AreTeamMembersRecruitable']==('yes' if recruitable else 'no'),
                 'factory recruitment settings')
         require(t['Script'] in sec('ScriptTypes').values() and t['TaskForce'] in sec('TaskForces').values(),
@@ -325,15 +379,23 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, guards, var
         script = [r for i,r in sec(t['Script']).items() if i.isdigit()]
         return tuple((int(count),name) for count,name in force),script
 
-    require(len(production.assaults)==len({o.first for o in production.assaults})==11,
-            'expected eleven distinct opening orders')
-    require(sorted((o.target,o.first,o.limit) for o in production.assaults if o.target in (3,9))
-            ==[(3,2770,1),(9,3140,1)],'missing late economy raids')
+    # Multiple houses may receive simultaneous orders. Match each trigger
+    # by its actual TeamType, so two requests in one factory don't get mixed up.
+    require(len({o.name for o in production.assaults})==len(production.assaults),
+            'duplicate assault names')
+    if variant.variant=='fronts-coordinated':
+        verify_coordinated_orders(production.assaults)
+    else:
+        require(len(production.assaults)==len({o.first for o in production.assaults})==11,
+                'expected eleven distinct opening orders')
+        require(sorted((o.target,o.first,o.limit) for o in production.assaults if o.target in (3,9))
+                ==[(3,2770,1),(9,3140,1)],'missing late economy raids')
     for order in production.assaults:
         tests = [('13','0',str(order.first))]
         if order.needs_lab:
             tests.append(('36','0','3'))
-        hits = [k for k in paired if ev[k]==tests]
+        hits = [k for k in paired if ev[k]==tests and ac[k][0][2] in sec('TeamTypes').values()
+                and sec(ac[k][0][2]).get('Name')==order.name]
         require(len(hits)==1,'wrong production timing or tech condition')
         start = hits[0]
         loop = paired[start]
@@ -346,13 +408,17 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, guards, var
         owner = variant.command_for(lane)
         require(all(triggers[k].startswith(owner+',') for k in (start,loop)),'wrong assault owner')
         key = ac[start][0][2]
-        force,script = orders(key,False,owner,order.limit,order.recruitable)
+        force,script = orders(key,False,owner,order.limit,order.recruitable,order.priority)
         require(owner=='Russians' or not any(u in ('APOC','TTNK','ZEP') for _,u in force),
                 'advanced unit assigned outside northern command')
         require(1<=order.limit<=2 and force==order.force and sum(n for n,_ in force)<=5,
                 'wrong assault composition')
         target = order.target
-        allowed = {'TTNK':(7,9),'APOC':(6,),'ZEP':(2,),'HTNK':(1,3,6,7,9)}
+        if any(u=='V3' for _,u in force):
+            require(force==((2,'V3'),) and owner!='Russians' and order.limit==1 and
+                    any(h==owner+' House' and n=='NARADR' for _,h,n,_,_ in m.objects),
+                    'invalid siege production')
+        allowed = {'V3':(7,9),'TTNK':(7,9),'APOC':(6,),'ZEP':(2,),'HTNK':(1,3,6,7,9)}
         require(target in allowed.get(force[0][1],(1,)),'invalid assault target')
         expected_script = ['0,1'] if target==1 else [f'0,{target}','0,1']
         require(ac[start][0][7]==sec(key)['Waypoint']==chr(65+lane)
@@ -480,7 +546,8 @@ def _verify(path, spec, variant):
         expected += (len(enemies) + 2*len(production.assaults) + len(production.guards)
                      + int(production.watch_lab) + sum(3*g[3] for g in production.depot_groups())
                      + len(variant.miners)*int(variant.scripted_miners)
-                     + len(variant.oil_targets) + len(variant.alarm_lines))
+                     + len(variant.oil_targets) + len(variant.alarm_lines)
+                     + len(variant.mine_posts) + len(variant.flank_responses))
     require(len(tags)==len(triggers)==expected,'trigger count')
     ev = {k:groups(v,3) for k,v in events.items()}
     ac = {k:groups(v,8) for k,v in actions.items()}
@@ -524,7 +591,8 @@ def _verify(path, spec, variant):
     goal = Counter(n for n,_,_ in buildings)
     flags = set(reactors)
     require(lab_tagged and goal['NATECH']==1 and goal['NANRCT']==3 and sorted(flags)==['0','1','2'],'objectives')
-    require(flags | ({'3'} if large else set())==sec('VariableNames').keys(),'unknown variable')
+    extras = {str(i) for i in range(4,4+len(variant.flank_responses))} if large else set()
+    require(flags | ({'3'} if large else set()) | extras==sec('VariableNames').keys(),'unknown variable')
     require(all(value.endswith(',0') for value in sec('VariableNames').values()),'nonzero initial goal')
     require(any(('11','0','1') in ev[k] and a[0][0]=='68' for k,a in ac.items()),'missing player loss')
     win, = [k for k,a in ac.items() if any(row[0]=='67' for row in a)]
@@ -640,5 +708,7 @@ if __name__=='__main__':
             print('PASS three independent bases, six neutral wells, native miner trial, three alarms, '
                   'no reactor cutoffs, global AI', 'off' if spec.cls.ignore_global_ai else 'on')
         print('PASS economic targets by difficulty: 20000/150%, 30000/200%, 50000/300% (static)')
-        print('PASS Soviet mining routes, factory exits, rebuild plan, eleven recurring orders, '
+        if spec.cls.mine_posts:
+            print(f'PASS {len(spec.cls.mine_posts)} miner alarms, {len(spec.cls.flank_responses)} cross-front raids')
+        print(f'PASS Soviet mining routes, factory exits, rebuild plan, {len(spec.cls.production.assaults)} recurring orders, '
               f'four garrison requests, {len(spec.cls.counterattacks)} timed counterattacks')

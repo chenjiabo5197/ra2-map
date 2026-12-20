@@ -1,15 +1,16 @@
 """Offline regression tests for the packaged map, renderer, and mission rules."""
 from pathlib import Path
 from collections import Counter
+from dataclasses import replace
 from tempfile import TemporaryDirectory
 import unittest
 
 from missions.snow_echo import OUTPUT_ROOT, Mission, generate, W, H, LOCAL, xy
 from missions.grand_bay import GrandBay
-from missions.fronts import Fronts, GlobalFronts
+from missions.fronts import CoordinatedFronts, Fronts, GlobalFronts
 from missions.probe_echo import candidates, trial
 from missions.south_bay import SouthBay
-from missions.verify_echo import verify, groups
+from missions.verify_echo import verify, groups, verify_coordinated_orders
 from ra2map import maplib as ml, render_minimap as rm
 
 
@@ -252,6 +253,102 @@ class EchoTest(unittest.TestCase):
                 self.path.write_bytes(data.replace(old,new,1))
                 with self.assertRaisesRegex(ValueError,expected):
                     verify(self.path,fronts='A')
+
+    def test_coordinated_assaults(self):
+        """Count requested units, not completed production or arrivals."""
+        def schedule(variant, lab):
+            generate(self.path,variant)
+            m = ml.Map(self.path)
+            sec = lambda name:dict(ml.entries(m.sec[name]))
+            events = {k:groups(v,3) for k,v in sec('Events').items()}
+            actions = {k:groups(v,8) for k,v in sec('Actions').items()}
+            orders = {}
+            for k,rows in actions.items():
+                if len(rows)!=2 or rows[1][0]!='53':
+                    continue
+                self.assertEqual(rows[0][0],'4')
+                team = sec(rows[0][2])
+                units = Counter()
+                for i,entry in sec(team['TaskForce']).items():
+                    if i.isdigit():
+                        n,unit = entry.split(',')
+                        units[unit] += int(n)
+                start = int(events[k][0][2])
+                if ('36','0','3') in events[k]:
+                    if lab is None:
+                        continue
+                    start = max(lab,start)
+                period = int(events[rows[1][2]][0][2])
+                for when in range(start,4301,period):
+                    orders.setdefault(when,Counter()).update(units)
+            return m,orders
+
+        original,baseline = schedule(Fronts,600)
+        m,orders = schedule(CoordinatedFronts,600)
+        verify(self.path,fronts='C')
+        self.assertEqual((m.tiles,m.overlay,m.terrain),(original.tiles,original.overlay,original.terrain))
+        self.assertEqual([o for o in m.objects if o[2]!='HARV'],
+                         [o for o in original.objects if o[2]!='HARV'])
+        self.assertEqual(min(orders),990)
+        for t in range(1050,4301,360):
+            self.assertEqual(orders[t]['HTNK'],10)
+        self.assertEqual(orders[1410]['TTNK'],4)
+        self.assertEqual(orders[1455],Counter(V3=4))
+        self.assertEqual(orders[1770]['APOC'],4)
+        self.assertEqual(orders[1830],Counter(HTNK=6,HTK=2))
+        self.assertEqual(orders[2640],Counter(HTNK=3,V3=2))
+        self.assertEqual([t for t,f in orders.items() if f['ZEP']],[1890,2790,3690])
+        self.assertEqual(sum(baseline.values(),Counter()).total(),212)
+        self.assertEqual(sum(orders.values(),Counter()).total(),278)
+        _,no_lab = schedule(CoordinatedFronts,None)
+        self.assertFalse(any(f['ZEP'] for f in no_lab.values()))
+        self.assertEqual(no_lab[1455],orders[1455])
+
+    def test_coordinated_responses(self):
+        generate(self.path,CoordinatedFronts)
+        m = ml.Map(self.path)
+        sec = lambda name:dict(ml.entries(m.sec[name]))
+        tags = {k:v.split(',')[2] for k,v in sec('Tags').items()}
+        events = {k:groups(v,3) for k,v in sec('Events').items()}
+        actions = {k:groups(v,8) for k,v in sec('Actions').items()}
+        alarms = [tags[f[7]] for _,_,n,_,f in m.objects if n=='HARV']
+        self.assertEqual((len(alarms),len(set(alarms))),(8,6))
+        for k in set(alarms):
+            self.assertEqual(events[k],[('44','0','1')])
+            self.assertEqual(actions[k][0][0],'4')
+        for wp,owner,target in [(14,'Confederation','0,9'),(15,'Arabs','0,3')]:
+            k, = [key for key,v in sec('Triggers').items() if v.split(',')[2]==f'Intercept {wp}']
+            self.assertEqual([a[0] for a in actions[k]],['4','56'])
+            reaction, = [a for a,ev in events.items() if ev==[('36','0',actions[k][1][2])]]
+            request, = actions[reaction]
+            self.assertEqual(request[0],'4')
+            team = sec(request[2])
+            self.assertEqual(team['House'],owner)
+            self.assertEqual(sec(team['Script'])['0'],target)
+        self.assertEqual(sum(a[0]=='80' for rows in actions.values() for a in rows),10)
+
+    def test_later_queue_collision(self):
+        orders = CoordinatedFronts.production.assaults
+        # Only the repeats conflict: 1830 + 660 == 1050 + 4 * 360.
+        with self.assertRaisesRegex(ValueError,'overlapping factory orders'):
+            verify_coordinated_orders([replace(o,period=660) if o.name=='West escort' else o
+                                       for o in orders])
+
+    def test_damaged_coordinated_orders(self):
+        generate(self.path,CoordinatedFronts)
+        original = self.path.read_bytes()
+        for a,b,reason in [
+                (b'HarvestersPerRefinery=2',b'HarvestersPerRefinery=1','native miner replacement'),
+                (b'1,44,0,1',b'1,44,0,8','miner attack event'),
+                (b',56,0,4,',b',56,0,5,','flank signal'),
+                (b'0=2,V3',b'0=2,HTNK','assault composition'),
+                (b'1,13,0,1455',b'1,13,0,1456','production timing'),
+                (b'0=3,ZEP',b'0=1,ZEP','assault composition')]:
+            with self.subTest(row=a):
+                self.assertIn(a,original)
+                self.path.write_bytes(original.replace(a,b,1))
+                with self.assertRaisesRegex(ValueError,reason):
+                    verify(self.path,fronts='C')
 
     def test_production_and_reactor_timing(self):
         """Trace exported orders, not engine travel or factory completion times."""

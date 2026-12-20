@@ -73,6 +73,8 @@ def road_path(m, nodes):
 def trial_label(m):
     # Read the switch from the artifact that is being drawn.
     basic = dict(ml.entries(m.sec['Basic']))
+    if 'Breach14,0' in m.sec['VariableNames']:
+        return '三线反击  C    /    两岸协同攻坚'
     if basic['IgnoreGlobalAITriggers']=='yes':
         return '三线反击  A    /    屏蔽全局 AI 触发器'
     return '三线反击  B    /    允许全局 AI 触发器'
@@ -181,7 +183,12 @@ def board(m, paths, times, *, defense=False, fronts=None):
             label(left,oy+249,'派工程师占领西南油井，',20)
             label(left,oy+283,'在后方采矿、补电、集结坦克。',20)
         section(oy+360,'02','转入反击')
-        if fronts:
+        if fronts=='C':
+            label(left,oy+427,f'第 {len(times)} 波后，提防两岸同时进攻',21,WHITE,True)
+            label(left,oy+472,'V3 优先打防线，留机动部队出击。',20)
+            label(left,oy+506,'攻西岸要护电厂，攻东岸要护矿车。',20)
+            label(left,oy+540,'中路首次越线有两辆天启拦截。',20)
+        elif fronts:
             label(left,oy+427,f'守住 {len(times)} 波，留意两翼装甲',21,WHITE,True)
             label(left,oy+472,'中路首次越线，会引来两辆天启。',20)
             label(left,oy+506,'拆北岭重工可削弱后续空袭。',20)
@@ -336,7 +343,8 @@ def enemy_detail(m, *, fronts=None):
     rallies = [m.wp[i] for i in (14,15,16,17)]
     north = copy(m)
     left,top,width,_ = m.local
-    derricks = [m.wp[i] for i in (18,19,20) if i in m.wp]
+    oil_sites = {p for _,_,n,p,_ in m.objects if n=='CAOILD'}
+    derricks = [m.wp[i] for i in (18,19,20) if m.wp.get(i) in oil_sites]
     alarms = [ml.cell(cell) for cell,_ in ml.entries(m.sec['CellTags'])]
     visible = [p for _,p,_ in posts]+derricks+alarms
     bottom = int(max(ml.project(*p,m.w)[1] for p in visible))+5
@@ -344,7 +352,8 @@ def enemy_detail(m, *, fronts=None):
     scale = 11
     area = rm.render(north,scale,local=True)
     w,h = area.size
-    page = Image.new('RGB',(w+64,h+536),INK)
+    coordinated = fronts=='C'
+    page = Image.new('RGB',(w+64,h+(700 if coordinated else 536)),INK)
     page.paste(area,(32,110))
     draw = ImageDraw.Draw(page)
     draw.text((34,28),'北部苏军据点',WHITE,font(42,True))
@@ -397,8 +406,20 @@ def enemy_detail(m, *, fronts=None):
         x = 51+i*(w//6)
         symbol(x,h+291,col,11,outline)
         draw.text((x+26,h+290),f'{title}  ×  {len(sites)}',WHITE,font(21),anchor='lm')
+    if coordinated:
+        relief = []
+        for _,key in ml.entries(m.sec['TeamTypes']):
+            team = dict(ml.entries(m.sec[key]))
+            if team['Name'].startswith('Mine relief '):
+                relief.append(m.wp[ord(team['Waypoint'])-65])
+        for p in relief:
+            x,y = rm.pixels(north,p,scale,True)
+            draw.ellipse((x+24,y+102,x+40,y+118),INK,WHITE,1)
+            draw.ellipse((x+27,y+105,x+37,y+115),outline='#4ce2db',width=3)
     legend = ('橙色网格为警戒线    /    绿仓固定启用    /    灰仓按难度转交' if fronts else
               '金色「井」为占领目标    /    橙色为警戒线    /    灰仓按难度转交')
+    if coordinated:
+        legend = f'青色圆环为护矿点  ×  {len(relief)}    /    橙色为警戒线    /    灰仓按难度转交'
     draw.text((w+27,h+290),legend,GOLD,font(21,True),anchor='rm')
     columns = [
         ('01    北岸警戒', '三路设防，工程师争夺油井', '首次越过每段橙线，苏军请求两辆天启拦截。',
@@ -420,6 +441,15 @@ def enemy_detail(m, *, fronts=None):
             ('03    东岸    /    紫色', '磁爆步兵与装甲护航', industry('Confederation House'),
              '越线时请求犀牛拦截，后期袭击电厂。'),
         ]
+        if coordinated:
+            columns = [
+                ('01    西岸    /    橙色', '犀牛突击与截矿', industry('Arabs House'),
+                 '你从东岸突破时，西岸会调犀牛袭击你的矿车。'),
+                ('02    北岭    /    红色', '重装与空袭', industry('Russians House'),
+                 '建盟军实验室后，最早在计时 1890 请求三艘基洛夫。'),
+                ('03    东岸    /    紫色', '远程攻坚与袭电', industry('Confederation House'),
+                 '你从西岸突破时，东岸会调犀牛袭击你的电厂。'),
+            ]
     for i,(heading,subhead,one,two) in enumerate(columns):
         x,y = 32+i*(w+12)//3,h+330
         draw.rounded_rectangle((x,y,x+(w-24)//3,y+174),10,'#19394b')
@@ -427,6 +457,22 @@ def enemy_detail(m, *, fronts=None):
         draw.text((x+22,y+54),subhead,WHITE,font(25,True),anchor='lt')
         draw.text((x+22,y+98),one,WHITE,font(20),anchor='lt')
         draw.text((x+22,y+131),two,MUTED,font(20),anchor='lt')
+    if coordinated:
+        y = h+535
+        draw.text((36,y),'主攻时间表',WHITE,font(24,True),anchor='lt')
+        draw.text((w+26,y+3),'按地图计时列出首轮请求，实际出厂与到达时间受生产和路线影响。',MUTED,font(19),anchor='rt')
+        draw.line((43,y+61,w+20,y+61),'#426477',3)
+        events = dict(ml.entries(m.sec['Events']))
+        first = {v.split(',')[2]:events[k].split(',')[3] for k,v in ml.entries(m.sec['Triggers'])
+                 if events[k].startswith('1,13,0,')}
+        for i,(name,title) in enumerate([
+                ('West armor','两岸各 5 辆犀牛'),('North tesla','磁能坦克配合装甲'),
+                ('West siege','两岸各 2 辆 V3'),('North heavy','天启攻击工厂'),
+                ('West escort','防空车伴随犀牛'),('West miners raid','袭矿与袭电并发')]):
+            x = 44+i*(w//6)
+            draw.ellipse((x-6,y+55,x+6,y+67),GOLD)
+            draw.text((x,y+79),first[name],GOLD,font(21,True),anchor='lt')
+            draw.text((x,y+112),title,WHITE,font(19),anchor='lt')
     return page
 
 

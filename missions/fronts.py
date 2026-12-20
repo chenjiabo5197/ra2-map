@@ -78,3 +78,46 @@ class Fronts(GrandBay):
 class GlobalFronts(Fronts):
     variant = 'fronts-global'
     ignore_global_ai = False
+
+
+class CoordinatedFronts(Fronts):
+    """C: pair requests across houses, then alternate siege and heavy support."""
+    variant = 'fronts-coordinated'
+    # Rally site and starting miner coordinates. Tag the miners, not the ground.
+    mine_posts = {
+        18:((22,56),((23,52),(23,51))),
+        19:((147,43),((146,45),(145,45))),
+        20:((95,24),((93,21),)),
+        21:((79,57),((74,58),)),
+        22:((51,31),((53,30),)),
+        23:((103,49),((101,49),)),
+    }
+    intercepts = {14:(((4,'HTNK'),),False),15:(((4,'HTNK'),),False),
+                  17:(((2,'APOC'),),True)}
+    # Attacking the west draws an eastern power raid, and vice versa for miners.
+    flank_responses = {14:(3,9),15:(0,3)}
+    production = FrontProduction(
+        iq=5, credits=200, guards=Fronts.production.guards, miners_per_refinery=2,
+        assaults=(
+            Assault('West infantry',0,990,480,((3,'E2'),(2,'FLAKT')),recruitable=True),
+            Assault('East infantry',3,990,480,((3,'E2'),(2,'SHK')),recruitable=True),
+            Assault('West armor',0,1050,360,((5,'HTNK'),),recruitable=True),
+            Assault('East armor',3,1050,360,((5,'HTNK'),),recruitable=True),
+            Assault('North tesla',16,1410,720,((4,'TTNK'),),target=7),
+            Assault('West siege',0,1455,720,((2,'V3'),),target=7,limit=1,priority=6),
+            Assault('East siege',3,1455,720,((2,'V3'),),target=7,limit=1,priority=6),
+            Assault('North heavy',16,1770,720,((4,'APOC'),),target=6,limit=1,priority=6),
+            Assault('West escort',0,1830,720,((3,'HTNK'),(1,'HTK')),target=7,limit=1),
+            Assault('East escort',3,1830,720,((3,'HTNK'),(1,'HTK')),target=6,limit=1),
+            Assault('North air',16,1890,900,((3,'ZEP'),),target=2,limit=1,needs_lab=True,priority=7),
+            Assault('West miners raid',0,2640,720,((3,'HTNK'),),target=3,limit=1),
+            Assault('East power raid',3,2640,720,((2,'V3'),),target=9,limit=1,priority=6),
+        ),
+    )
+
+    @classmethod
+    def command_for(cls, waypoint):
+        if waypoint in cls.mine_posts:
+            rally,_ = cls.mine_posts[waypoint]
+            return cls.owner_at(RED,rally[0])
+        return super().command_for(waypoint)

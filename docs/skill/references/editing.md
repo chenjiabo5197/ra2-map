@@ -6,13 +6,14 @@
 
 | 版本 | 配置类 | 命令参数 | `新关卡/` 下的输出目录 |
 |---|---|---|---|
+| 三线反击，两岸协同攻坚 | [CoordinatedFronts](../../../missions/fronts.py) | `--fronts C` | `01-雪原回声-三线反击-C` |
 | 三线反击，屏蔽全局 AI 触发器 | [Fronts](../../../missions/fronts.py) | `--fronts A` | `01-雪原回声-三线反击-A` |
 | 三线反击，允许全局 AI 触发器 | [GlobalFronts](../../../missions/fronts.py) | `--fronts B` | `01-雪原回声-三线反击-B` |
 | 南湾大图，保留的机动反击版 | [GrandBay](../../../missions/grand_bay.py) | `--large` | `01-雪原回声-大地图防守反击` |
 | 南湾小图 | [SouthBay](../../../missions/south_bay.py) | `--defense` | `01-雪原回声-防守反击` |
 | 环湖公路 | [Mission](../../../missions/snow_echo.py) | 不带参数 | `01-雪原回声` |
 
-五个目录内的地图都叫 `all01t.map`。`新关卡/all01t.map` 是早期样图。先确认用户说的版本及是否有手工改动。只预览时直接用 [render_minimap.py](../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。版本与输出目录统一在 [registry.py](../../../missions/registry.py) 注册，`build/verify/probe` 都经 `select()` 解析，不要在各脚本里另写版本分支。
+六个目录内的地图都叫 `all01t.map`。`新关卡/all01t.map` 是早期样图。先确认用户说的版本及是否有手工改动。只预览时直接用 [render_minimap.py](../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。版本与输出目录统一在 [registry.py](../../../missions/registry.py) 注册，`build/verify/probe` 都经 `select()` 解析，不要在各脚本里另写版本分支。
 
 ## 最短流程
 
@@ -95,7 +96,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 1. **先铺经济。** `NAREFN` 旁放可通行矿区，`HARV` 的任务字段写 `Harvest`，在矿区边缘留 `TIBTRE01` 钻井。`GrandBay.layout` 在原地形散布之后落位。检查矿车能否到矿、回厂，重工与兵营出口是否畅通。保留一笔启动资金，避免资源枯竭后靠无条件送钱维持压力。
 2. **启动生产。** 本图苏军 `IQ=5`、`Credits=200`。从 `Countries` 读取 `Russians` 的索引，当前为 8。按项目本地战役的用法，在计时参数 0 发送动作 3、13、74。大图有 36 个重建节点。`verify_industry` 从实际建筑核算 `NodeCount`，逐项检查编号从 `000` 起连续、坐标唯一且对应原建筑、类型顺序符合[关卡设计准则](../../design-principles.md#二敌方的基地与重建规则用户-2026-12-20-明确)。实际重建和断电恢复顺序需试玩确认。
-3. **分开增援和生产。** 前六波使用动作 80。后续动作 4 请求组队，使用 `Autocreate=yes` 和独立脚本，初始驻军的招募标志为 `1,0`。大图 11 组 `Assault` 各有首发和循环两个触发器。首单用动作 53 启用循环，循环用标签模式 2 和事件 13。常规攻击队 `Max=2`，重装、空袭和后期袭击队 `Max=1`。从动作 4 反查 `Reinforce=yes` 并排除循环订单，避免把定时工程师或磁能坦克误计为补防。
+3. **分开增援和生产。** 前六波使用动作 80。后续动作 4 请求组队，使用 `Autocreate=yes` 和独立脚本，初始驻军的招募标志为 `1,0`。原大图及 A、B 版的 11 组、C 版的 13 组 `Assault` 各有首发和循环两个触发器。首单用动作 53 启用循环，循环用标签模式 2 和事件 13。常规攻击队 `Max=2`，重装、空袭和后期袭击队 `Max=1`。从动作 4 反查 `Reinforce=yes` 并排除循环订单，避免把定时工程师或磁能坦克误计为补防。
 4. **按计时补防。** 南湾旧版的 `AITriggerTypes` 实测没有补员。当前每支 `Garrison` 用事件 13 定时发出动作 4，设置 `Max=1`、`Reinforce=yes`、`Autocreate=yes`。四支小队分赴路点 14–17，先移动到位，执行 `0,8` 选择基地威胁，再短暂警戒，以 `6,1` 回到第一行。试玩需观察队伍存活时是否重复出兵、被打光后是否补员。
 5. **用反击控制强度。** 先调组队间隔、单队规模和矿距，再考虑提高科技。大图用 `test_production_and_reactor_timing` 推演单座、多座反应堆在首单前后被毁的情况。订单序列应保持一致。实机另测缺电和重建。另配 `counterattacks` 做计时反扑。当前大图另有北岭空袭。玩家首次拥有盟军实验室（事件 32、建筑索引 6）后设置变量 3 并揭示路点 16。变量 3 和计时 1890 共同控制首单，后续每 1200 再请求一艘基洛夫。变量 3 不参与胜负判定。新增路线要同步更新判定、计时测试、[据点图和简报](../../../missions/build_echo.py)。
 
@@ -120,6 +121,16 @@ foreach ($mode in 'A','B') {
 3. **隔离补车条件。** 不给初始矿车挂标签，不下 `HARV` 组队单，保留 `Harvest`、`Harvester=1` 和 `HarvestersPerRefinery=1`。移除三座敌后油井和占井指令，保留原位置的地形散布禁区。`IgnoreGlobalAITriggers` 控制[全局 AI 触发器](https://modenc.renegadeprojects.com/AITriggers)，不要据此断言游戏一定会补车。`AITriggerTypesEnable` 列表和地图自己定义的 `AITriggerTypes` 要分开统计。
 4. **追踪接战。** 只给两岸普通装甲和步兵队开 `AreTeamMembersRecruitable`，观察现有队员能否被调走。北岭每单 2 艘基洛夫，`Max=1` 限制同时存在的队数。首次越线时两翼各用动作 4 请求 3 辆犀牛，中路用动作 80 直接增援 2 辆天启，均不循环。用 `verify_support` 核查事件 1、格子、来源、所属方、脚本和动作类型。
 5. **验证对照。** `test_global_ai_pair` 逐字节核对只有 `IgnoreGlobalAITriggers=yes/no` 不同。`test_independent_bases` 核对三处产业和兵种，`test_damaged_fronts` 注入错误。两图在同一环境分别新开局，按[复测清单](../../snow-echo.md#ab-复测)记录两轮补车和卸矿，区分补员、寻路和开火。
+
+### 三线反击 C 版的联动
+
+用 `--fronts C` 依次执行 `probe_echo`、`build_echo` 和 `verify_echo`。详见[玩法与复测](../../snow-echo.md#三线反击-c-版)。以下规则在 `CoordinatedFronts` 及通用生产模块中实现。
+
+1. **两岸同步。** 东西两岸用不同所属方，相同首单和重复间隔。读回时沿动作 4 的小队 ID 找对应名称，结合事件核对时间。检查同一岸的地面订单是否会同时争同一条生产线。若两个首单时间差能被两个间隔的最大公约数整除，循环后必有发单时间重合。`verify_coordinated_orders` 单独检查此项，条件空袭、临时拦截和实际排队时间不在推算内。
+2. **攻坚分工。** 主力先请求，V3 晚 45 刻独立成队，各自上限 1 队。重装轮的护航队晚 60 刻，保持 `Full=no`。检查本方雷达与重工。按[攻击目标表](https://modenc.renegadeprojects.com/ScriptTypes/ScriptActions)用 `0,7` 打防御、`0,6` 打工厂、`0,9` 打电厂、`0,3` 打矿车，再接 `0,1`。目标仍存在时，首条攻击指令可能继续执行。
+3. **护矿。** 用 `mine_posts` 把 8 辆开局矿车分配给 6 个响应点。同一处的矿车共用一个单次标签，保持 `Harvest`。用[事件 44](https://modenc.renegadeprojects.com/Maps/Section%3A_Events)检查攻击方为玩家，动作 4 向矿车所属方请求护卫。核对路点 18–23 的可通行空间、归属与初始车位距离。A、B 不复用这些路点，原大图的 18–20 指向油井，绘制标注还要检查实际对象。`HarvestersPerRefinery=2` 是原生补车目标，护矿小队不造矿车。
+4. **跨岸反扑。** 两岸首次越线时，本地生产请求与动作 56 一起发出。对岸用事件 36 读取对应局部变量并向本方工厂发单。两条信号紧随三个任务变量和空袭变量分配，不能参与胜负判定。检查每个信号只有一次写入、一个独立响应，反应方、目标及生产动作必须匹配。
+5. **对比压力。** 用 `test_coordinated_assaults` 对照 A、C 的循环请求，`test_coordinated_responses` 验证护矿与跨岸订单，`test_damaged_coordinated_orders` 注入异常。实测时另记凑队、离厂、抵达、开火及相邻两轮间隔。若只看到工厂堆车，优先查科技、排队和出厂通路。
 
 ### 核电厂和矿车的判断依据
 
