@@ -2,6 +2,7 @@
 from collections import Counter, deque
 from itertools import product
 from ra2map import maplib as ml
+from .registry import for_class, select
 from .snow_echo import FOUNDATIONS, box, generate, W, H, LOCAL
 
 
@@ -98,21 +99,21 @@ def verify_industry(m, sec, land, occupied):
     require(all(buildings[n]>=minimum for n,minimum in
                 {'NAREFN':6,'NAWEAP':7,'NAHAND':10,'NACNST':1,'NARADR':1}.items()),
             'missing Soviet production buildings')
-    if '000' in houses:
-        order = ('NANRCT','NACNST','NAWEAP','NAHAND','NAREFN','NADEPT','NARADR')
-        keys = sorted(k for k in houses if k.isdigit() and len(k)==3)
-        nodes = [(k,houses[k].split(',')) for k in keys]
-        require(len(nodes)==int(houses['NodeCount']),'base plan count mismatch')
-        require([row[0] for _,row in nodes]==sorted((row[0] for _,row in nodes),
-                key=lambda n:order.index(n)),'base plan out of dependency order')
-        real = {(name,pos) for kind,house,name,pos,_flag in m.objects
-                if kind=='Structures' and house=='Russians House'}
-        for key,row in nodes:
-            require(len(row)==3 and row[1].lstrip('-').isdigit() and row[2].lstrip('-').isdigit(),
-                    f'bad base node {key}')
-            require((row[0],(int(row[1]),int(row[2]))) in real,
-                    f'base node {key} is not on a real Soviet building')
-        require(all(row[0]!='NATECH' for _,row in nodes),'objective lab in base plan')
+    order = ('NANRCT','NACNST','NAWEAP','NAHAND','NAREFN','NADEPT','NARADR')
+    sites = {(name,pos) for kind,name,pos,_ in red if kind=='Structures' and name in order}
+    keys = sorted(k for k in houses if k.isdigit())
+    require(houses.get('NodeCount')==str(len(sites)) and
+            keys==[f'{i:03d}' for i in range(len(sites))],'base plan count or numbering mismatch')
+    previous = -1
+    for key in keys:
+        row = houses[key].split(',')
+        require(len(row)==3 and row[1].isdigit() and row[2].isdigit(),f'bad base node {key}')
+        site = (row[0],(int(row[1]),int(row[2])))
+        require(site in sites,f'duplicate or unexpected base node {key}')
+        sites.remove(site)
+        rank = order.index(row[0])
+        require(rank>=previous,'base plan out of dependency order')
+        previous = rank
     miners = {p for k,n,p,_ in red if k=='Units' and n=='HARV'}
     drills = {p for p,n in m.terrain.items() if n=='TIBTRE01'}
     require(len(miners)>=8 and all(f[6]=='Harvest' for _,n,_,f in red if n=='HARV'),
@@ -145,7 +146,7 @@ def verify_industry(m, sec, land, occupied):
             'no short mining route')
 
 
-def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches):
+def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches, guards):
     # Only the production loops start disabled. Their first orders enable them once.
     owners = {name:k for k,name in sec('Countries').items()}
     starts = [k for k,rows in ev.items() if rows==[('13','0','0')] and
@@ -200,19 +201,12 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches):
             'stale local AI rules')
     # Garrison relief now uses mission triggers with Action 4, the same path as armor orders.
     # A repeat tag keeps requesting the team; Max=1 refills it only after the squad dies.
-    guards = [k for k,rows in ev.items() if len(rows)==1 and rows[0][0]=='13'
-              and 600<=int(rows[0][2])<840 and len(ac[k])==1 and ac[k][0][0]=='4'
-              and ac[k][0][1]=='1']
-    tag_rows = {row.split(',')[2]:row.split(',')[0] for row in sec('Tags').values()}
-    require(len(guards)==4 and all(triggers[k].startswith('Russians,') for k in guards)
-            and all(tag_rows[k]=='2' for k in guards),'garrison relief triggers missing')
     require(sorted(int(ev[k][0][2]) for k in guards)==[600,660,720,780],
             'wrong garrison relief timing')
     rallies = set()
     for key in guards:
         key_team = ac[key][0][2]
         units,script = orders(key_team,True)
-        t = sec(key_team)
         wp = ac[key][0][7]
         require((units=={'E2','FLAKT'}) or (units<={'HTNK','HTK'}),
                 'wrong garrison force')
@@ -228,7 +222,13 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches):
 
 
 def verify(path, *, defense=False, large=False):
-    defense = defense or large
+    spec = select(defense=defense,large=large)
+    return _verify(path, spec, spec.cls)
+
+
+def _verify(path, spec, variant):
+    """Read the export against the selected layout and the declared wave schedule."""
+    defense,large = spec.defense,spec.large
     m = ml.Map(path)
     sec = lambda name:dict(ml.entries(m.sec[name]))
     size = (168,180,(6,10,156,160)) if large else (W,H,LOCAL)
@@ -307,7 +307,10 @@ def verify(path, *, defense=False, large=False):
     tags, triggers, events, actions = map(sec,['Tags','Triggers','Events','Actions'])
     require(triggers.keys()==events.keys()==actions.keys()=={v.split(',')[2] for v in tags.values()},
             'unmatched trigger sections')
-    require(len(tags)==len(triggers)==(25 if large else 14 if defense else 13),'trigger count')
+    # Seven objective/start triggers. Grand Bay adds production startup,
+    # two starter/loop pairs and four garrison requests.
+    expected = 7 + len(variant.waves) + int(defense) + len(variant.counterattacks)
+    require(len(tags)==len(triggers)==expected+(9 if large else 0),'trigger count')
     ev = {k:groups(v,3) for k,v in events.items()}
     ac = {k:groups(v,8) for k,v in actions.items()}
     loops = ({a[2] for rows in ac.values() for a in rows if a[0]=='53'}
@@ -326,7 +329,7 @@ def verify(path, *, defense=False, large=False):
     for row in tags.values():
         mode,_,key = row.split(',')
         require(mode==('2' if key in repeating else '0'),'wrong trigger repeat mode')
-    flags = []
+    reactors = {}
     lab_tagged = False
     for name,cells,tag in buildings:
         if tag=='None':
@@ -336,13 +339,14 @@ def verify(path, *, defense=False, large=False):
         require(ev[k]==[('48','0','0')],f'unexpected destruction event {k}')
         if name=='NANRCT':
             require(ac[k][0][0]=='56','reactor flag')
-            flags.append(ac[k][0][2])
+            reactors[ac[k][0][2]] = k
         else:
             require(name=='NATECH' and ac[k][0][0]=='68','lab failure rule')
             lab_tagged = True
     goal = Counter(n for n,_,_ in buildings)
+    flags = set(reactors)
     require(lab_tagged and goal['NATECH']==1 and goal['NANRCT']==3 and sorted(flags)==['0','1','2'],'objectives')
-    require(set(flags)==sec('VariableNames').keys(),'unknown variable')
+    require(flags==sec('VariableNames').keys(),'unknown variable')
     require(all(value.endswith(',0') for value in sec('VariableNames').values()),'nonzero initial goal')
     require(any(('11','0','1') in ev[k] and a[0][0]=='68' for k,a in ac.items()),'missing player loss')
     win, = [k for k,a in ac.items() if any(row[0]=='67' for row in a)]
@@ -371,6 +375,8 @@ def verify(path, *, defense=False, large=False):
             require(team['Script'] in sec('ScriptTypes').values() and
                     team['TaskForce'] in sec('TaskForces').values(),'missing wave data')
             force = [v.split(',') for i,v in sec(team['TaskForce']).items() if i.isdigit()]
+            if any(unit=='HTK' for _,unit in force):
+                require(team.get('Full')=='no', f'{arg}: HTK escorts require Full=no')
             script = sec(team['Script'])
             route = [ord(wp)-65]+[int(v.split(',')[1]) for v in script.values() if v.startswith('3,')]
             require(all(m.wp[i] in reachable for i in route),'wave cannot reach base')
@@ -382,16 +388,14 @@ def verify(path, *, defense=False, large=False):
                 continue
             counter = large and route[0] in (16,17)
             if counter:
-                require(large and route in ([16,11,6],[17,11,6])
-                        and int(ev[k][0][2]) in (800,1350),'bad counterattack route')
-                require(all(int(n)>0 and unit in {'ENGINEER','HTNK','HTK','APOC'}
-                            for n,unit in force),'invalid counterattack force')
-                counters.append(k)
+                require(route in ([16,11,6],[17,11,6]) and '0,0' in script.values(),
+                        'bad counterattack route')
+                require(force and all(int(n)>0 and unit in {'ENGINEER','HTNK','HTK','APOC'}
+                                      for n,unit in force),'invalid counterattack force')
+                counters.append((int(ev[k][0][2]),route[0],tuple((int(n),u) for n,u in force)))
                 continue
             require(force and all(int(n)>0 and unit in {'E2','FLAKT','HTNK','HTK','V3','APOC'}
                                   for n,unit in force),'empty or invalid task force')
-            if any(unit=='HTK' for _,unit in force):
-                require(team.get('Full')=='no', f'{arg}: HTK escorts require Full=no')
             routes = ([0,1,2,11,6],[3,4,5,11,6]) if defense else ([0,1,2,6],[3,4,5,6])
             require(route in routes and '0,0' in script.values(),'wrong route')
             if defense:
@@ -399,26 +403,29 @@ def verify(path, *, defense=False, large=False):
             launches[route[0]].add(k)
             times.append(int(ev[k][0][2]))
             paths.append(route)
-    schedule = [165,295,430,570,720,875] if defense else [95,185,310,445,600,615]
-    require(sorted(times)==schedule and len(set(map(tuple,paths)))==2,'wave times')
-    require(len(counters)==(2 if large else 0),'counterattack count')
+    schedule = sorted((t,side) for t,side,_ in variant.waves)
+    actual = sorted((t,path[0]) for t,path in zip(times,paths))
+    require(actual==schedule and len(set(map(tuple,paths)))==2,'wave times or lanes')
+    expected_counters = [(t,side,tuple(force)) for _,t,side,force in variant.counterattacks]
+    require(sorted(counters)==sorted(expected_counters),'counterattack timing, lane or force')
     if defense:
         if large:
-            verify_production(m,sec,triggers,ev,ac,reachable,occupied,launches)
-        require(reserves==[960] and reserves[0]>max(times),'reserve timing')
-        require([r[0] for _,r in sorted(zip(times,paths))]==[0,3,0,3,0,3], 'wave sides must alternate')
-        for j,side in enumerate((0,3, None)):
-            disabled = {row[2] for row in ac[f'0100{j:04d}'] if row[0]=='54'}
+            verify_production(m,sec,triggers,ev,ac,reachable,occupied,launches,garrison)
+        require(variant.reserve and reserves==[variant.reserve[0]] and reserves[0]>max(times),
+                'reserve timing')
+        require(len(set(times))==len(times) and
+                all(side==(0,3)[i%2] for i,(_,side) in enumerate(actual)), 'wave sides must alternate')
+        for j,side in enumerate((0,3,None)):
+            disabled = {row[2] for row in ac[reactors[str(j)]] if row[0]=='54'}
             require(disabled==launches.get(side,set()), 'wrong reinforcement cutoff')
     return m, paths, times
 
 
 def checked_generate(path, variant):
     """Use the same export and read-back checks for trials and published previews."""
-    from .registry import for_class
     spec = for_class(variant)
     mission = generate(path,variant)
-    data,paths,times = verify(path,defense=spec.defense,large=spec.large)
+    data,paths,times = _verify(path,spec,variant)
     require((data.tiles,data.overlay,data.terrain)==(mission.tiles,mission.ore,mission.trees),
             'map round-trip mismatch')
     return data,paths,times
@@ -426,17 +433,17 @@ def checked_generate(path, variant):
 
 if __name__=='__main__':
     import argparse
-    from .registry import select
     parser = argparse.ArgumentParser()
     parser.add_argument('--defense',action='store_true')
     parser.add_argument('--large',action='store_true')
     args = parser.parse_args()
     spec = select(defense=args.defense,large=args.large)
-    data,paths,times = verify(spec.out/'all01t.map', defense=spec.defense,large=spec.large)
+    data,paths,times = _verify(spec.out/'all01t.map', spec, spec.cls)
     print('PASS',len(data.tiles),'tiles,',len(data.overlay),'resources,',len(data.terrain),
           'terrain objects,',len(data.objects),'objects,',len(paths),'scripted waves, 3 northern crossings, 16 goal states')
     if spec.defense:
         print('PASS single entrance, rear economy, 2 reinforcement cutoffs, allied counterattack')
     if spec.large:
         print('PASS two rear expansion plots, 5x5 clearance on 3 northern crossings and both approaches')
-        print('PASS Soviet mining routes, factory exits, two recurring orders, four garrison AI rules')
+        print('PASS Soviet mining routes, factory exits, rebuild plan, two recurring orders, '
+              f'four garrison requests, {len(spec.cls.counterattacks)} timed counterattacks')

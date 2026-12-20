@@ -43,11 +43,11 @@ $python = '.\.venv\Scripts\python.exe'
 ~~~
 
 1. `41,48` 已有西岸重工。`--suggest` 在中心附近各方向 8 个预览坐标内找最多 6 个空位，避开保护区并尽量留周边净空。候选坐标只表示能放下建筑。改过其他数据后建议可能变化。
-2. `--add` 可重复，组合使用会核验同一份临时地图。当前示例应报 92 座苏军建筑、6 波开局增援、2 条循环进攻订单和 4 条补防规则。若同时使用 `--suggest`，工具只在试放后的布局上找空位，需要去掉 `--suggest` 才会跑完整检查。
+2. `--add` 可重复，组合使用会核验同一份临时地图。当前示例应报 92 座苏军建筑、6 波开局增援、2 条循环进攻订单、4 条补防请求和 2 支计时反扑。若同时使用 `--suggest`，工具只在试放后的布局上找空位，需要去掉 `--suggest` 才会跑完整检查。
 3. 想保留时，把通过测试的元组如 `('NAHAND',39,46)` 写入所选类的 `outposts`，然后按最短流程导出。若该类只继承了空的 `outposts`，就在该类新增列表。已写入的坐标再次传给 `--add` 会报占用。
 4. 需要搜一批空位时复用 [probe_echo.py](../../../missions/probe_echo.py) 中的 `candidates`。先对实例调用一次 `layout()`，为选中的候选调用 `mission.structure(RED,*site)` 占位，再找下一个。最后把整组传给 `trial(GrandBay, additions)` 验证。建议列表并不保证互相兼容。
 
-`outposts` 在原建筑、树木和矿区选址之后、地表过渡之前落位，因此能保留随机分布。本次对照测试检查扩建前后只有 `Structures` 和 `IsoMapPack5` 两段变化，且 `v≥73` 的地形逐格不变。若新需求要调整南部或任务，先明确影响范围，再同步调整这项回归断言。
+`outposts` 在原建筑、树木和矿区选址之后、地表过渡之前落位，因此能保留随机分布。当前大图扩建前后的差异集中在 `Structures`、`IsoMapPack5` 和 `Russians House` 三段。最后一段随可重建建筑的增减更新。回归测试还检查 `v≥73` 的地形逐格不变。
 
 ## 按需求定位代码
 
@@ -58,7 +58,7 @@ $python = '.\.venv\Scripts\python.exe'
 | 调兵与开局资金 | `armor`、`patrols`、`dogs`、`vehicles`、`infantry`、`credits` | `patrols` 会在 `u+1` 再放一名防空步兵。检查单位和建筑出口 |
 | 改矿、树、可建区 | `deposits`、`forests`、`tree_zone`、`protected`、`expansion_plots` | 矿区元组为 `(u,v,半径,是否宝石)`。保护区限制随机散布，显式摆放仍需检查 |
 | 道路、海岸、高地 | `highways`、`river`、`ridges`、`landscape` | 保留完整子格、岸线和高度。检查 `地形与资源.png`、`完整地图.png` |
-| 改波次和反击援军 | `waves`、`reserve`、`approaches`、`points` | `GrandBay` 复用 `SouthBay` 的波次和路线编号。只改大图时在子类定义新列表，避免直接修改共用列表 |
+| 改波次和反击援军 | `waves`、`reserve`、`approaches`、`points` | `GrandBay` 初始化时复制 `SouthBay` 的配置。只改大图时在 `GrandBay` 中覆盖，临时试验用新子类 |
 | 改任务胜负、断援 | `Mission.triggers_for_mission` 和 `write` | 同步更新 `verify_echo.py` 的任务约束、`test_echo.py` 的破坏性样例、简报及关卡说明 |
 
 ### 坐标与占地
@@ -75,6 +75,14 @@ $python = '.\.venv\Scripts\python.exe'
 - 反应堆毁坏后设置变量 0、1、2。东西两座各用动作 54 关闭该侧尚未触发的波次。胜利要求三变量成立且玩家拥有实验室。事件 32 使用本项目原版建筑顺序中的索引 10，模组需复核。实验室被毁或玩家全灭判负。大图另有工厂订单，小图保留原六波模式。
 - `verify_gate` 封闭入口后允许八方向、忽略地形装饰与边界，只让深水阻断，检查能否绕后。实际通路按四邻域避开悬崖、岸线、树和建筑。`wide_track` 验证北部三路及东西汇合前的 5×5 净空，入口窄口另验。地图连通和游戏内整队寻路要分开验证。
 
+### 扩展波次并检查断援
+
+1. 在临时子类里重新定义 `waves`，保留 `production`、`reserve` 和 `counterattacks`。南湾从西路 0 开始，和东路 3 交替，计时互不重复。盟军援军必须晚于最后一波。扩波时还要复核反扑与重工首单，给玩家留出反击窗口。
+2. 调用 `checked_generate(临时路径, 子类)`，同时检查生成、压缩读回、路线及两岸断援。命令行 `verify_echo --large` 核对正式大图配置。临时子类的时间表只在使用该类试生成时生效。
+3. 用 `.\.venv\Scripts\python.exe -B -X utf8 -m unittest tests.test_triggers -v` 复现 10、11、20 波的编号边界。测试用的密集时间表只用于检查编号。正式版仍为六波。
+
+开局增援、盟军援军和两支计时反扑都经过 `Mission.triggers_for_mission` 里的 `reinforcement`。带 `HTK` 时分别检查动作 80 的增援及动作 4 的生产队，确保 `Full=no`。反扑还要核对计时、出发路点和编组，避免两队误用同一个计时。
+
 ## 持续生产与补防
 
 设计新关先看[三档经济目标](../../challenge-comparison.md#后续关卡的经济标准)。下面的 `Credits=120` 只描述南湾当前版本。分析本地战役包时，用[对照命令](../../challenge-comparison.md#复现统计)生成逐关 CSV。分清触发器所属方、小队所属方和可能整方移交的基地。按触发器去重，同一条里的多次增援不等于多波进攻。
@@ -84,14 +92,14 @@ $python = '.\.venv\Scripts\python.exe'
 大图用 [Production](../../../missions/production.py) 将 [GrandBay](../../../missions/grand_bay.py) 的订单写入地图。后续需要持久战的任务可沿用以下做法。
 
 1. **先铺经济。** `NAREFN` 旁放可通行矿区，`HARV` 的任务字段写 `Harvest`，在矿区边缘留 `TIBTRE01` 钻井。`GrandBay.layout` 在原地形散布之后落位。检查矿车能否到矿、回厂，重工与兵营出口是否畅通。保留一笔启动资金，避免资源枯竭后靠无条件送钱维持压力。
-2. **启动生产。** 本图苏军 `IQ=4`、`Credits=120`。从 `Countries` 读取 `Russians` 的索引，当前为 8。按项目本地战役的用法，在计时参数 0 发送动作 3、13、74。大图的 `NodeCount` 已配置 36 个重建节点，让引擎按依赖和单队列重建工厂、矿厂与反应堆；任务实验室和大量防御塔排除在外。设计规则见[关卡设计准则](../../design-principles.md#二敌方的基地与重建规则用户-2026-12-20-明确)。
+2. **启动生产。** 本图苏军 `IQ=4`、`Credits=120`。从 `Countries` 读取 `Russians` 的索引，当前为 8。按项目本地战役的用法，在计时参数 0 发送动作 3、13、74。大图有 36 个重建节点。`verify_industry` 从实际建筑核算 `NodeCount`，逐项检查编号从 `000` 起连续、坐标唯一且对应原建筑、类型顺序符合[关卡设计准则](../../design-principles.md#二敌方的基地与重建规则用户-2026-12-20-明确)。实际重建和断电恢复顺序需试玩确认。
 3. **分开增援和生产。** 前六波使用动作 80。后续动作 4 请求组队，使用 `Autocreate=yes` 和独立脚本，初始驻军的招募标志为 `1,0`。东西两条 `Assault` 按反应堆顺序配置，首次下单时用动作 53 开启本路循环触发，循环用标签模式 2 和事件 13。动作 54 同时关闭首发与循环，防止提前断援后又被开启。避免只靠 `Max` 控制动作 4 的发单频率。
-4. **按计时补防，不要用 AITriggerTypes。** 战役任务里的本地 AI 规则实测不补员，现已全部改为任务触发器：每支 `Garrison` 用事件 13 定时 + 动作 4，`Max=1`、`Reinforce=yes`、`Autocreate=yes`，队伍还活着时订单空转，被打光后下一轮补员。当前四支小队分赴路点 14–17，用移动、警戒和循环脚本驻防。所有生产点共享苏军资源，不将具体厂房当作唯一出车口。
-5. **用反击控制强度。** 开局和中期留出发展与出击窗口。先调组队间隔、单队规模和矿距，再考虑提高科技。检查出兵前断援、出兵后断援、双路断援与未断援四种局面。另配 `counterattacks` 做计时反扑，让敌方不只是定时出坦克。换图时同步改触发编号、判定、计时测试、[据点图和简报](../../../missions/build_echo.py)。当前大图检查明确绑定两路、四处补防和两支反扑，新增路线要一起更新。
+4. **按计时补防。** 南湾旧版的 `AITriggerTypes` 实测没有补员。当前每支 `Garrison` 用事件 13 定时发出动作 4，设置 `Max=1`、`Reinforce=yes`、`Autocreate=yes`。四支小队分赴路点 14–17，用移动、警戒和循环脚本驻防。试玩需观察队伍存活时是否重复出兵、被打光后是否补员。
+5. **用反击控制强度。** 先调组队间隔、单队规模和矿距，再考虑提高科技。检查出兵前断援、出兵后断援、双路断援与未断援四种局面。另配 `counterattacks` 做计时反扑。当前大图检查绑定两路装甲、四处补防，以及从 16 或 17 出发的反扑。新增路线要同步更新判定、计时测试、[据点图和简报](../../../missions/build_echo.py)。
 
 `tests/test_echo.py` 只推演发单时间及停发逻辑。任务会受引擎寻路、生产队列、资金、规则版本及 AI 选队影响，试玩时按[大图实机复测](../../snow-echo.md#大图实机复测)记录矿车回厂、工厂出兵、守军损失后补防和后期到达时间。
 
-触发器编号由 [triggers.py](../../../ra2map/triggers.py) 的 `TriggerIds` 统一分配：目标触发器用 `claim`，波次与生产用 `claim_block`，写段前 `check`，`write()` 开头 `check_sections()` 校验段键一致和 53/54 引用。加波次或订单时不要再手写 `10+n` 之类的编号；验证器和测试也按事件/动作特征找触发器，不写死编号。改版本或加新关后先跑 [黄金哈希测试](../../../tests/test_golden.py) 确认成品未意外变化。
+触发器编号由 [TriggerIds](../../../ra2map/triggers.py) 统一分配。固定目标用 `claim`，波次与援军、生产、反扑依次用 `claim_block`。10、20、30 只是各组搜索起点，组内偏移和动作 53/54 的引用都要以实际分配结果为准。写段前用 `check`，`write()` 开头用 `check_sections()` 检查四段键与引用。改完跑[成品哈希测试](../../../tests/test_golden.py)，确认只有计划内的版本发生变化。
 
 参考资料包括[任务中的矿车与招募](https://ra2map.github.io/posts/mission-tips)、[小队招募和数量限制](https://ppmforums.com/topic-44884/unit-recruitment-in-maps-and-ai/)、[AI 触发字段](https://www.modenc2.markjfox.net/AITriggerTypes)及[本地规则启用](https://www.modenc2.markjfox.net/AITriggerTypesEnable)。项目的具体时序与兵力以源码和导出地图为准。
 

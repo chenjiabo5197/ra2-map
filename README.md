@@ -16,7 +16,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 先看 `新关卡/01-雪原回声-大地图防守反击/作战简报.png`。同目录还有 `南湾防线.png`、`苏军据点.png`、`preview.png` 和 `all01t.map`。脚本只更新所选版本的项目输出，不会安装地图或启动游戏。
 
-南湾大图保留六波开局进攻，另有苏军采矿、工厂持续组队和四处补防。炸掉西岸或东岸反应堆可以切断对应路线。详见[玩法及实机复测](docs/snow-echo.md)和[生产逻辑](missions/production.py)。
+南湾大图有六波开局进攻、两路工厂循环订单、四处补防请求和两支计时反扑。炸掉东西两岸的反应堆可以分别切断对应路线的增援和后续进攻订单，两支独立反扑仍会触发。补防、重建和反扑效果待实机复测，详见[关卡说明](docs/snow-echo.md)和[功能状态](docs/ROADMAP.md)。
 
 | 参数 | 版本 | 地图尺寸 | 本地目录 |
 |---|---|---|---|
@@ -37,7 +37,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 ## 修改与验证
 
-修改大图先看 [grand_bay.py](missions/grand_bay.py)。以下命令可在临时目录检查布局、试放建筑、运行所有版本的测试，或单独渲染已有地图。
+修改大图先看 [grand_bay.py](missions/grand_bay.py)。[改图手册](docs/skill/references/editing.md#按需求定位代码)列出了各类改动对应的代码和检查项。增加进攻波次时，按[扩波步骤](docs/skill/references/editing.md#扩展波次并检查断援)连同生产、反扑和断援一起测试。以下命令可在临时目录检查布局、试放建筑、运行所有版本的测试，或单独渲染已有地图。
 
 ~~~powershell
 $python = '.\.venv\Scripts\python.exe'

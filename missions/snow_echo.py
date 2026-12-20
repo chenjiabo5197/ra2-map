@@ -359,17 +359,18 @@ class Mission:
         waves = list(self.waves)
         if self.reserve:
             waves.append(self.reserve)
-        wave_ids = []
-        for n,(seconds,start,force) in enumerate(waves):
-            label = 'Allied reserve' if n == len(self.waves) else f'Wave {n+1}'
-            wave_ids.append(self.ids.claim(10+n, label))
+        # These are preferred starts, not fixed slots. Each group can move
+        # when the preceding one grows, including the allied reserve.
+        wave_start = self.ids.claim_block(len(waves), 'Waves and reserve', 10) if waves else None
         self.production_ids = self.production.allocate(self.ids) if self.production else None
-        counter_ids = [self.ids.claim(30+i, name)
-                       for i,(name,_,_,_) in enumerate(self.counterattacks)]
+        if self.counterattacks:
+            counter_start = self.ids.claim_block(len(self.counterattacks), 'Counterattacks', 30)
 
         def trigger(num, name, tests, actions, repeat=False, owner=BLUE, disabled=False):
             self.ids.check(num)
             key,tag = f'0100{num:04d}',f'0200{num:04d}'
+            if key in self.triggers:
+                raise ValueError(f'trigger {key} already written, cannot reuse for {name!r}')
             self.triggers[key] = f'{owner},<none>,{name},{int(disabled)},1,1,1,0'
             self.tags[tag] = f'{2 if repeat else 0},{name} 1,{key}'
             self.events[key] = ','.join([str(len(tests)),*(f'{e},0,{v}' for e,v in tests)])
@@ -378,7 +379,7 @@ class Mission:
         for j in range(3):
             actions = [act(56,j)]
             if self.cut_supply and j < 2:
-                actions.extend(act(54,f'0100{wave_ids[n]:04d}',2)
+                actions.extend(act(54,f'0100{wave_start+n:04d}',2)
                                for n,(_,start,_) in enumerate(self.waves)
                                if start == (0,3)[j])
                 if self.production and j < len(self.production_ids.assaults):
@@ -392,16 +393,14 @@ class Mission:
                 [act(113,1),act(21,'EVA_MissionAccomplished',6),act(67)])
         trigger(6,'Begin',[(13,0)],[act(112,98,wp='CU'),act(21,'EVA_EstablishBattlefieldControl',6),
                                      *(act(17,j) for j in self.reveal)])
-        # Each one-shot wave has its own TaskForce, route, and team. No automatic rebuilding.
-        for n,(seconds,start,force) in enumerate(waves):
-            friendly = n == len(self.waves)
+        # All one-shot reinforcements use the same team and transport rules.
+        def reinforcement(n, num, label, seconds, start, force, route, friendly=False):
             tf,sc,team = (f'03{k:02d}{n:04d}' for k in (1,2,3))
-            label = 'Allied reserve' if friendly else f'Wave {n+1}'
             wp = chr(65+start)
             # Action 80 preloads a Full team into its transport. HTK escorts must drive separately.
-            full = 'no' if any(unit == 'HTK' for _,unit in force) else 'yes'
+            full = 'no' if any(unit in ('ENGINEER','HTK') for _,unit in force) else 'yes'
             self.sections[tf] = lines([f'{count},{unit}' for count,unit in force])+f'\nName={label}\nGroup=-1'
-            orders = [f'3,{node}' for node in self.approaches[start]]
+            orders = [f'3,{node}' for node in route]
             orders.append('5,1' if friendly else '0,0')
             self.sections[sc] = lines(orders)+f'\nName={label}'
             side = BLUE if friendly else RED
@@ -412,20 +411,17 @@ class Mission:
             actions = [act(80,team,1,wp)]
             if friendly:
                 actions += [act(17,start),act(21,'EVA_ReinforcementsHaveArrived',6)]
-            trigger(wave_ids[n],label,[(13,seconds)],actions,owner=side)
+            trigger(num,label,[(13,seconds)],actions,owner=side)
+
+        for n,(seconds,start,force) in enumerate(waves):
+            friendly = n == len(self.waves)
+            label = 'Allied reserve' if friendly else f'Wave {n+1}'
+            reinforcement(n, wave_start+n, label, seconds, start, force,
+                          self.approaches[start], friendly)
         count = len(waves)
         for i,(name,seconds,start,force) in enumerate(self.counterattacks):
-            tf,sc,team = (f'03{k:02d}{count+i:04d}' for k in (1,2,3))
-            wp = chr(65+start)
-            full = 'no' if any(unit in ('ENGINEER','HTK') for _,unit in force) else 'yes'
-            self.sections[tf] = lines([f'{n},{unit}' for n,unit in force])+f'\nName={name}\nGroup=-1'
-            route = self.counter_routes[start]
-            self.sections[sc] = lines([f'3,{node}' for node in route]+['0,0'])+f'\nName={name}'
-            self.sections[team] = kv(dict(Name=name,House=RED,Script=sc,TaskForce=tf,Waypoint=wp,
-                Max=1,Full=full,Group=-1,Priority=5,TechLevel=0,VeteranLevel=1,Aggressive='yes',
-                Autocreate='no',Prebuild='no',Recruiter='no',Reinforce='no',Suicide='no',
-                OnlyTargetHouseEnemy='yes',AreTeamMembersRecruitable='no'))
-            trigger(counter_ids[i],name,[(13,seconds)],[act(80,team,1,wp)],owner=RED)
+            reinforcement(count+i, counter_start+i, name, seconds, start, force,
+                          self.counter_routes[start])
         count += len(self.counterattacks)
         if self.production:
             count = self.production.register(self,count,trigger,act)

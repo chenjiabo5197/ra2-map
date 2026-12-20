@@ -8,9 +8,10 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from missions.snow_echo import Mission, generate
-from missions.south_bay import SouthBay
+from missions.registry import VARIANTS, for_class, select
+from missions.snow_echo import generate
 from missions.grand_bay import GrandBay
+from missions.south_bay import SouthBay
 
 GOLDEN = {
     'default': ('f86547489e7b1ce7a1e3f04c45817532105e30fde3b18dfa78074a792033a5c4', 130779),
@@ -20,12 +21,29 @@ GOLDEN = {
 
 
 class GoldenTest(unittest.TestCase):
+    def test_variant_selection(self):
+        self.assertEqual([select().key, select(defense=True).key, select(large=True).key],
+                         ['default','defense','large'])
+        self.assertEqual(len({spec.out for spec in VARIANTS.values()}), len(VARIANTS))
+        for key,spec in VARIANTS.items():
+            self.assertEqual(key, spec.key)
+            self.assertIs(for_class(spec.cls), spec)
+        self.assertIsNot(GrandBay.waves, SouthBay.waves)
+        self.assertIsNot(GrandBay.waves[0][2], SouthBay.waves[0][2])
+
+    def test_unknown_variant_is_rejected(self):
+        class Typo(GrandBay):
+            variant = 'largge'
+        with self.assertRaisesRegex(ValueError, 'largge'):
+            for_class(Typo)
+
     def test_variant_outputs_unchanged(self):
+        self.assertEqual(VARIANTS.keys(), GOLDEN.keys())
         with TemporaryDirectory() as folder:
-            for name, cls in (('default', Mission), ('defense', SouthBay), ('large', GrandBay)):
+            for name, spec in VARIANTS.items():
                 with self.subTest(variant=name):
                     path = Path(folder) / f'{name}.map'
-                    generate(path, cls)
+                    generate(path, spec.cls)
                     data = path.read_bytes()
                     expected = GOLDEN[name]
                     self.assertEqual((hashlib.sha256(data).hexdigest(), len(data)), expected)

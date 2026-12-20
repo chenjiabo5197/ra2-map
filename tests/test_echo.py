@@ -136,7 +136,7 @@ class EchoTest(unittest.TestCase):
         self.assertEqual(len(data.tiles),60300)
         self.assertEqual((data.tiles,data.overlay,data.terrain),
                          (mission.tiles,mission.ore,mission.trees))
-        self.assertEqual(sorted(times),[t for t,_,_ in SouthBay.waves])
+        self.assertEqual(sorted(times),[t for t,_,_ in GrandBay.waves])
         self.assertTrue(all(route[-2:]==[11,6] for route in paths))
         self.assertEqual(rm.render(data,4,True).size,(624,640))
         # Corrupt the exported terrain to catch edge detours and blocked plots.
@@ -259,6 +259,41 @@ class EchoTest(unittest.TestCase):
                 self.path.write_bytes(original.replace(source,replacement,1))
                 with self.assertRaisesRegex(ValueError,error):
                     verify(self.path,large=True)
+
+    def test_damaged_rebuild_plan(self):
+        generate(self.path,GrandBay)
+        original = self.path.read_bytes()
+        m = ml.Map(self.path)
+        house = dict(ml.entries(m.sec['Russians House']))
+        first = f"000={house['000']}".encode()
+        duplicate = f"000={house['001']}".encode()
+        for replacement,error in [(b'; missing node','base plan count'),
+                                  (duplicate,'duplicate or unexpected base node')]:
+            with self.subTest(error=error):
+                self.assertIn(first,original)
+                self.path.write_bytes(original.replace(first,replacement,1))
+                with self.assertRaisesRegex(ValueError,error):
+                    verify(self.path,large=True)
+
+    def test_damaged_counterattack(self):
+        generate(self.path,GrandBay)
+        original = self.path.read_bytes()
+        m = ml.Map(self.path)
+        sec = lambda name: dict(ml.entries(m.sec[name]))
+        name,timer,_,_ = GrandBay.counterattacks[0]
+        team, = [k for k in sec('TeamTypes').values() if sec(k)['Name']==name]
+        block = m.sec[team].encode('latin1')
+        self.assertIn(b'Full=no',block)
+        self.path.write_bytes(original.replace(block, block.replace(b'Full=no',b'Full=yes')))
+        with self.assertRaisesRegex(ValueError,'HTK escorts require Full=no'):
+            verify(self.path, large=True)
+        # Both timers are individually legal, but each belongs to its own route.
+        event = f'1,13,0,{timer}'.encode()
+        other = f'1,13,0,{GrandBay.counterattacks[1][1]}'.encode()
+        self.assertIn(event,original)
+        self.path.write_bytes(original.replace(event,other,1))
+        with self.assertRaisesRegex(ValueError,'counterattack timing'):
+            verify(self.path, large=True)
 
 
 if __name__=='__main__':

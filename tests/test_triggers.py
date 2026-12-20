@@ -7,6 +7,7 @@ from ra2map import maplib as ml
 from ra2map.triggers import TriggerIds
 from missions.snow_echo import generate
 from missions.grand_bay import GrandBay
+from missions.verify_echo import checked_generate, verify
 
 
 class TenWaves(GrandBay):
@@ -34,6 +35,33 @@ class TriggerIdsTest(unittest.TestCase):
         ids = TriggerIds()
         with self.assertRaisesRegex(ValueError, 'not allocated'):
             ids.check(20)
+
+    def test_exhausted_block_does_not_consume_ids(self):
+        ids = TriggerIds()
+        ids.claim(9998, 'Taken')
+        for start in (-1,9997,9999):
+            with self.subTest(start=start), self.assertRaises(ValueError):
+                ids.claim_block(2, 'Overflow', start)
+            self.assertEqual(ids.used, {9998:'Taken'})
+        self.assertEqual(ids.claim_block(1, 'Last', 9997), 9997)
+        self.assertEqual(ids.claim_block(1, 'Last', 9997), 9999)
+
+    def test_extended_opening_with_production_and_counterattacks(self):
+        # At 10 waves the reserve reaches id 20. At 11 production reaches
+        # id 30. At 20 the reserve itself reaches id 30.
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'trial.map'
+            for count in (10,11,20):
+                class Trial(GrandBay):
+                    waves = [(165+35*i, (0,3)[i%2], [(2,'HTNK')]) for i in range(count)]
+                with self.subTest(count=count):
+                    m,paths,times = checked_generate(path, Trial)
+                    self.assertEqual(len(paths), count)
+                    self.assertEqual(times, [t for t,_,_ in Trial.waves])
+                    self.assertEqual(len(dict(ml.entries(m.sec['Triggers']))), 19+count)
+            # A standalone check still expects the published six-wave schedule.
+            with self.assertRaisesRegex(ValueError, 'trigger count'):
+                verify(path, large=True)
 
     def test_ten_waves_do_not_collide_with_production(self):
         with TemporaryDirectory() as folder:

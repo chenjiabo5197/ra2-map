@@ -9,11 +9,13 @@ production orders cannot silently overwrite an existing trigger.
 
 
 class TriggerIds:
+    MAX_ID = 9999
+
     def __init__(self):
         self.used = {}
 
     def claim(self, num, name):
-        if not 0 <= num <= 9999:
+        if not 0 <= num <= self.MAX_ID:
             raise ValueError(f'trigger id out of range: {num} ({name})')
         if num in self.used:
             raise ValueError(
@@ -26,14 +28,19 @@ class TriggerIds:
         """Reserve the first free contiguous block of `count` ids at or after `start`."""
         if count < 1:
             raise ValueError('trigger block size must be positive')
-        num = start
-        while True:
-            block = range(num, num + count)
-            if all(n not in self.used for n in block):
-                for n in block:
+        if start < 0 or start + count > self.MAX_ID + 1:
+            raise ValueError(f'trigger block out of range: {start} + {count} ({name})')
+        # Find the whole run before reserving anything. A failed request leaves
+        # the remaining ids available to the caller.
+        first = start
+        for num in range(start, self.MAX_ID + 1):
+            if num in self.used:
+                first = num + 1
+            elif num - first + 1 == count:
+                for n in range(first, num + 1):
                     self.claim(n, name)
-                return num
-            num += 1
+                return first
+        raise ValueError(f'no block of {count} free trigger ids from {start} ({name})')
 
     def check(self, num):
         """Assert that a trigger id was allocated before it is written."""

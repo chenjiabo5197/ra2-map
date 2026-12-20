@@ -1,7 +1,7 @@
 """Single registry for the shipped variants of mission 01.
 
-Add new variants or missions here instead of branching on flags in
-build_echo / verify_echo / probe_echo.
+Keep variant selection for build_echo / verify_echo / probe_echo together.
+Scope the keys by mission before registering another campaign level.
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,9 +39,6 @@ def select(*, large=False, defense=False):
 def for_class(cls):
     """Resolve a Mission class (including test subclasses) to its variant."""
     key = getattr(cls, 'variant', None)
-    if key in VARIANTS:
-        return VARIANTS[key]
-    for item in VARIANTS.values():
-        if issubclass(cls, item.cls):
-            return item
-    return VARIANTS['default']
+    if key not in VARIANTS or not issubclass(cls, VARIANTS[key].cls):
+        raise ValueError(f'unknown or incompatible mission variant: {key!r} for {cls!r}')
+    return VARIANTS[key]

@@ -75,7 +75,8 @@ def main():
         print(f'PASS {variant.__name__}: {counts.total()} Soviet buildings, {waves} scripted waves')
         if variant.production:
             print(f'{len(variant.production.assaults)} recurring factory orders, '
-                  f'{len(variant.production.guards)} garrison AI rules')
+                  f'{len(variant.production.guards)} garrison requests, '
+                  f'{len(variant.counterattacks)} timed counterattacks')
         print('  '.join(f'{n}={c}' for n,c in sorted(counts.items())))
         if additions:
             print('Trial only. To keep these, append to outposts:',additions)

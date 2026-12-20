@@ -1,6 +1,6 @@
 # 从零创建第二关
 
-适用场景：在「雪原回声」之后新建一张独立任务地图。**动笔前先读[关卡设计准则](design-principles.md)**——节奏、敌方重建规则、主动行为和经济目标都已由用户确认，本页只讲怎么落地。现有 `missions/verify_echo.py` 和 `missions/registry.py` 都绑定第一关（固定尺寸、波次时间表、胜负目标、输出目录），**不能直接改个参数复用**。下面按“先复用、再新建”的顺序写。
+在「雪原回声」之后新建独立任务，先读[关卡设计准则](design-principles.md)和[功能状态](ROADMAP.md)。如果只想给第一关加波次或改布局，直接按[改图手册](skill/references/editing.md)操作。
 
 ## 0. 先明确哪些能直接用
 
@@ -12,18 +12,18 @@
 | [ra2map/campaign_stats.py](../ra2map/campaign_stats.py) | 可以 | 分析外部任务包 |
 | [missions/production.py](../missions/production.py) | 基本可以 | `Production.allocate/register` 可复用；它从 `snow_echo` 导入 `RED`、`TEMPLATE`，新关若改阵营需先解除这层依赖 |
 | [missions/snow_echo.py](../missions/snow_echo.py) | 作为参考 | `Mission` 类混合了第一关数据与通用生成流程；新关应新建自己的模块，不要往第一关类里加分支 |
-| [missions/verify_echo.py](../missions/verify_echo.py) | **不能** | 写死第一关尺寸、波次、反应堆与实验室目标，需为第二关另写验证 |
+| [missions/verify_echo.py](../missions/verify_echo.py) | **不能** | 波次按版本配置核对，尺寸、路线、生产和胜负条件仍绑定第一关，第二关需另写验证 |
 
 ## 1. 确定版本与输出目录
 
 1. 选地图尺寸与 `LocalSize`，确认 `W + H ≤ 512`（密集格数为 `(2W-1)×H`，当前生成器限制）。
 2. 决定玩家与敌方阵营、地图文件名（如 `all02t.map`）、`新关卡/` 下的输出目录。
 3. 在 `missions/` 新建 `mission02.py`（或按关卡建子目录），类名如 `Mission02`。
-4. 版本注册：仿照 [registry.py](../missions/registry.py) 新增 `missions/registry02.py`，定义 `Variant(key, cls, out, defense, large)` 与 `select()`/`for_class()`。若第二关只有一个版本，也保留 `Variant` 结构，后续加难度版不用改入口。
+4. 在 [missions/registry.py](../missions/registry.py) 集中注册。当前 `VARIANTS`、`select()` 和 `for_class()` 只识别第一关。接入第二关时先按关卡分组，再在各关内解析版本键，保留第一关现有命令与输出目录。测试两关的同名版本能否各自解析到正确的类、目录和地图文件。
 
-## 2. 写 Mission 子类
+## 2. 编写本关的任务类
 
-参考 `Mission`（[snow_echo.py](../missions/snow_echo.py) 第 62 行起）的类属性组织方式。必须显式给出：
+参考 [snow_echo.py](../missions/snow_echo.py) 中 `Mission` 的类属性，逐项确定本关配置。
 
 - **基础**：`variant`、`width/height/local`、玩家/敌方所属方、`credits`（单位百）、初始视野、`NextScenario`（独立任务留空）。
 - **地形**：`highways`、`river`、`ridges`、`landscape` 等方法决定海岸、高地、公路。固定随机种子（`self.rng = random.Random(<新种子>)`）。
@@ -39,17 +39,19 @@ from ra2map.triggers import TriggerIds
 
 def triggers_for_mission(self):
     self.ids = TriggerIds()
-    # 目标触发器：claim 固定编号，写清楚用途
+    # 先保留本关目标需要的固定编号。
     self.ids.claim(0, 'mission start')
-    ...
-    # 波次与备用增援：claim_block 整块占号，不要手写 10+n
-    wave_ids = {n: self.ids.claim(10 + n, f'wave {n}') for n in range(len(self.waves))}
-    ...
-    # 生产：交给 Production 分配，避免与波次撞号
+    # 盟军增援也要占一个编号。用返回的起点生成触发器及断援引用。
+    count = len(self.waves) + int(bool(self.reserve))
+    if count:
+        first = self.ids.claim_block(count, 'Waves and reserve', start=10)
+        wave_ids = range(first, first + count)
     self.production_ids = self.production.allocate(self.ids) if self.production else None
+    if self.counterattacks:
+        counter_start = self.ids.claim_block(len(self.counterattacks), 'Counterattacks', start=30)
 ```
 
-- `trigger(num, ...)` 写段之前先 `self.ids.check(num)`；`write()` 开头调用 `check_sections()`（见 `snow_echo.py` 第 417 行）。
+- 可选的 `reserve`、`production` 和 `counterattacks` 缺省时分别设为 `None`、`None` 和 `()`。`trigger(num, ...)` 写段前检查 `self.ids.check(num)` 并拒绝重复写入。`write()` 开头调用 `check_sections()`，参见 [snow_echo.py](../missions/snow_echo.py)。
 - 记住三套独立命名空间：`Triggers/Tags/Events/Actions` 共用触发器号；`TeamTypes/TaskForces/ScriptTypes` 共用 `03kknnnn` 计数器；`AITriggerTypes` 独立。
 - 不要复用第一关的编号语义（例如第一关反应堆断援用 0/1/2 号触发器），第二关重新定义。
 - 新增波次或订单后跑一次“多波子类”式测试（参考 [tests/test_triggers.py](../tests/test_triggers.py)），确认没有编号冲突。
@@ -73,7 +75,7 @@ def triggers_for_mission(self):
 
 ## 6. 测试与回归
 
-- 把第二关的成品 SHA-256 加进 [tests/test_golden.py](../tests/test_golden.py) 的 `GOLDEN` 表，作为重构安全网。
+- 为第二关单独记录成品 SHA-256 和字节数。参考 [tests/test_golden.py](../tests/test_golden.py)，保持每关的基线键与该关注册的版本一致。
 - 新增本关测试：触发器不冲突子类、断援/停发逻辑、胜负条件边界、多波扩容。
 - 跑全量：`.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -v`。
 
@@ -92,4 +94,4 @@ def triggers_for_mission(self):
 - **改随机顺序**：新增或移动 `rng` 调用会改变树/矿散布，黄金哈希会失败。确属有意改动时重新记录基线并在提交说明里写清。
 - **共用列表原地修改**：子类只改大图时定义新列表，不要 `append` 父类列表。
 - **把建议当实现**：[挑战对照](challenge-comparison.md)与[征服对照](conquest-comparison.md)里的经济档位、空袭、多据点都是设计建议，当前导出未包含。新关若要采用，需重新设计并验证，不能只改文档。
-- **验证器绑死第一关**：`verify_echo.py` 的尺寸、时间表、目标建筑都不可直接套用。
+- **验证器绑定第一关**　新关独立核对布局、时间表和胜负条件。扩波测试走完整的导出和读回校验，保留生产、反扑和断援。

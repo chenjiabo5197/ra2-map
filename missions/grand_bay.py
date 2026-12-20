@@ -1,5 +1,6 @@
 """Large South Bay. The strategic distances double, the gate and firing line stay compact."""
 import math
+from copy import deepcopy
 from .snow_echo import OUTPUT_ROOT, RED, Mission, box, uv, xy
 from .south_bay import SouthBay
 from .production import Assault, Garrison, Production
@@ -12,9 +13,9 @@ class GrandBay(Mission):
     width, height, local = 168, 180, (6,10,156,160)
     expansion_plots = [(59,76,147,157),(103,116,143,151)]
     credits = SouthBay.credits
-    waves = SouthBay.waves
-    reserve = SouthBay.reserve
-    approaches = SouthBay.approaches
+    waves = deepcopy(SouthBay.waves)
+    reserve = deepcopy(SouthBay.reserve)
+    approaches = SouthBay.approaches.copy()
     counter_routes = {16:(11,6),17:(11,6)}
     counterattacks = (
         ('North ridge counterattack',800,16,
