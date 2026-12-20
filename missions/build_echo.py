@@ -166,16 +166,16 @@ def board(m, paths, times, *, defense=False):
         label(left,oy+207,'双矿厂开局，重工可直接造车',22,GOLD,True)
         if large:
             label(left,oy+249,'后方有三座油井和两片扩建平地。',20)
-            label(left,oy+283,'向两翼开分矿，沿中路集结坦克。',20)
+            label(left,oy+283,'建实验室前，先准备防空力量。',20)
         else:
             label(left,oy+249,'派工程师占领西南油井，',20)
             label(left,oy+283,'在后方采矿、补电、集结坦克。',20)
         section(oy+360,'02','转入反击')
         if large:
-            label(left,oy+427,f'前 {len(times)} 波后，苏军仍会造车进攻',21,WHITE,True)
-            label(left,oy+472,'光棱坦克和灰熊从南侧增援。',20)
+            label(left,oy+427,f'守住 {len(times)} 波后，迎击步兵和重装甲',21,WHITE,True)
+            label(left,oy+472,'光棱和灰熊从南侧增援，趁机出击。',20)
             label(left,oy+506,'炸掉东西两岸反应堆，分路断援。',20)
-            label(left,oy+540,'截矿车、拆重工，拖慢敌军补防。',20)
+            label(left,oy+540,'拆掉北岭反应堆，阻止后续空袭。',20)
         else:
             label(left,oy+427,f'敌军最多 {len(times)} 波，东西交替进攻。',21,WHITE,True)
             label(left,oy+472,'末波后，南侧增援两辆光棱坦克',20)
@@ -302,10 +302,12 @@ def enemy_detail(m):
         'NANRCT':('核','反应堆'), 'NATECH':('研','实验室'), 'NACNST':('建','建造厂'),
         'NAWEAP':('工','战车工厂'), 'NAHAND':('兵','兵营'), 'NAREFN':('矿','矿石精炼厂'),
         'NADEPT':('修','维修厂'), 'NARADR':('雷','雷达'), 'NALASR':('哨','哨戒炮'),
-        'NAFLAK':('空','防空炮'), 'TESLA':('磁','磁暴线圈'),
+        'NAFLAK':('空','防空炮'), 'TESLA':('磁','磁暴线圈'), 'CAFARM02':('仓','精炼仓'),
     }
     posts = [(name,rm.center(p,name)) for k,house,name,p,_ in m.objects
              if k=='Structures' and house=='Russians House']
+    conditional = [('CAFARM02',p) for k,h,n,p,_ in m.objects
+                   if k=='Structures' and h=='Neutral House' and n=='CAFARM02']
     counts = Counter(name for name,p in posts)
     miners = [p for _,house,name,p,_ in m.objects if house=='Russians House' and name=='HARV']
     drills = [p for p,n in m.terrain.items() if n=='TIBTRE01']
@@ -317,28 +319,33 @@ def enemy_detail(m):
     scale = 11
     area = rm.render(north,scale,local=True)
     w,h = area.size
-    page = Image.new('RGB',(w+64,h+338),INK)
+    page = Image.new('RGB',(w+64,h+536),INK)
     page.paste(area,(32,110))
     draw = ImageDraw.Draw(page)
     draw.text((34,28),'北部苏军据点',WHITE,font(42,True))
-    draw.text((353,51),'雪原回声    /    南湾防线    ·    大地图',MUTED,font(21,True))
-    draw.text((w+30,49),f'苏军建筑  {len(posts)} 座     /     武装矿车  {len(miners)} 辆     /     补防点  {len(rallies)} 处',
+    draw.text((353,51),'雪原回声    /    南湾防线    ·    强化生产测试版',MUTED,font(21,True))
+    draw.text((w+30,49),f'固定苏军建筑  {len(posts)} 座     /     武装矿车  {len(miners)} 辆     /     补防点  {len(rallies)} 处',
               GOLD,font(24,True),anchor='rt')
 
-    def badge(name,x,y):
-        c = ('#973266' if name=='NATECH' else '#a32b26' if name=='NANRCT' else
+    def badge(name,x,y,optional=False):
+        c = ('#637b89' if optional else '#156457' if name=='CAFARM02' else
+             '#973266' if name=='NATECH' else '#a32b26' if name=='NANRCT' else
              '#733434' if name in rm.DEFENSE else '#b63f31')
-        r = 10 if name in rm.DEFENSE else 14
+        r = 10 if name in rm.DEFENSE or name=='CAFARM02' else 14
         draw.rounded_rectangle((x-r,y-r,x+r,y+r),5,c,WHITE,2)
         draw.text((x,y-1),keys[name][0],WHITE,font(14 if r==10 else 19,True),anchor='mm')
 
     for name,p in posts:
         x,y = rm.pixels(north,p,scale,True)
         badge(name,x+32,y+110)
+    for name,p in conditional:
+        x,y = rm.pixels(north,p,scale,True)
+        badge(name,x+32,y+110,optional=True)
     for i,(name,(_,title)) in enumerate(keys.items()):
         x,y = 51+(i%6)*(w//6),h+156+(i//6)*58
         badge(name,x,y)
-        draw.text((x+26,y-1),f'{title}  ×  {counts[name]}',WHITE,font(21),anchor='lm')
+        extra = f'  +  {len(conditional)} 处可启用' if name=='CAFARM02' else ''
+        draw.text((x+26,y-1),f'{title}  ×  {counts[name]}{extra}',WHITE,font(20),anchor='lm')
     def symbol(x,y,fill,r):
         draw.ellipse((x-r,y-r,x+r,y+r),fill,WHITE,2)
         draw.ellipse((x-2,y-2,x+2,y+2),WHITE)
@@ -353,8 +360,23 @@ def enemy_detail(m):
         x = 51+i*(w//6)
         symbol(x,h+291,col,11)
         draw.text((x+26,h+290),f'{title}  ×  {len(sites)}',WHITE,font(21),anchor='lm')
-    draw.text((w+27,h+290),'东西两路交替组建装甲队    /    炸毁对应反应堆可截断该路后续订单',
+    draw.text((w+27,h+290),'绿仓固定启用    /    灰仓按难度转交    /    摧毁精炼仓可削弱交矿收益',
               GOLD,font(21,True),anchor='rm')
+    columns = [
+        ('01    西岸与东岸', '每岸 4 组进攻订单', '步兵、犀牛、磁能坦克、天启分批出击。',
+         '摧毁一侧反应堆，切断该路后续订单。'),
+        ('02    北岭空袭', '建实验室后注意防空', '最早在计时 1890 请求首艘基洛夫。',
+         '北岭反应堆控制空袭。两支计时反扑独立。'),
+        ('03    经济目标', '简单  /  中等  /  困难', '苏军启动金     20,000   /   30,000   /   50,000',
+         '交矿倍率         1.5 倍    /    2 倍    /    3 倍   ·   待实测'),
+    ]
+    for i,(heading,subhead,one,two) in enumerate(columns):
+        x,y = 32+i*(w+12)//3,h+330
+        draw.rounded_rectangle((x,y,x+(w-24)//3,y+174),10,'#19394b')
+        draw.text((x+22,y+19),heading,'#7bd0db',font(20,True),anchor='lt')
+        draw.text((x+22,y+54),subhead,WHITE,font(25,True),anchor='lt')
+        draw.text((x+22,y+98),one,WHITE,font(20),anchor='lt')
+        draw.text((x+22,y+131),two,MUTED,font(20),anchor='lt')
     return page
 
 

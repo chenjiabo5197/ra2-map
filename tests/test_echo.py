@@ -196,19 +196,29 @@ class EchoTest(unittest.TestCase):
         m = ml.Map(self.path)
         sec = lambda name: dict(ml.entries(m.sec[name]))
         actions = {k:groups(row,8) for k,row in sec('Actions').items()}
-        delays = {k:int(row.split(',')[-1]) for k,row in sec('Events').items()
-                  if row.startswith('1,13,0,')}
+        events = {k:groups(row,3) for k,row in sec('Events').items()}
+        delays = {k:int(rows[0][2]) for k,rows in events.items() if rows[0][0]=='13'}
         repeat = {v.split(',')[2] for v in sec('Tags').values() if v.startswith('2,')}
-        reactors = {int(actions[k][0][2]):k for k in actions if actions[k][0][0]=='56'}
+        reactors = {int(actions[k][0][2]):k for k in actions if events[k]==[('48','0','0')]
+                    and actions[k][0][0]=='56'}
+        end = 3300
 
-        def simulate(losses):
-            due = {k:t for k,t in delays.items() if sec('Triggers')[k].split(',')[3]=='0'}
+        def simulate(losses, lab=None):
+            due = {}
+            for key,delay in delays.items():
+                if sec('Triggers')[key].split(',')[3]!='0':
+                    continue
+                if ('36','0','3') in events[key]:
+                    if lab is None:
+                        continue
+                    delay = max(delay,lab)
+                due[key] = delay
             due.update({reactors[side]:time for side,time in losses.items()})
             orders = []
             while due:
                 key = min(due,key=due.get)
                 now = due.pop(key)
-                if now>2100:
+                if now>end:
                     break
                 if key in repeat:
                     self.assertGreater(delays[key],0)
@@ -219,22 +229,44 @@ class EchoTest(unittest.TestCase):
                     elif op=='54':
                         due.pop(arg,None)
                     elif op=='4':
-                        orders.append((now,sec(sec(arg)['Script'])['0']))
-                    elif op=='80':
-                        # Timer-driven counterattacks (800/1350) are intentional late waves.
-                        if now not in (800,1350):
-                            self.assertLessEqual(now,960,'free reinforcement after the opening')
-            return orders
+                        team = sec(arg)
+                        if team['Reinforce']=='no':
+                            orders.append((now,team['Name']))
+                    elif op=='80' and now not in (800,1350):
+                        self.assertLessEqual(now,960,'free reinforcement after the opening')
+            return sorted(orders)
 
-        # Armor orders use action 4 with route '3,lane'; garrison relief orders use
-        # action 4 with a patrol script. Keep only the armor orders for this trace.
-        expected = [(1050+150*i,'3,0' if i%2==0 else '3,3') for i in range(8)]
-        self.assertEqual([o for o in simulate({}) if o[1] in ('3,0','3,3')],expected)
-        self.assertEqual([o for o in simulate({0:500}) if o[1] in ('3,0','3,3')],expected[1::2])
-        self.assertEqual([o for o in simulate({1:1220}) if o[1] in ('3,0','3,3')],
-                         [expected[0],expected[1],*expected[2::2]])
-        self.assertEqual([o for o in simulate({0:900,1:940}) if o[1] in ('3,0','3,3')],[])
-        self.assertEqual([o for o in simulate({2:500}) if o[1] in ('3,0','3,3')],expected)
+        expected = sorted((t,o.name) for o in GrandBay.production.assaults
+                          for t in range(o.first,end+1,o.period))
+        self.assertEqual(simulate({},lab=600),expected)
+        self.assertEqual(simulate({}),[o for o in expected if o[1]!='North air'])
+        self.assertEqual([t for t,name in simulate({},lab=2000) if name=='North air'],[2000,3200])
+        self.assertEqual(len({name for _,name in expected}),9)
+        self.assertEqual(len({t for t,_ in expected}),len(expected))
+        for losses in ({0:500},{1:1220},{2:500},{2:2100},{0:900,1:940},{0:1450,1:1750,2:2200}):
+            with self.subTest(losses=losses):
+                deadlines = {('West','East','North')[side]:t for side,t in losses.items()}
+                self.assertEqual(simulate(losses,lab=600),[(t,name) for t,name in expected
+                                 if t<deadlines.get(name.split()[0],end+1)])
+
+    def test_damaged_economy(self):
+        generate(self.path,GrandBay)
+        original = self.path.read_bytes()
+        m = ml.Map(self.path)
+        sec = lambda name: dict(ml.entries(m.sec[name]))
+        depots = [v for v in sec('Triggers').values() if v.split(',')[4:7]==['0','1','1']]
+        self.assertEqual(len(depots),2)
+        mask = depots[0].encode()
+        for source,replacement,error in [
+                (mask,mask.replace(b',0,1,1,0',b',0,0,1,0'),'wrong economy'),
+                (b'ProduceCashStartup=5000',b'ProduceCashStartup=10000','ore depot rules'),
+                (b'PurifierBonus=25%',b'PurifierBonus=50%','campaign economy'),
+                (b'1,14,0,8,0,0,0,0,A',b'1,14,0,1,0,0,0,0,A','ore depot transfer')]:
+            with self.subTest(source=source):
+                self.assertIn(source,original)
+                self.path.write_bytes(original.replace(source,replacement,1))
+                with self.assertRaisesRegex(ValueError,error):
+                    verify(self.path,large=True)
 
     def test_damaged_production_rules(self):
         generate(self.path,GrandBay)
@@ -242,17 +274,22 @@ class EchoTest(unittest.TestCase):
         m = ml.Map(self.path)
         sec = lambda name: dict(ml.entries(m.sec[name]))
         actions = {k:groups(row,8) for k,row in sec('Actions').items()}
-        # Locate recurring loop triggers by role instead of fixed numeric ids.
         loops = sorted({a[2] for rows in actions.values() for a in rows if a[0]=='53'})
-        self.assertEqual(len(loops),2)
+        self.assertEqual(len(loops),9)
+        # Pick targets from different reactors. Swapping two on one side is harmless.
+        west = next(k for k in loops if ',West armor repeat,' in sec('Triggers')[k])
+        east = next(k for k in loops if ',East armor repeat,' in sec('Triggers')[k])
         for source,replacement,error in [
                 (b',Harvest,None',b',Guard,None','inactive Soviet miner'),
                 (b'3,3,0,8,0',b'3,3,0,1,0','production not started'),
                 (b'2,West armor repeat 1',b'0,West armor repeat 1','repeat mode'),
                 (f'53,2,{loops[0]}'.encode(),f'53,2,{loops[1]}'.encode(),
                  'recurring production|wrong initial trigger state'),
-                (f'54,2,{loops[0]}'.encode(),f'54,2,{loops[1]}'.encode(),'reinforcement cutoff'),
+                (f'54,2,{west}'.encode(),f'54,2,{east}'.encode(),'reinforcement cutoff'),
                 (b'2,West sentries relief 1',b'0,West sentries relief 1','repeat mode'),
+                (b'Max=3',b'Max=1','factory recruitment'),
+                (b'1,32,0,6',b'1,32,0,7','missing Allied lab watch'),
+                (b'2,13,0,1890,36,0,3',b'1,13,0,1890','tech condition'),
                 (b'Autocreate=yes',b'Autocreate=no','factory recruitment')]:
             with self.subTest(source=source):
                 self.assertIn(source,original)

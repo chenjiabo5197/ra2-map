@@ -98,6 +98,7 @@ class Mission:
     approaches = {0:(1,2,6),3:(4,5,6)}
     reserve = None
     cut_supply = False
+    supply_lanes = ()
     defenses = [
         ('NAHAND',16,27),('NALASR',18,32),('NALASR',23,30),('NAFLAK',20,24),
         ('NARADR',72,24),('NAFLAK',65,20),('NALASR',65,26),('TESLA',69,27),
@@ -126,6 +127,7 @@ class Mission:
         self.trees = {}
         self.ore = {}
         self.sections = {}
+        self.ids = TriggerIds()
         self.triggers, self.tags, self.events, self.actions = {}, {}, {}, {}
 
     def set_tile(self, p, i, sub=0, z=0):
@@ -352,7 +354,6 @@ class Mission:
         def act(n,arg=0,kind=0,wp='A'):
             return f'{n},{kind},{arg},0,0,0,0,{wp}'
 
-        self.ids = TriggerIds()
         for num, name in enumerate(('Reactor 1','Reactor 2','Reactor 3',
                                     'Lab lost','Outpost lost','Recover lab','Begin')):
             self.ids.claim(num, name)
@@ -366,12 +367,13 @@ class Mission:
         if self.counterattacks:
             counter_start = self.ids.claim_block(len(self.counterattacks), 'Counterattacks', 30)
 
-        def trigger(num, name, tests, actions, repeat=False, owner=BLUE, disabled=False):
+        def trigger(num, name, tests, actions, repeat=False, owner=BLUE, disabled=False,
+                    difficulties='1,1,1'):
             self.ids.check(num)
             key,tag = f'0100{num:04d}',f'0200{num:04d}'
             if key in self.triggers:
                 raise ValueError(f'trigger {key} already written, cannot reuse for {name!r}')
-            self.triggers[key] = f'{owner},<none>,{name},{int(disabled)},1,1,1,0'
+            self.triggers[key] = f'{owner},<none>,{name},{int(disabled)},{difficulties},0'
             self.tags[tag] = f'{2 if repeat else 0},{name} 1,{key}'
             self.events[key] = ','.join([str(len(tests)),*(f'{e},0,{v}' for e,v in tests)])
             self.actions[key] = ','.join([str(len(actions)),*actions])
@@ -382,9 +384,10 @@ class Mission:
                 actions.extend(act(54,f'0100{wave_start+n:04d}',2)
                                for n,(_,start,_) in enumerate(self.waves)
                                if start == (0,3)[j])
-                if self.production and j < len(self.production_ids.assaults):
-                    actions.extend(act(54,f'0100{num:04d}',2)
-                                   for num in self.production_ids.assaults[j])
+            if self.cut_supply and self.production:
+                for order,pair in zip(self.production.assaults,self.production_ids.assaults):
+                    if order.lane==self.supply_lanes[j]:
+                        actions.extend(act(54,f'0100{num:04d}',2) for num in pair)
             trigger(j, f'Reactor {j+1}', [(48,0)], actions)
         trigger(3,'Lab lost',[(48,0)],[act(68)])
         trigger(4,'Outpost lost',[(11,1)],[act(68)])
@@ -491,13 +494,16 @@ class Mission:
                      IgnoreGlobalAITriggers='yes',FreeRadar='yes')
         light = dict(ml.entries(src['Lighting']))
         light.update(Ambient='0.92',Red='0.98',Green='1.00',Blue='1.04',Level='0.016')
+        variables = ['WestOffline,0','EastOffline,0','NorthOffline,0']
+        if self.production and self.production.watch_lab:
+            variables.append('AlliedLabSeen,0')
         self.sections.update(Basic=kv(basic),Map=f'Size=0,0,{self.width},{self.height}\nTheater=SNOW\nLocalSize='+','.join(map(str,self.local)),
              Lighting=kv(light),SpecialFlags=src['SpecialFlags'],Preview='',PreviewPack='',
              NANRCT='Capturable=no\nUnsellable=yes',NATECH='Capturable=yes\nUnsellable=yes',
              Structures=lines(self.buildings),Units=lines(self.units),Infantry=lines(self.troops),
              Terrain=kv({ml.code(k):v for k,v in self.trees.items()}),
              Waypoints=kv({k:ml.code(xy(*p,self.width)) for k,p in self.points.items()}),
-             VariableNames=lines(['WestOffline,0','EastOffline,0','NorthOffline,0']),
+             VariableNames=lines(variables),
              Triggers=kv(self.triggers),Tags=kv(self.tags),Events=kv(self.events),Actions=kv(self.actions))
         ids, frames = bytearray([255])*512**2, bytearray(512**2)
         for (x,y),(typ,frame) in self.ore.items():
@@ -516,7 +522,7 @@ FOUNDATIONS = {'GACNST':(4,4),'GAPOWR':(2,2),'GAREFN':(4,4),'GAPILE':(2,3),'GAPI
                'NANRCT':(4,4),'NATECH':(3,3),'NARADR':(2,2),'NAHAND':(3,3),'NAWEAP':(4,4),
                'NAFLAK':(1,1),'NALASR':(1,1),'TESLA':(1,1),'CAOILD':(2,2),'CAOUTP':(3,3),
                'CATHOSP':(3,3),'CAAIRP':(5,4),'CAFARM01':(3,3),
-               'GAWEAP':(4,5),'ATESLA':(1,1),'GAAIRC':(4,4),'NASAM':(2,2),
+               'GAWEAP':(4,5),'ATESLA':(1,1),'GAAIRC':(4,4),'NASAM':(2,2),'CAFARM02':(1,1),
                **{f'CAHSE0{n}':(3,3) for n in range(1,5)}}
 
 

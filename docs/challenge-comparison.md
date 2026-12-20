@@ -45,15 +45,15 @@
 
 ## 为什么增加资金还不够
 
-- 24 关的 `IgnoreGlobalAITriggers=no`，没有本地 `AITriggerTypes`。南湾关闭全局 AI，补防改用任务触发器的定时动作 4（实测本地 AI 规则不补员）。大图现有 6 条开局进攻、4 条工厂调兵、4 条补防、2 条反扑；其中工厂调兵与补防靠计时。调高资金无法给它添加新的进攻条件。[全局规则](https://modenc.renegadeprojects.com/IgnoreGlobalAITriggers)和[启用列表](https://modenc.renegadeprojects.com/AITriggerTypesEnable)作用不同，不能把启用列表行数当成进攻波数。
-- 剔除可能转交的阵营后，42 个拥有重工的阵营全部设 `IQ=5`，其中 40 个的 `Credits` 至少为 99,999。南湾为 `IQ=4`、`Credits=120`。参考包有极大的资金原值，甚至存在超大数值，不能据此推断实际余额或单车收入。照搬会削弱截矿车的价值。南湾要保留经济打击这个反击选择。
+- 24 关的 `IgnoreGlobalAITriggers=no`，没有本地 `AITriggerTypes`。南湾关闭全局 AI，补防改用任务触发器的定时动作 4（实测本地 AI 规则不补员）。强化前的大图有 6 条开局进攻、4 条工厂调兵、4 条补防、2 条反扑；其中工厂调兵与补防靠计时。调高资金无法给它添加新的进攻条件。[全局规则](https://modenc.renegadeprojects.com/IgnoreGlobalAITriggers)和[启用列表](https://modenc.renegadeprojects.com/AITriggerTypesEnable)作用不同，不能把启用列表行数当成进攻波数。
+- 剔除可能转交的阵营后，42 个拥有重工的阵营全部设 `IQ=5`，其中 40 个的 `Credits` 至少为 99,999。旧版南湾为 `IQ=4`、`Credits=120`。参考包有极大的资金原值，甚至存在超大数值，不能据此推断实际余额或单车收入。照搬会削弱截矿车的价值。南湾要保留经济打击这个反击选择。
 - 参考包初始非友军共有 21,152 条建筑记录，其中 16,920 条是围墙及常规防御，约占 80%。堆建筑很容易把反攻变成清理炮塔。南湾大图现用 36 个[建设计划节点](https://modenc.renegadeprojects.com/NodeCount)让引擎重建关键建筑：反应堆、建造厂、生产设施在列，任务实验室和大量防御塔排除，保证拆除关键目标的进度。驻军补员走任务触发器的定时动作 4，与建筑重建分开。规则见[关卡设计准则](design-principles.md#二敌方的基地与重建规则用户-2026-12-20-明确)。
 - 南湾可玩矩形是样本中位数的 3.65 倍。当前地图按预览纵坐标统计，南区 `v≥121` 有 706 格资源，中段 `72≤v<121` 有 315 格，北区 `v<72` 有 490 格。格数包含金矿和宝石，不等于总价值或归属。后方已经相当宽裕，新增收益优先放到中场，并给夺取据点的玩家提供明确反馈。
 - 任务包每关都调用过动作 11 显示文字。南湾的断援、目标顺序和后续压力主要靠地图外的简报告知。建议增加可用的语音、地图揭示或可验证的本地化提示，确保看得出哪条线路已停、哪里还在生产。自定义文字需要对应的字符串资源。
 
 ## 后续关卡的经济标准
 
-根据玩家开局所选的战役难度切换，按**同量、同种矿石的基础价值**比较。不同矿车容量及往返时间会影响单次和单位时间收入。下表是项目已确认的设计目标，当前南湾导出文件仍为玩家 8,000、AI 12,000。
+根据玩家开局所选的战役难度切换，按**同量、同种矿石的基础价值**比较。不同矿车容量及往返时间会影响单次和单位时间收入。下表是项目已确认的设计目标，[南湾强化生产测试版](snow-echo.md#强化生产测试版)已写入三个难度的开局配置，实际收益仍需实机核实。
 
 | 游戏难度位置 | 项目档位 | 玩家开局 | AI 开局 | AI 交矿收益目标 |
 |---|---|---:|---:|---:|
@@ -64,7 +64,7 @@
 24 关共 784 条普通触发器，难度位均为 `1,1,1`。没发现按难度分开发钱的地图触发器，也没找到本地图重写 `IncomeMult`、`AIVirtualPurifiers` 或 `PurifierBonus` 的记录。游戏自身的难度设置仍可能影响 AI 行为。
 
 - 战役起始资金写在所属方的 [Credits](https://modenc.renegadeprojects.com/Credits) 里，单位为百。旧设计稿误把 [InitTime](https://modenc.renegadeprojects.com/InitTime) 当成资金。单份地图的同一所属方只有一个起始字段。
-- [战役触发器](https://modenc.renegadeprojects.com/Triggers)有简单、中等、困难三个启用位。[AIVirtualPurifiers](https://modenc.renegadeprojects.com/AIVirtualPurifiers) 只用于遭遇战。后续可在独立测试关验证分难度启用[精炼设施](https://modenc.renegadeprojects.com/OrePurifier)和[一次性收益](https://modenc.renegadeprojects.com/ProduceCashStartup)。脚本转交建筑是否触发奖励仍需实测。
+- [战役触发器](https://modenc.renegadeprojects.com/Triggers)有简单、中等、困难三个启用位。[AIVirtualPurifiers](https://modenc.renegadeprojects.com/AIVirtualPurifiers) 只用于遭遇战。强化生产测试版通过转交精炼仓启用[精炼设施](https://modenc.renegadeprojects.com/OrePurifier)和[一次性收益](https://modenc.renegadeprojects.com/ProduceCashStartup)。脚本转交建筑是否触发奖励仍需实测。
 - 验收时三档分别新开局，先记首笔支出前的可用资金，再比较同量同矿卸载收益。固定经济单独测进攻编组，固定编组再测经济。守过第六波后至少观察两轮工厂订单和实际到达，分别记录矿车回厂、重工出车、路上卡队、截矿后出车量和断援后的剩余队伍。静态检查无法代替这些观察。
 
 ## 复现统计

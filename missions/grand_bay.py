@@ -25,11 +25,22 @@ class GrandBay(Mission):
     )
     cut_supply = True
     reveal = SouthBay.reveal
-    # West and east follow the same order as the reactors. Keep a break after the reserve.
+    # Each reactor controls a lane. Leave a break after the allied reserve.
+    supply_lanes = (0,3,16)
     production = Production(
+        iq=5, credits=200,
+        # Two Soviet silos, two more on normal/hard and four more on hard.
+        depots=((30,50),(135,49),(72,21),(96,40),(56,35),(108,48),(78,53),(77,25)),
         assaults=(
             Assault('West armor',0,1050,300,((5,'HTNK'),)),
             Assault('East armor',3,1200,300,((4,'HTNK'),(1,'HTK'))),
+            Assault('West infantry',0,1110,300,((6,'E2'),(2,'FLAKT')),limit=4),
+            Assault('East infantry',3,1260,300,((4,'E2'),(3,'SHK')),limit=4),
+            Assault('West tesla',0,1440,600,((3,'HTNK'),(2,'TTNK'))),
+            Assault('East tesla',3,1740,600,((4,'TTNK'),(1,'HTK'))),
+            Assault('West heavy',0,1530,900,((2,'APOC'),(2,'HTNK'))),
+            Assault('East heavy',3,1980,900,((3,'APOC'),(1,'HTK'))),
+            Assault('North air',16,1890,1200,((1,'ZEP'),),needs_lab=True),
         ),
         guards=(
             Garrison('West sentries',14,'NAHAND',((4,'E2'),(2,'FLAKT'))),
@@ -197,6 +208,7 @@ class GrandBay(Mission):
             self.unit(RED,name,u,v)
         for i,(u,v) in enumerate(self.sentries):
             self.unit(RED,'FLAKT' if i%2 else 'E2',u,v,foot=True)
+        self.production.place_depots(self)
         return masks
 
     def tree_zone(self,u,v):

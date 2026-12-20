@@ -93,7 +93,7 @@ def verify_industry(m, sec, land, occupied):
     """Check the Soviet economy locally. A single land flood could route via a remote mine."""
     red = [(k,n,p,f) for k,h,n,p,f in m.objects if h=='Russians House']
     houses = sec('Russians House')
-    require(int(houses['IQ'])>=4 and int(houses['Credits'])>=100 and
+    require(houses['IQ']=='5' and houses['Credits']=='200' and
             houses['TechLevel']=='10' and houses['PlayerControl']=='no','inactive Soviet economy')
     buildings = Counter(n for k,n,_,_ in red if k=='Structures')
     require(all(buildings[n]>=minimum for n,minimum in
@@ -146,7 +146,47 @@ def verify_industry(m, sec, land, occupied):
             'no short mining route')
 
 
-def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches, guards):
+def verify_economy(m, sec, triggers, tags, ev, ac):
+    """Check difficulty masks against individual structures and calculate target payouts."""
+    general = sec('General')
+    silo = sec('CAFARM02')
+    require(general.get('CampaignMoneyDeltaEasy')==general.get('CampaignMoneyDeltaHard')=='0'
+            and general.get('PurifierBonus')=='25%', 'wrong campaign economy')
+    require(silo.get('OrePurifier')=='yes' and silo.get('Powered')=='no'
+            and silo.get('NeedsEngineer')=='no' and silo.get('ProduceCashStartup')=='5000'
+            and silo.get('ProduceCashAmount')=='0' and silo.get('Capturable')=='no'
+            and silo.get('Unsellable')=='yes','wrong ore depot rules')
+    country, = [k for k,v in sec('Countries').items() if v=='Russians']
+    fixed = 0
+    masks = {}
+    for kind,house,name,p,fields in m.objects:
+        if kind!='Structures' or name!='CAFARM02':
+            continue
+        require(ml.project(*p,m.w)[1]<65,'ore depot outside Soviet base')
+        tag = fields[6]
+        if house=='Russians House':
+            require(tag=='None','unexpected Soviet depot tag')
+            fixed += 1
+            continue
+        require(house=='Neutral House' and tag in tags,'unattached ore depot')
+        key = tags[tag].split(',')[2]
+        require(key not in masks and ev[key]==[('13','0','0')]
+                and ac[key]==[('14','0',country,'0','0','0','0','A')]
+                and triggers[key].startswith('Russians,'),'invalid ore depot transfer')
+        mask = tuple(triggers[key].split(',')[4:7])
+        require(mask in (('0','1','1'),('0','0','1')),'invalid ore depot difficulty')
+        masks[key] = mask
+    transfers = {k for k,rows in ac.items() if any(a[0]=='14' for a in rows)}
+    require(fixed==2 and len(masks)==6 and transfers==masks.keys(),'wrong ore depot count')
+    for level,target in enumerate(((20000,150),(30000,200),(50000,300))):
+        extra = sum(mask[level]=='1' for mask in masks.values())
+        money = int(sec('Russians House')['Credits'])*100 + extra*int(silo['ProduceCashStartup'])
+        yield_percent = 100+(fixed+extra)*int(general['PurifierBonus'].rstrip('%'))
+        require((money,yield_percent)==target,f'wrong economy at difficulty {level}')
+    return masks
+
+
+def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches, guards, production):
     # Only the production loops start disabled. Their first orders enable them once.
     owners = {name:k for k,name in sec('Countries').items()}
     starts = [k for k,rows in ev.items() if rows==[('13','0','0')] and
@@ -155,7 +195,7 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches, g
             'Soviet production not started')
     require(triggers[starts[0]].startswith('Russians,'),'wrong production owner')
     factory = {k for k,rows in ac.items() if any(a[0]=='4' for a in rows)}
-    require(len(factory)==8 and all(triggers[k].startswith('Russians,') for k in factory),
+    require(len(factory)==2*len(production.assaults)+len(guards) and all(triggers[k].startswith('Russians,') for k in factory),
             'wrong factory triggers')
     # Pair each recurring starter with the loop it enables through action 53.
     paired = {}
@@ -164,14 +204,20 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches, g
         if refs:
             require(len(refs)==1 and refs[0] in factory,'broken recurring production order')
             paired[k] = refs[0]
-    require(len(paired)==2,'broken recurring production order')
+    require(len(paired)==len(set(paired.values()))==len(production.assaults)
+            and factory==set(paired)|set(paired.values())|guards,'broken recurring production order')
+    watchers = [k for k,rows in ac.items() if any(a[:3]==('56','0','3') for a in rows)]
+    require(len(watchers)==1 and triggers[watchers[0]].startswith('Alliance,')
+            and ev[watchers[0]]==[('32','0','6')]
+            and [a[:3] for a in ac[watchers[0]]]==[('56','0','3'),('17','0','16')],
+            'missing Allied lab watch')
     teams = set()
 
-    def orders(key, guard):
+    def orders(key, guard, limit=1):
         require(key in sec('TeamTypes').values() and key not in teams,'factory team registration')
         teams.add(key)
         t = sec(key)
-        require(t['House']=='Russians' and t['Autocreate']=='yes' and t['Max']=='1' and
+        require(t['House']=='Russians' and t['Autocreate']=='yes' and t['Max']==str(limit) and
                 t['Reinforce']==('yes' if guard else 'no') and t['AreTeamMembersRecruitable']=='no',
                 'factory recruitment settings')
         require(t['Script'] in sec('ScriptTypes').values() and t['TaskForce'] in sec('TaskForces').values(),
@@ -181,21 +227,32 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches, g
         units = {n for _,n in force}
         require('HTK' not in units or t['Full']=='no','HTK escorts require Full=no')
         script = [r for i,r in sec(t['Script']).items() if i.isdigit()]
-        return units,script
+        return tuple((int(count),name) for count,name in force),script
 
-    for side,(first,lane) in enumerate([(1050,0),(1200,3)]):
-        hits = [k for k in paired if ev[k]==[('13','0',str(first))]]
-        require(len(hits)==1,'wrong production timing')
-        start = hits[0]; loop = paired[start]
-        require(ev[loop]==[('13','0','300')],'wrong production timing')
+    require(len(production.assaults)==9 and len({o.first for o in production.assaults})==9,
+            'expected nine distinct opening orders')
+    for order in production.assaults:
+        tests = [('13','0',str(order.first))]
+        if order.needs_lab:
+            tests.append(('36','0','3'))
+        hits = [k for k in paired if ev[k]==tests]
+        require(len(hits)==1,'wrong production timing or tech condition')
+        start = hits[0]
+        loop = paired[start]
+        require(order.period>0 and ev[loop]==[('13','0',str(order.period))],'wrong production timing')
         require(len(ac[start])==2 and ac[start][0][:2]==('4','1') and
                 ac[start][1][:3]==('53','2',loop) and ac[loop]==ac[start][:1],
                 'broken recurring production order')
+        lane = order.lane
+        require(lane in launches and order.needs_lab==(lane==16),'unknown attack lane')
         launches[lane].update((start,loop))
-        units,script = orders(ac[start][0][2],False)
-        require('HTNK' in units and units<={'HTNK','HTK'} and
-                script==[f'3,{i}' for i in (lane,lane+1,lane+2,11,6)]+['0,0'],
-                'bad production attack route')
+        key = ac[start][0][2]
+        force,script = orders(key,False,order.limit)
+        require(3<=order.limit<=5 and force==order.force,'wrong assault composition')
+        route = (16,11,6) if lane==16 else (lane,lane+1,lane+2,11,6)
+        require(ac[start][0][7]==sec(key)['Waypoint']==chr(65+lane)
+                and script==[f'3,{i}' for i in route]+['0,0']
+                and all(m.wp[i] in reachable and m.wp[i] not in occupied for i in route),'bad production attack route')
 
     require('AITriggerTypes' not in m.sec and 'AITriggerTypesEnable' not in m.sec,
             'stale local AI rules')
@@ -206,7 +263,8 @@ def verify_production(m, sec, triggers, ev, ac, reachable, occupied, launches, g
     rallies = set()
     for key in guards:
         key_team = ac[key][0][2]
-        units,script = orders(key_team,True)
+        force,script = orders(key_team,True)
+        units = {unit for _,unit in force}
         wp = ac[key][0][7]
         require((units=={'E2','FLAKT'}) or (units<={'HTNK','HTK'}),
                 'wrong garrison force')
@@ -307,31 +365,36 @@ def _verify(path, spec, variant):
     tags, triggers, events, actions = map(sec,['Tags','Triggers','Events','Actions'])
     require(triggers.keys()==events.keys()==actions.keys()=={v.split(',')[2] for v in tags.values()},
             'unmatched trigger sections')
-    # Seven objective/start triggers. Grand Bay adds production startup,
-    # two starter/loop pairs and four garrison requests.
+    # Grand Bay adds production startup, nine starter/loop pairs, four
+    # garrisons, one lab watch and six individual silo transfers.
     expected = 7 + len(variant.waves) + int(defense) + len(variant.counterattacks)
-    require(len(tags)==len(triggers)==expected+(9 if large else 0),'trigger count')
+    require(len(tags)==len(triggers)==expected+(30 if large else 0),'trigger count')
     ev = {k:groups(v,3) for k,v in events.items()}
     ac = {k:groups(v,8) for k,v in actions.items()}
     loops = ({a[2] for rows in ac.values() for a in rows if a[0]=='53'}
              if large else set())
+    depot_masks = verify_economy(m,sec,triggers,tags,ev,ac) if large else {}
     garrison = set()
     if large:
+        require(len(loops)==len(variant.production.assaults),'broken recurring production order')
         for k,rows in ev.items():
-            if len(rows)==1 and rows[0][0]=='13' and 600<=int(rows[0][2])<840 \
+            if k not in loops and len(rows)==1 and rows[0][:2]==('13','0') \
                     and len(ac[k])==1 and ac[k][0][0]=='4' and ac[k][0][1]=='1':
                 garrison.add(k)
         require(len(garrison)==4,'garrison relief trigger count')
     repeating = loops|garrison
     for k,v in triggers.items():
         require(v.split(',')[0] in sec('Countries').values(),f'unknown trigger owner {k}')
-        require(v.split(',')[3:7]==[str(int(k in loops)),'1','1','1'],f'wrong initial trigger state {k}')
+        mask = depot_masks.get(k,('1','1','1'))
+        require(v.split(',')[3:7]==[str(int(k in loops)),*mask],f'wrong initial trigger state {k}')
     for row in tags.values():
         mode,_,key = row.split(',')
         require(mode==('2' if key in repeating else '0'),'wrong trigger repeat mode')
     reactors = {}
     lab_tagged = False
     for name,cells,tag in buildings:
+        if large and name=='CAFARM02':
+            continue  # All depot tags and owners checked by verify_economy.
         if tag=='None':
             require(name not in ('NANRCT','NATECH'), f'missing objective tag on {name}')
             continue
@@ -346,7 +409,7 @@ def _verify(path, spec, variant):
     goal = Counter(n for n,_,_ in buildings)
     flags = set(reactors)
     require(lab_tagged and goal['NATECH']==1 and goal['NANRCT']==3 and sorted(flags)==['0','1','2'],'objectives')
-    require(flags==sec('VariableNames').keys(),'unknown variable')
+    require(flags | ({'3'} if large else set())==sec('VariableNames').keys(),'unknown variable')
     require(all(value.endswith(',0') for value in sec('VariableNames').values()),'nonzero initial goal')
     require(any(('11','0','1') in ev[k] and a[0][0]=='68' for k,a in ac.items()),'missing player loss')
     win, = [k for k,a in ac.items() if any(row[0]=='67' for row in a)]
@@ -358,7 +421,7 @@ def _verify(path, spec, variant):
     require(set(m.wp).issuperset({98,99}), 'camera waypoints')
     times = []
     paths = []
-    launches = {0:set(), 3:set()}
+    launches = {0:set(), 3:set(), 16:set()}
     reserves = []
     counters = []
     for k,rows in ac.items():
@@ -410,12 +473,12 @@ def _verify(path, spec, variant):
     require(sorted(counters)==sorted(expected_counters),'counterattack timing, lane or force')
     if defense:
         if large:
-            verify_production(m,sec,triggers,ev,ac,reachable,occupied,launches,garrison)
+            verify_production(m,sec,triggers,ev,ac,reachable,occupied,launches,garrison,variant.production)
         require(variant.reserve and reserves==[variant.reserve[0]] and reserves[0]>max(times),
                 'reserve timing')
         require(len(set(times))==len(times) and
                 all(side==(0,3)[i%2] for i,(_,side) in enumerate(actual)), 'wave sides must alternate')
-        for j,side in enumerate((0,3,None)):
+        for j,side in enumerate((0,3,16)):
             disabled = {row[2] for row in ac[reactors[str(j)]] if row[0]=='54'}
             require(disabled==launches.get(side,set()), 'wrong reinforcement cutoff')
     return m, paths, times
@@ -445,5 +508,6 @@ if __name__=='__main__':
         print('PASS single entrance, rear economy, 2 reinforcement cutoffs, allied counterattack')
     if spec.large:
         print('PASS two rear expansion plots, 5x5 clearance on 3 northern crossings and both approaches')
-        print('PASS Soviet mining routes, factory exits, rebuild plan, two recurring orders, '
+        print('PASS economic targets by difficulty: 20000/150%, 30000/200%, 50000/300% (static)')
+        print('PASS Soviet mining routes, factory exits, rebuild plan, nine recurring orders, '
               f'four garrison requests, {len(spec.cls.counterattacks)} timed counterattacks')

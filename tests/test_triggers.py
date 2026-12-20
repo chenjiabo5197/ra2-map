@@ -58,7 +58,7 @@ class TriggerIdsTest(unittest.TestCase):
                     m,paths,times = checked_generate(path, Trial)
                     self.assertEqual(len(paths), count)
                     self.assertEqual(times, [t for t,_,_ in Trial.waves])
-                    self.assertEqual(len(dict(ml.entries(m.sec['Triggers']))), 19+count)
+                    self.assertEqual(len(dict(ml.entries(m.sec['Triggers']))), 40+count)
             # A standalone check still expects the published six-wave schedule.
             with self.assertRaisesRegex(ValueError, 'trigger count'):
                 verify(path, large=True)
@@ -74,18 +74,18 @@ class TriggerIdsTest(unittest.TestCase):
             self.assertEqual(set(triggers), set(events))
             self.assertEqual(set(triggers), set(actions))
             self.assertEqual(set(triggers), tags)
-            # 7 objectives + 11 waves + 5 production + 4 garrison relief triggers.
-            self.assertEqual(len(triggers), 27)
+            # 7 objectives + 11 waves + 23 production + lab watch + 6 silo transfers.
+            self.assertEqual(len(triggers), 48)
             rows = {k: row.split(',') for k, row in actions.items()}
             wave_ids = {k for k, row in rows.items() if '80' in row[1::8]}
             self.assertEqual(len(wave_ids), 11)
             factory_ids = {k for k, row in rows.items() if '4' in row[1::8]}
-            self.assertEqual(len(factory_ids), 8)
+            self.assertEqual(len(factory_ids), 22)
             self.assertTrue(wave_ids.isdisjoint(factory_ids))
             # Every loop referenced by action 53 is itself a factory trigger.
             loops = {row[i+2] for row in rows.values()
                      for i in range(1, len(row), 8) if row[i] == '53'}
-            self.assertEqual(len(loops), 2)
+            self.assertEqual(len(loops), 9)
             self.assertLessEqual(loops, factory_ids)
             # Action 54 must only cut triggers that actually exist.
             cuts = {row[i+2] for row in rows.values()

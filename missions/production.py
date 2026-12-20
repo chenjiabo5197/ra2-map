@@ -1,6 +1,6 @@
 """Native RA2 production orders. Opening reinforcements remain separate from the economy."""
 from dataclasses import dataclass
-from .snow_echo import RED, TEMPLATE, kv, lines, ml
+from .snow_echo import BLUE, GRAY, RED, TEMPLATE, kv, lines, ml
 
 
 @dataclass(frozen=True)
@@ -10,6 +10,8 @@ class Assault:
     first: int
     period: int
     force: tuple[tuple[int, str], ...]
+    limit: int = 3
+    needs_lab: bool = False
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,37 @@ class Production:
     guards: tuple[Garrison, ...]
     iq: int = 4
     credits: int = 120
+    depots: tuple[tuple[int, int], ...] = ()
+
+    @property
+    def watch_lab(self):
+        return any(order.needs_lab for order in self.assaults)
+
+    def place_depots(self, mission):
+        """Place after trees/ore. Each neutral silo has its own one-shot tag."""
+        if len(self.depots) != 8:
+            raise ValueError('expected 2 base, 2 normal and 4 hard silos')
+        mission.depot_start = mission.ids.claim_block(6,'Soviet ore depots',60)
+        for i,(u,v) in enumerate(self.depots):
+            if i < 2:
+                mission.structure(RED,'CAFARM02',u,v)
+            else:
+                mission.structure(GRAY,'CAFARM02',u,v,f'0200{mission.depot_start+i-2:04d}')
+
+    def register_depots(self, mission, country, trigger, act):
+        # 20k baseline + 5k per transfer. 2/4/8 silos at +25% give
+        # target yields of 1.5/2/3. Cash on transfer needs an engine test.
+        mission.sections['General'] = kv(dict(
+            CampaignMoneyDeltaEasy=0,CampaignMoneyDeltaHard=0,PurifierBonus='25%'))
+        mission.sections['CAFARM02'] = kv(dict(
+            TechLevel=11,OrePurifier='yes',Powered='no',Power=0,NeedsEngineer='no',
+            ProduceCashStartup=5000,ProduceCashAmount=0,ProduceCashDelay=0,
+            Capturable='no',Unsellable='yes',AIBuildThis='no',BaseNormal='no',
+            Selectable='yes',Insignificant='no'))
+        for i in range(6):
+            trigger(mission.depot_start+i,f'Ore depot {i+1}',[(13,0)],
+                    [act(14,country)],owner=RED,
+                    difficulties='0,1,1' if i<2 else '0,0,1')
 
     def allocate(self, ids, start=20):
         """Reserve the start trigger, a starter/loop pair per assault, and one trigger per guard."""
@@ -49,6 +82,13 @@ class Production:
         country, = [k for k,name in ml.entries(countries) if name==RED]
         trigger(ids.start,'Start Soviet production',[(13,0)],
                 [act(op,country) for op in (3,13,74)],owner=RED)
+        if self.depots:
+            self.register_depots(mission,country,trigger,act)
+        if self.watch_lab:
+            # Observe Allied tech independently so air orders remain Soviet.
+            watch = mission.ids.claim_block(1,'Allied lab spotted',50)
+            trigger(watch,'Allied lab spotted',[(32,6)],
+                    [act(56,3),act(17,16)],owner=BLUE)
 
         def team(n, order, start, script, defense):
             tf,sc,key = (f'03{k:02d}{n:04d}' for k in (1,2,3))
@@ -58,7 +98,7 @@ class Production:
             # Preplaced troops have the opposite recruitment flags (1,0).
             sections[key] = kv(dict(
                 Name=order.name,House=RED,Script=sc,TaskForce=tf,Waypoint=chr(65+start),
-                Group=-1,Max=1,Priority=5,TechLevel=0,VeteranLevel=1,
+                Group=-1,Max=1 if defense else order.limit,Priority=5,TechLevel=0,VeteranLevel=1,
                 Full='no' if any(u=='HTK' for _,u in order.force) else 'yes',
                 Autocreate='yes',Recruiter='no',Prebuild='no',Aggressive='yes',
                 Reinforce='yes' if defense else 'no',Suicide='no',
@@ -66,13 +106,17 @@ class Production:
             return key
 
         for i,order in enumerate(self.assaults):
-            route = [order.lane,*mission.approaches[order.lane]]
+            routes = mission.counter_routes if order.lane in mission.counter_routes else mission.approaches
+            route = [order.lane,*routes[order.lane]]
             key = team(offset,order,order.lane,[f'3,{wp}' for wp in route]+['0,0'],False)
             offset += 1
             # Create Team (4) requests production, unlike the free Action 80 waves.
             build = act(4,key,1,chr(65+order.lane))
             starter,loop = ids.assaults[i]
-            trigger(starter,order.name,[(13,order.first)],[build,act(53,f'0100{loop:04d}',2)],owner=RED)
+            tests = [(13,order.first)]
+            if order.needs_lab:
+                tests.append((36,3))
+            trigger(starter,order.name,tests,[build,act(53,f'0100{loop:04d}',2)],owner=RED)
             trigger(loop,order.name+' repeat',[(13,order.period)],[build],
                     repeat=True,owner=RED,disabled=True)
 

@@ -12,7 +12,8 @@
 | 三个版本的统一注册与解析（`--large` / `--defense` / 默认） | [missions/registry.py](../missions/registry.py) | `tests/test_golden.py` |
 | 三版本成品字节级哈希回归（防止重构悄悄改图） | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |
 | 开局波次按版本时间表与路线读回校验，检查反应堆断援和胜负判定 | [snow_echo.py](../missions/snow_echo.py)、[south_bay.py](../missions/south_bay.py) | `test_echo.py` 与 `test_triggers.py`，含 10、11、20 波扩容测试 |
-| 持续生产：动作 4 请求组队、动作 53/54 启停循环、工厂订单 | [missions/production.py](../missions/production.py) | `verify_echo.py` 的 `verify_production`、`test_triggers.py` |
+| 三档经济配置与目标值静态核对，实际结算待测 | [三档经济标准](challenge-comparison.md#后续关卡的经济标准) | `verify_economy` 和 `test_damaged_economy` 检查转交、一次性收益和精炼加成 |
+| 两岸共八组地面订单和一组北岭空袭。空袭需要玩家建过盟军实验室，三处反应堆分别断援 | [missions/production.py](../missions/production.py) | `verify_echo.py` 的 `verify_production`、`test_triggers.py` |
 | 四处补防（任务触发器 + 动作 4 定时补员，`Max=1`） | [missions/production.py](../missions/production.py) | `verify_echo.py` 的 `verify_production`、`test_triggers.py` |
 | 苏军基地重建计划，按优先顺序写入 `NodeCount` 和建筑原坐标 | `Mission.rebuild_nodes` 与 [GrandBay](../missions/grand_bay.py) | `verify_industry` 对照实际建筑检查节点缺失、重复、错位和顺序 |
 | 两支计时反扑，800 刻北岭编组含两名工程师，1350 刻从实验室方向出发 | [missions/grand_bay.py](../missions/grand_bay.py) 的 `counterattacks` | `verify_echo` 检查计时、路线、编组和 `Full=no` |
@@ -27,9 +28,7 @@
 
 | 设计 | 出处 | 现状 |
 |---|---|---|
-| 三档战役经济（玩家 8,000；AI 20,000 / 30,000 / 50,000；交矿 1.5 / 2 / 3 倍） | [挑战对照 · 经济标准](challenge-comparison.md#后续关卡的经济标准) | 当前南湾导出仍为玩家 8,000、AI 12,000；难度分支与结算倍率均未写入地图 |
 | 多据点独立基地、占领前哨获得维修或第二阵营建设 | [征服对照 · 下一版优先顺序](conquest-comparison.md#南湾下一版的优先顺序) | 仅设计建议，地图未变 |
-| 后期调兵分工：西岸常规装甲、东岸重装突击、北岭空袭小队 | 同上 | 当前只有东西两路 `Assault` 循环，无空袭、无按据点分工 |
 | 玩家进入指定区域触发反扑 | 同上 | 当前反扑按计时（800 / 1350）推进，尚未接入区域进入事件（需 CellTags，验证器目前禁止该段） |
 | 工程师定向占领油井 | [主动行为](design-principles.md#三敌方的主动行为用户-2026-12-20-明确) | 北岭编组沿 16→11→6 反扑，脚本没有指定油井目标 |
 | 第二关及之后的独立任务 | [新关清单](new-mission.md) | 只有第一关「雪原回声」三个版本 |
@@ -40,6 +39,8 @@
 
 静态检查只读地图数据、推演触发与时间参数，不模拟引擎。2026-12-20 已实测通过的项目：地图载入、矿车往返与卸矿、重工循环出装甲、`Full=no` 护航不装车、供电、后期装甲按时抵达且不卡路。仍需在**改造后的新地图**上确认的项目：
 
+- 强化生产版逐档新开局，核对苏军 2 / 4 / 8 座精炼仓、20,000 / 30,000 / 50,000 启动金和同矿 1.5 / 2 / 3 倍结算。转交发钱及加成叠加仍待实机确认。
+- 观察步兵、磁能坦克和天启是否持续生产。核对盟军实验室与 1890 计时共同限制首艘基洛夫、北岭断援后停止空袭。
 - 四处补防：改任务触发器后，杀光守军是否补员、是否前往集结点（旧 AITriggerTypes 版实测无补员，已替换）；
 - 建筑重建：炸掉工厂或电厂后，苏军是否按 `NodeCount` 在原位重建、断电是否优先恢复供电；
 - 中期与后期反扑（800 / 1350 刻）是否实际到达，记录工程师到达后的行为。

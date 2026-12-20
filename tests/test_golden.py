@@ -16,7 +16,7 @@ from missions.south_bay import SouthBay
 GOLDEN = {
     'default': ('f86547489e7b1ce7a1e3f04c45817532105e30fde3b18dfa78074a792033a5c4', 130779),
     'defense': ('1daabce19de47dc0bee3625ff878b8b8c025da463af76e29e2d4fbe559de87d5', 132617),
-    'large': ('eaf8e5472538f6b3364c7a29da0f8c5dd0917ffd0dd64b4a48e9a97089cb7927', 489690),
+    'large': ('a03255c68c4bef2de73b6e41d62e95a24607fa9b53d0c1dfc979a48f111a4cf7', 497213),
 }
 
 

@@ -19,7 +19,7 @@ FOOTPRINT = {'GACNST':(4,4),'GAPOWR':(2,2),'GAREFN':(4,3),'GAPILE':(2,3),
              'NANRCT':(4,4),'NATECH':(3,3),'NARADR':(2,2),'NAHAND':(2,2),
              'NAWEAP':(3,4),'CAOILD':(2,2),'CAOUTP':(3,3),'CATHOSP':(3,3),
              'NACNST':(4,4),'NAREFN':(4,3),'NADEPT':(3,3),'GATECH':(3,3),
-             'GAWEAP':(3,4),'NAPOWR':(2,2),'CAAIRP':(4,3),'CAFARM01':(3,3),
+             'GAWEAP':(3,4),'NAPOWR':(2,2),'CAAIRP':(4,3),'CAFARM01':(3,3),'CAFARM02':(1,1),
              **{f'CAHSE0{n}':(2,2) for n in range(1,5)}}
 
 
