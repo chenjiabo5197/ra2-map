@@ -6,11 +6,13 @@
 
 | 版本 | 配置类 | 命令参数 | `新关卡/` 下的输出目录 |
 |---|---|---|---|
-| 南湾大图，当前使用 | [GrandBay](../../../missions/grand_bay.py) | `--large` | `01-雪原回声-大地图防守反击` |
+| 三线反击，屏蔽全局 AI 触发器 | [Fronts](../../../missions/fronts.py) | `--fronts A` | `01-雪原回声-三线反击-A` |
+| 三线反击，允许全局 AI 触发器 | [GlobalFronts](../../../missions/fronts.py) | `--fronts B` | `01-雪原回声-三线反击-B` |
+| 南湾大图，保留的机动反击版 | [GrandBay](../../../missions/grand_bay.py) | `--large` | `01-雪原回声-大地图防守反击` |
 | 南湾小图 | [SouthBay](../../../missions/south_bay.py) | `--defense` | `01-雪原回声-防守反击` |
 | 环湖公路 | [Mission](../../../missions/snow_echo.py) | 不带参数 | `01-雪原回声` |
 
-三个目录内的地图都叫 `all01t.map`。`新关卡/all01t.map` 是早期样图。先确认用户说的版本及是否有手工改动。只预览时直接用 [render_minimap.py](../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。版本与输出目录统一在 [registry.py](../../../missions/registry.py) 注册，`build/verify/probe` 都经 `select()` 解析，不要在各脚本里另写版本分支。
+五个目录内的地图都叫 `all01t.map`。`新关卡/all01t.map` 是早期样图。先确认用户说的版本及是否有手工改动。只预览时直接用 [render_minimap.py](../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。版本与输出目录统一在 [registry.py](../../../missions/registry.py) 注册，`build/verify/probe` 都经 `select()` 解析，不要在各脚本里另写版本分支。
 
 ## 最短流程
 
@@ -34,7 +36,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 ## 试放苏军建筑
 
-大图固定有 92 座苏军建筑，另有 6 座中立精炼仓按难度转交。`GrandBay.outposts` 包含两次扩建的 52 个落点。下面是在成品上试放两座建筑的例子，不会修改正式文件。
+`--large` 固定有 92 座苏军建筑，另有 6 座中立精炼仓按难度转交。`GrandBay.outposts` 包含两次扩建的 52 个落点。下面是在成品上试放两座建筑的例子，不会修改正式文件。
 
 ~~~powershell
 $python = '.\.venv\Scripts\python.exe'
@@ -43,7 +45,7 @@ $python = '.\.venv\Scripts\python.exe'
 ~~~
 
 1. `41,48` 已有西岸重工。`--suggest` 在中心附近各方向 8 个预览坐标内找最多 6 个空位，避开保护区并尽量留周边净空。候选坐标只表示能放下建筑。改过其他数据后建议可能变化。
-2. `--add` 可重复，组合使用会核验同一份临时地图。当前示例应报 94 座固定苏军建筑、6 波开局增援、9 条循环进攻订单、4 条补防请求和 2 支计时反扑。若同时使用 `--suggest`，工具只在试放后的布局上找空位，需要去掉 `--suggest` 才会跑完整检查。
+2. `--add` 可重复，组合使用会核验同一份临时地图。当前示例应报 94 座固定苏军建筑、6 波开局增援、11 条循环进攻订单、4 条补防请求和 2 支计时反扑。若同时使用 `--suggest`，工具只在试放后的布局上找空位，需要去掉 `--suggest` 才会跑完整检查。
 3. 想保留时，把通过测试的元组如 `('NAHAND',39,46)` 写入所选类的 `outposts`，然后按最短流程导出。若该类只继承了空的 `outposts`，就在该类新增列表。已写入的坐标再次传给 `--add` 会报占用。
 4. 需要搜一批空位时复用 [probe_echo.py](../../../missions/probe_echo.py) 中的 `candidates`。先对实例调用一次 `layout()`，为选中的候选调用 `mission.structure(RED,*site)` 占位，再找下一个。最后把整组传给 `trial(GrandBay, additions)` 验证。建议列表并不保证互相兼容。
 
@@ -97,17 +99,41 @@ $python = '.\.venv\Scripts\python.exe'
 4. **按计时补防。** 南湾旧版的 `AITriggerTypes` 实测没有补员。当前每支 `Garrison` 用事件 13 定时发出动作 4，设置 `Max=1`、`Reinforce=yes`、`Autocreate=yes`。四支小队分赴路点 14–17，先移动到位，执行 `0,8` 选择基地威胁，再短暂警戒，以 `6,1` 回到第一行。试玩需观察队伍存活时是否重复出兵、被打光后是否补员。
 5. **用反击控制强度。** 先调组队间隔、单队规模和矿距，再考虑提高科技。大图用 `test_production_and_reactor_timing` 推演单座、多座反应堆在首单前后被毁的情况。订单序列应保持一致。实机另测缺电和重建。另配 `counterattacks` 做计时反扑。当前大图另有北岭空袭。玩家首次拥有盟军实验室（事件 32、建筑索引 6）后设置变量 3 并揭示路点 16。变量 3 和计时 1890 共同控制首单，后续每 1200 再请求一艘基洛夫。变量 3 不参与胜负判定。新增路线要同步更新判定、计时测试、[据点图和简报](../../../missions/build_echo.py)。
 
+### 三线反击对照实验
+
+[Fronts](../../../missions/fronts.py) 继承 `GrandBay`，保留原来的六波、反扑时间、通路和矿区。`GlobalFronts` 只覆盖版本名与 `ignore_global_ai`。应用上述最短流程时替换版本参数。若正式目录有手工编辑，先单独留存。以下命令同时导出两张对照图。
+
+~~~powershell
+$python = '.\.venv\Scripts\python.exe'
+foreach ($mode in 'A','B') {
+    & $python -B -X utf8 -m missions.probe_echo --fronts $mode
+    if ($LASTEXITCODE) { throw "试生成 $mode 失败" }
+    & $python -B -X utf8 -m missions.build_echo --fronts $mode
+    if ($LASTEXITCODE) { throw "导出 $mode 失败" }
+    & $python -B -X utf8 -m missions.verify_echo --fronts $mode
+    if ($LASTEXITCODE) { throw "校验 $mode 失败" }
+}
+~~~
+
+1. **拆分所属方。** `owner_at` 按预览横坐标将苏军对象分给西岸 `Arabs`（u < 62）、北岭 `Russians`、东岸 `Confederation`（u ≥ 100）。`command_for` 单独负责路点归属，西岸 0、14，东岸 3、15，北岭 16、17。建筑和初始单位用 House 名，触发器和编队用国家名。每方单独启动动作 3、13、74，按国家索引发指令，检查同盟、工厂、科技和 `NodeCount`。每方重建只取本方建筑。两岸另加建造厂，地图内 `NANRCT.Prerequisite=NACNST` 避免依赖北岭的唯一实验室。
+2. **分摊经济。** `depot_groups()` 每项为所属方、精炼仓类型、单次转交金额、固定仓数、全部坐标。三方基础钱按 3∶3∶4 分配，每方 1 座固定，普通和困难都加 1 座，困难再加 2 座。`PurifierBonus=50%` 全图共用。两岸用 `CAFARM02` 每次 3,000，北岭用 `CAFARM01` 每次 4,000。由于同类型共用规则，原村庄的 `CAFARM01` 换成 `CAHSE03`，防止误产生精炼收益。
+3. **隔离补车条件。** 不给初始矿车挂标签，不下 `HARV` 组队单，保留 `Harvest`、`Harvester=1` 和 `HarvestersPerRefinery=1`。移除三座敌后油井和占井指令，保留原位置的地形散布禁区。`IgnoreGlobalAITriggers` 控制[全局 AI 触发器](https://modenc.renegadeprojects.com/AITriggers)，不要据此断言游戏一定会补车。`AITriggerTypesEnable` 列表和地图自己定义的 `AITriggerTypes` 要分开统计。
+4. **追踪接战。** 只给两岸普通装甲和步兵队开 `AreTeamMembersRecruitable`，观察现有队员能否被调走。北岭每单 2 艘基洛夫，`Max=1` 限制同时存在的队数。首次越线时两翼各用动作 4 请求 3 辆犀牛，中路用动作 80 直接增援 2 辆天启，均不循环。用 `verify_support` 核查事件 1、格子、来源、所属方、脚本和动作类型。
+5. **验证对照。** `test_global_ai_pair` 逐字节核对只有 `IgnoreGlobalAITriggers=yes/no` 不同。`test_independent_bases` 核对三处产业和兵种，`test_damaged_fronts` 注入错误。两图在同一环境分别新开局，按[复测清单](../../snow-echo.md#ab-复测)记录两轮补车和卸矿，区分补员、寻路和开火。
+
 ### 排查滞留、占井与补车
 
-以下是南湾上轮实测问题对应的试验方案。`verify_production` 和 `verify_support` 只保证导出的指令、编组和对象一致。复测结果记入[关卡说明](../../snow-echo.md#大图实机复测)。
+以下是 `--large` 对应的试验方案。`verify_production` 和 `verify_support` 只保证导出的指令、编组和对象一致。复测结果记入[关卡说明](../../snow-echo.md#大图实机复测)。
 
-- **出厂不动。** 从 `Actions` 的动作 4 顺着 `TeamType → Script / TaskForce` 查下去。区分重工出口被挡、队伍等人、等路点和没有攻击目标。对照[小队脚本表](https://modenc.renegadeprojects.com/ScriptTypes/ScriptActions)，`0,0` 取消攻击，`0,1` 可选任意敌人。大图进攻队缩小编组，取消连续移动步骤，设置 `Full=no`、`Suicide=no`。磁能坦克、天启、基洛夫先用 `0,7`、`0,6`、`0,2`，后期袭击队先用 `0,3` 或 `0,9`，各自再接 `0,1`。专项目标仍存在时，队伍可能持续执行第一步。
+- **出厂不动。** 从 `Actions` 的动作 4 顺着 `TeamType → Script / TaskForce` 查下去。区分重工出口被挡、队伍等人、等路点和没有攻击目标。[ModEnc](https://modenc.renegadeprojects.com/ScriptTypes/ScriptActions) 把 `0,0` 列为取消攻击，[中文 AI 教程](https://ra2be.com/zh/blog/ai-tutorial.html) 有不同解释，《挑战》也大量使用该指令。不能单凭它认定滞留原因。南湾采用 `0,1` 选择任意敌人。大图进攻队缩小编组，取消连续移动步骤，设置 `Full=no`、`Suicide=no`。磁能坦克、天启、基洛夫先用 `0,7`、`0,6`、`0,2`，后期袭击队先用 `0,3` 或 `0,9`，各自再接 `0,1`。专项目标仍存在时，队伍可能持续执行第一步。
 - **基洛夫。** `ZEP` 独立成队，`Max=1`，不经过地面路点。试用 [CanPassiveAquire](https://modenc.renegadeprojects.com/CanPassiveAquire) 和 [OpportunityFire](https://modenc.renegadeprojects.com/OpportunityFire)。分别看离厂、飞行中投弹和对建筑轰炸，不能由两个开关推断会攻击所有路过的地面单位。
 - **占井。** 苏军使用 `SENGINEER` 单独成队。`OnlyTargetHouseEnemy=no`，路点直接取中立 `CAOILD` 的建筑坐标，脚本 `1,路点号`。检查出兵、寻路、进入和所有权变化。当前每井只下单一次，没有脚本直接转交。
 - **补车。** 尝试 [IQ 的 Harvester](https://modenc.renegadeprojects.com/Harvester) 和 [HarvestersPerRefinery](https://modenc.renegadeprojects.com/HarvestersPerRefinery)。另用 `TriggerIds` 为初始 `HARV` 各留一个标签，写入 `Units` 第 8 字段，事件 48 后用动作 4 请求一辆，优先级 10。红警 2 的采矿指令用 `11,10`，与泰伯利亚之日的编号不同。参考[采矿脚本的回厂风险](https://ra2map.github.io/posts/ts-platform-ai-tutorial)，一定要看到新车卸矿并继续出发。二次损失没有预置标签，需要单测原生补造。
 - **越线。** 从 `GrandBay.alarm_lines` 取各路段，过滤树木、占地和不可通行格。`CellTags` 从格子编码指向 `Tags`，再关联事件 1。进入方索引取自 `Countries` 中的盟军，动作 4 的组队方是苏军。一段共用一个单次触发器。冰面 `ice` 也要覆盖，避开有初始守军的格子。`verify_support` 临时封住警戒格，允许斜走并忽略移动单位，检查从南湾入口是否还能到达任一补防点。用 `苏军据点.png` 核对三条橙线是否覆盖各路，再从存档分别通过，观察两辆天启能否到达和接战。
 
 ### 三档经济与测试
+
+以下为 `--large` 的单基地规则。三线反击按上方对照实验分摊预算。
 
 - `GrandBay.production.depots` 用地图局部规则给八座 `CAFARM02` 增加精炼功能。该类型只用于本关精炼仓。前两座预置为苏军，后六座初始中立，每座独占一个一次性标签。`place_depots` 在布局阶段经 `TriggerIds` 预留编号，`register_depots` 使用同一批编号，避免重置分配器。
 - 按[触发器难度位](https://modenc.renegadeprojects.com/Triggers)的简单、中等、困难顺序，两个 `0,1,1`、四个 `0,0,1`。事件 13 在 0 时通过[动作 14](https://modenc.renegadeprojects.com/Actions_%28maps%29/RA2YR)转交对应建筑。每座用 `ProduceCashStartup=5000`，关闭周期产钱。玩家开局 8,000，苏军基础 20,000，预期转交 0 / 2 / 6 座，参考[任务难度控制](https://ra2map.com/posts/difficulty-control)。

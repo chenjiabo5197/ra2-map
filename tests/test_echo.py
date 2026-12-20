@@ -6,6 +6,7 @@ import unittest
 
 from missions.snow_echo import OUTPUT_ROOT, Mission, generate, W, H, LOCAL, xy
 from missions.grand_bay import GrandBay
+from missions.fronts import Fronts, GlobalFronts
 from missions.probe_echo import candidates, trial
 from missions.south_bay import SouthBay
 from missions.verify_echo import verify, groups
@@ -189,6 +190,68 @@ class EchoTest(unittest.TestCase):
         self.assertEqual(counts['NAHAND'],1+sum(n=='NAHAND' for n,_,_ in
                                                  [*base.defenses,*base.outposts]))
         self.assertNotIn(site,GrandBay.outposts)
+
+    def test_global_ai_pair(self):
+        generate(self.path,Fronts)
+        first = self.path.read_bytes()
+        m,paths,times = verify(self.path,fronts='A')
+        self.assertEqual(sorted(times),[r[0] for r in GrandBay.waves])
+        self.assertEqual(len(paths),6)
+        self.assertEqual(len(m.overlay),1511)
+        generate(self.path,GlobalFronts)
+        verify(self.path,fronts='B')
+        self.assertEqual(first.count(b'IgnoreGlobalAITriggers=yes'),1)
+        self.assertEqual(self.path.read_bytes(),first.replace(
+            b'IgnoreGlobalAITriggers=yes',b'IgnoreGlobalAITriggers=no'))
+
+    def test_independent_bases(self):
+        generate(self.path,Fronts)
+        m = ml.Map(self.path)
+        sec = lambda name: dict(ml.entries(m.sec[name]))
+        countries = ['Arabs','Confederation','Russians']
+        for place,owner in enumerate(countries):
+            house = owner+' House'
+            counts = Counter(n for _,h,n,p,f in m.objects if h==house)
+            self.assertEqual((counts['NACNST'],counts['NANRCT'],counts['NAREFN']),(1,1,2))
+            self.assertEqual((counts['NAWEAP'],counts['HARV']),[(2,3),(2,3),(3,2)][place])
+            self.assertEqual(sec(house)['Credits'],['60','60','80'][place])
+            self.assertEqual(sec(house)['NodeCount'],['11','11','16'][place])
+            self.assertEqual(set(sec(house)['Allies'].split(',')),{c+' House' for c in countries})
+        teams = {sec(k)['Name']:sec(k) for k in sec('TeamTypes').values()}
+        self.assertEqual({n for n,t in teams.items() if t['AreTeamMembersRecruitable']=='yes'},
+                         {'West armor','East armor','West infantry','East infantry'})
+        self.assertEqual(sec(teams['North air']['TaskForce'])['0'],'2,ZEP')
+        self.assertEqual(teams['North air']['House'],'Russians')
+        triggers = sec('Triggers')
+        actions = sec('Actions')
+        for wp,side,op in [(14,'Arabs','4'),(15,'Confederation','4'),(17,'Russians','80')]:
+            key, = [k for k,v in triggers.items() if v.split(',')[2]==f'Intercept {wp}']
+            self.assertEqual(triggers[key].split(',')[0],side)
+            self.assertEqual(groups(actions[key],8)[0][0],op)
+        self.assertEqual(sum(n=='CAOILD' for _,_,n,_,_ in m.objects),6)
+        self.assertFalse(any(f[7]!='None' for _,_,n,_,f in m.objects if n=='HARV'))
+
+    def test_damaged_fronts(self):
+        generate(self.path,Fronts)
+        data = self.path.read_bytes()
+        for old,new,expected in [
+                (b'IgnoreGlobalAITriggers=yes',b'IgnoreGlobalAITriggers=no','global AI mode'),
+                (b'Allies=Russians House,Arabs House,Confederation House',
+                 b'Allies=Russians House','incorrect Soviet alliance'),
+                (b'Allies=Alliance House',b'Allies=Alliance House,Arabs House','wrong player alliance'),
+                (b'Color=Orange',b'Color=DarkRed','wrong Soviet color'),
+                (b'ProduceCashStartup=3000',b'ProduceCashStartup=5000','ore depot rules'),
+                (b'1,14,0,6,0,0,0,0,A',b'1,14,0,8,0,0,0,0,A','depot transfer'),
+                (b'Name=West armor\nHouse=Arabs',b'Name=West armor\nHouse=Russians','factory recruitment'),
+                (b'AreTeamMembersRecruitable=yes',b'AreTeamMembersRecruitable=no','factory recruitment'),
+                (b'0=2,ZEP',b'0=1,ZEP','assault composition'),
+                (b'Prerequisite=NACNST',b'Prerequisite=NATECH,NACNST','reactor rebuild dependency'),
+                (b',Harvest,None',b',Harvest,02000070','miner loss tags')]:
+            with self.subTest(rule=old):
+                self.assertTrue(old in data)
+                self.path.write_bytes(data.replace(old,new,1))
+                with self.assertRaisesRegex(ValueError,expected):
+                    verify(self.path,fronts='A')
 
     def test_production_and_reactor_timing(self):
         """Trace exported orders, not engine travel or factory completion times."""

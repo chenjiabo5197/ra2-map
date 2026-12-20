@@ -5,8 +5,8 @@ from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .snow_echo import FOUNDATIONS, RED, box
-from .registry import select
+from .snow_echo import FOUNDATIONS, box
+from .registry import add_modes, select
 from .verify_echo import checked_generate
 
 SUPPORT = {'NACNST','NAREFN','NADEPT','NAHAND','NAWEAP','NARADR','NAFLAK','NALASR','TESLA'}
@@ -36,21 +36,19 @@ def trial(variant, additions):
     with TemporaryDirectory() as folder:
         path = Path(folder)/'all01t.map'
         data,paths,_ = checked_generate(path,Trial)
-        counts = Counter(n for k,h,n,_,_ in data.objects if k=='Structures' and h==RED+' House')
+        counts = Counter(n for k,h,n,_,_ in data.objects if k=='Structures' and h in {c+' House' for c in variant.enemy_countries})
         return counts,len(paths)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument('--large',action='store_true',help='large South Bay')
-    modes.add_argument('--defense',action='store_true',help='small South Bay')
+    add_modes(parser)
     parser.add_argument('--add',nargs=3,action='append',default=[],metavar=('ID','U','V'),
                         help='try one or more Soviet buildings together, in preview coordinates')
     parser.add_argument('--suggest',nargs=3,metavar=('ID','U','V'),
                         help='list nearby empty sites only, without route checks')
     args = parser.parse_args()
-    variant = select(defense=args.defense, large=args.large).cls
+    variant = select(defense=args.defense, large=args.large, fronts=args.fronts).cls
 
     def site(row):
         name,u,v = row

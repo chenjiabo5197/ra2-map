@@ -26,6 +26,9 @@ class GrandBay(Mission):
     # Reactor losses count toward victory. The economy and engine control production.
     cut_supply = False
     reveal = SouthBay.reveal
+    scripted_miners = True
+    # Force and delivery method on first entry. True selects a one-shot reinforcement.
+    intercepts = {wp:(((2,'APOC'),),False) for wp in (14,15,17)}
     oil_targets = {18:(21,57),19:(151,54),20:(100,26)}
     # One alarm per northern approach, beyond the opening defensive perimeter.
     alarm_lines = ((14,36,57,72),(15,116,140,72),(17,73,93,74))
@@ -209,9 +212,11 @@ class GrandBay(Mission):
             if not self.available(p) or p in self.trees or p in self.ore:
                 raise ValueError(f'blocked ore drill at {u,v}')
             self.trees[p] = 'TIBTRE01'
-        self.miner_start = self.ids.claim_block(len(self.miners),'Initial miner losses',70)
+        if self.scripted_miners:
+            self.miner_start = self.ids.claim_block(len(self.miners),'Initial miner losses',70)
         for i,(u,v) in enumerate(self.miners):
-            self.unit(RED,'HARV',u,v,task='Harvest',tag=f'0200{self.miner_start+i:04d}')
+            tag = f'0200{self.miner_start+i:04d}' if self.scripted_miners else 'None'
+            self.unit(RED,'HARV',u,v,task='Harvest',tag=tag)
         for name,u,v in self.reserve_armor:
             self.unit(RED,name,u,v)
         for i,(u,v) in enumerate(self.sentries):

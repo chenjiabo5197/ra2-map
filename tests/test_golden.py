@@ -1,4 +1,4 @@
-"""Byte-for-byte regression hashes for the three shipped variants.
+"""Byte-for-byte regression hashes for all shipped variants.
 
 Any refactor that changes generated map content (layout, objects, triggers,
 overlay, compression output) must update these hashes deliberately.
@@ -16,6 +16,8 @@ from missions.south_bay import SouthBay
 GOLDEN = {
     'default': ('f86547489e7b1ce7a1e3f04c45817532105e30fde3b18dfa78074a792033a5c4', 130779),
     'defense': ('1daabce19de47dc0bee3625ff878b8b8c025da463af76e29e2d4fbe559de87d5', 132617),
+    'fronts': ('160f59e5a94b87f36058ae754b1118a5cc1ad27ecb3f381ce1eab0e9917b7147', 503480),
+    'fronts-global': ('df852037cc808166be39b6a3374385be66758070b3ff941ac52e98c35c392f47', 503479),
     'large': ('4a642f24e921a37fa8eae0ad2d1c54a8e26795d41b7857a78567c74d8e4ff430', 505016),
 }
 
@@ -24,6 +26,9 @@ class GoldenTest(unittest.TestCase):
     def test_variant_selection(self):
         self.assertEqual([select().key, select(defense=True).key, select(large=True).key],
                          ['default','defense','large'])
+        self.assertEqual([select(fronts=x).key for x in ('A','B')],['fronts','fronts-global'])
+        with self.assertRaises(ValueError):
+            select(fronts='A',large=True)
         self.assertEqual(len({spec.out for spec in VARIANTS.values()}), len(VARIANTS))
         for key,spec in VARIANTS.items():
             self.assertEqual(key, spec.key)

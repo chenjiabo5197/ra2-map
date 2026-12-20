@@ -65,6 +65,18 @@ class Mission:
     # Optional Soviet structures added on vacant cells after ore and tree placement.
     outposts = ()
     production = None
+    enemy_countries = (RED,)
+    ignore_global_ai = True
+    reactor_rules = 'Capturable=no\nUnsellable=yes'
+
+    @classmethod
+    def command_for(cls, waypoint):
+        return RED
+
+    @classmethod
+    def owner_at(cls, side, u):
+        return side
+
     tree_density, scattered = .39, .015
     points = POINTS
     credits = 60
@@ -250,6 +262,7 @@ class Mission:
         return x,y,w,h
 
     def structure(self, house, name, u, v, tag='None'):
+        house = self.owner_at(house,u)
         x,y,w,h = self.foundation(name,u,v)
         self.busy.update(box(x,y,w,h))
         self.buildings.append(f'{house} House,{name},256,{x},{y},64,{tag},1,0,1,0,0,None,None,None,0,0')
@@ -288,6 +301,7 @@ class Mission:
             raise ValueError(f'unit {name} at {u,v} blocked {self.tiles.get(p)}')
         self.busy.add(p)
         x,y = p
+        side = self.owner_at(side,u)
         facing = 32 if side==BLUE else 144
         task = task or ('Guard' if side==BLUE else 'Area Guard')
         head = f'{side} House,{name},256,{x},{y}'
@@ -403,7 +417,7 @@ class Mission:
             attack = '0,1' if self.production else '0,0'
             orders.append('5,1' if friendly else attack)
             self.sections[sc] = lines(orders)+f'\nName={label}'
-            side = BLUE if friendly else RED
+            side = BLUE if friendly else self.command_for(start)
             self.sections[team] = kv(dict(Name=label,House=side,Script=sc,TaskForce=tf,Waypoint=wp,
                 Max=1,Full=full,Group=-1,Priority=5,TechLevel=0,VeteranLevel=1,Aggressive='yes',
                 Autocreate='no',Prebuild='no',Recruiter='no',Reinforce='no',Suicide='no',
@@ -430,7 +444,7 @@ class Mission:
 
     rebuild_order = ('NANRCT','NACNST','NAWEAP','NAHAND','NAREFN','NADEPT','NARADR')
 
-    def rebuild_nodes(self):
+    def rebuild_nodes(self, country=RED):
         """Base-plan nodes for engine-driven rebuilding of key Soviet buildings.
 
         Coordinates are the raw top-left XY already used in [Structures]. The
@@ -439,12 +453,20 @@ class Mission:
         lab and defensive towers are excluded so capture and player pushes hold.
         """
         red = [row.split(',') for row in self.buildings
-               if row.startswith(RED+' House,')]
+               if row.startswith(country+' House,')]
         rank = {name:i for i,name in enumerate(self.rebuild_order)}
         sites = [(rank[row[1]],row[1],int(row[3]),int(row[4])) for row in red
                  if row[1] in rank]
         sites.sort()
         return [(name,x,y) for _,name,x,y in sites]
+
+    def configure_enemy(self, country, data):
+        data.update(Color='DarkRed',Credits=30)
+        if self.production:
+            data.update(IQ=self.production.iq,Credits=self.production.credits)
+            nodes = self.rebuild_nodes(country)
+            data['NodeCount'] = str(len(nodes))
+            data.update({f'{i:03d}':f'{name},{x},{y}' for i,(name,x,y) in enumerate(nodes)})
 
     def check_sections(self):
         """Fail before writing if trigger ids or their references are inconsistent."""
@@ -473,22 +495,12 @@ class Mission:
                     data.update(NodeCount=0,Allies=item,Credits=0,IQ=0,PlayerControl='no')
                     if item==BLUE+' House':
                         data.update(Credits=self.credits,Color='DarkBlue',PlayerControl='yes',IQ=1)
-                    if item==RED+' House':
-                        data.update(Color='DarkRed',Credits=30)
-                        if self.production:
-                            data.update(IQ=self.production.iq,Credits=self.production.credits)
-                            # Base-plan nodes let the engine rebuild destroyed buildings in
-                            # priority order, honoring prerequisites and a single build queue.
-                            # Reactors first so a blackout restores power; defense towers are
-                            # omitted so the player can still break through.
-                            nodes = self.rebuild_nodes()
-                            data['NodeCount'] = str(len(nodes))
-                            data.update({f'{i:03d}':f'{name},{x},{y}'
-                                         for i,(name,x,y) in enumerate(nodes)})
+                    if data['Country'] in self.enemy_countries:
+                        self.configure_enemy(data['Country'],data)
                 self.sections[item] = kv(data)
         basic = dict(ml.entries(src['Basic']))
         basic.update(Name='all01',Player=BLUE+' House',NextScenario='',EndOfGame='yes',
-                     IgnoreGlobalAITriggers='yes',FreeRadar='yes')
+                     IgnoreGlobalAITriggers='yes' if self.ignore_global_ai else 'no',FreeRadar='yes')
         light = dict(ml.entries(src['Lighting']))
         light.update(Ambient='0.92',Red='0.98',Green='1.00',Blue='1.04',Level='0.016')
         variables = ['WestOffline,0','EastOffline,0','NorthOffline,0']
@@ -496,7 +508,7 @@ class Mission:
             variables.append('AlliedLabSeen,0')
         self.sections.update(Basic=kv(basic),Map=f'Size=0,0,{self.width},{self.height}\nTheater=SNOW\nLocalSize='+','.join(map(str,self.local)),
              Lighting=kv(light),SpecialFlags=src['SpecialFlags'],Preview='',PreviewPack='',
-             NANRCT='Capturable=no\nUnsellable=yes',NATECH='Capturable=yes\nUnsellable=yes',
+             NANRCT=self.reactor_rules,NATECH='Capturable=yes\nUnsellable=yes',
              Structures=lines(self.buildings),Units=lines(self.units),Infantry=lines(self.troops),
              Terrain=kv({ml.code(k):v for k,v in self.trees.items()}),
              Waypoints=kv({k:ml.code(xy(*p,self.width)) for k,p in self.points.items()}),

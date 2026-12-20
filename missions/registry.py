@@ -6,7 +6,8 @@ Scope the keys by mission before registering another campaign level.
 from dataclasses import dataclass
 from pathlib import Path
 
-from .snow_echo import Mission, OUT as DEFAULT_OUT
+from .snow_echo import Mission, OUTPUT_ROOT, OUT as DEFAULT_OUT
+from .fronts import Fronts, GlobalFronts
 from .south_bay import SouthBay, OUT as DEFENSE_OUT
 from .grand_bay import GrandBay, OUT as LARGE_OUT
 
@@ -24,11 +25,24 @@ VARIANTS = {
     'default': Variant('default', Mission, DEFAULT_OUT, False, False),
     'defense': Variant('defense', SouthBay, DEFENSE_OUT, True, False),
     'large': Variant('large', GrandBay, LARGE_OUT, True, True),
+    'fronts': Variant('fronts', Fronts, OUTPUT_ROOT/'01-雪原回声-三线反击-A', True, True),
+    'fronts-global': Variant('fronts-global', GlobalFronts, OUTPUT_ROOT/'01-雪原回声-三线反击-B', True, True),
 }
 
 
-def select(*, large=False, defense=False):
+def add_modes(parser):
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--large',action='store_true',help='original large South Bay')
+    modes.add_argument('--defense',action='store_true',help='small South Bay')
+    modes.add_argument('--fronts',choices=('A','B'),help='three bases, global AI off (A) or on (B)')
+
+
+def select(*, large=False, defense=False, fronts=None):
     """Resolve CLI flags to a variant; --large implies the defensive profile."""
+    if fronts is not None:
+        if fronts not in ('A','B') or large or defense:
+            raise ValueError('choose --fronts A or --fronts B alone')
+        return VARIANTS['fronts' if fronts=='A' else 'fronts-global']
     if large:
         return VARIANTS['large']
     if defense:

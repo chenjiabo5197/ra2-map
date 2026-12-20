@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 from ra2map import maplib as ml, render_minimap as rm
 from .snow_echo import FOUNDATIONS, Mission, box
-from .registry import select
+from .registry import add_modes, select
 from .verify_echo import checked_generate, around, wide_track
 
 INK = '#102637'
@@ -70,7 +70,15 @@ def road_path(m, nodes):
     return path
 
 
-def board(m, paths, times, *, defense=False):
+def trial_label(m):
+    # Read the switch from the artifact that is being drawn.
+    basic = dict(ml.entries(m.sec['Basic']))
+    if basic['IgnoreGlobalAITriggers']=='yes':
+        return '三线反击  A    /    屏蔽全局 AI 触发器'
+    return '三线反击  B    /    允许全局 AI 触发器'
+
+
+def board(m, paths, times, *, defense=False, fronts=None):
     scale=1092//m.local[2]
     large = m.w > Mission.width
     terrain = rm.render(m,scale,local=True)
@@ -91,7 +99,9 @@ def board(m, paths, times, *, defense=False):
     label(ox+26,38,'雪原回声',52,WHITE,True)
     label(ox+278,46,'盟军第 01 关    /    南湾防线' if defense else '盟军战役    /    第 01 关',23,'#bcdae6',True)
     subtitle = '防守反击版    ·    SOUTH BAY' if defense else 'OPERATION   SNOW ECHO'
-    label(ox+278,80,'大地图防守反击版    ·    SOUTH BAY' if large else subtitle,15,'#7eb9cb',True)
+    if large:
+        subtitle = trial_label(m) if fronts else '大地图防守反击版    ·    SOUTH BAY'
+    label(ox+278,80,subtitle,15,'#7eb9cb',True)
     label(right,48,'北  ↑',23,WHITE,True,'rt')
     label(right,82,f'SNOW     /     {m.w} × {m.h}',15,MUTED,True,'rt')
     page.paste(terrain,(ox,oy))
@@ -138,10 +148,10 @@ def board(m, paths, times, *, defense=False):
 
     objectives={fields[6]:rm.center(p,name) for kind,house,name,p,fields in m.objects
                 if kind=='Structures' and fields[6]!='None'}
-    callout(objectives['02000000'],-167 if large else -194,-83,'01  西岸反应堆',RED)
-    callout(objectives['02000001'],-28,-105,'02  东岸反应堆',RED)
+    callout(objectives['02000000'],-167 if large else -194,-83,'01  西岸反应堆','#a8540a' if fronts else RED)
+    callout(objectives['02000001'],-28,-105,'02  东岸反应堆','#823d98' if fronts else RED)
     callout(objectives['02000002'],-206,-57,'03  北岭反应堆',RED)
-    callout(objectives['02000003'],34,-80,'04  作战实验室','#694081')
+    callout(objectives['02000003'],34,-80,'04  作战实验室',RED if fronts else '#694081')
     if defense:
         callout(m.wp[6],-228,-30,'唯一陆路入口',BLUE)
         callout(m.wp[12],116 if large else 162,20 if large else 1,'反击援军','#00665d')
@@ -171,7 +181,12 @@ def board(m, paths, times, *, defense=False):
             label(left,oy+249,'派工程师占领西南油井，',20)
             label(left,oy+283,'在后方采矿、补电、集结坦克。',20)
         section(oy+360,'02','转入反击')
-        if large:
+        if fronts:
+            label(left,oy+427,f'守住 {len(times)} 波，留意两翼装甲',21,WHITE,True)
+            label(left,oy+472,'中路首次越线，会引来两辆天启。',20)
+            label(left,oy+506,'拆北岭重工可削弱后续空袭。',20)
+            label(left,oy+540,'反应堆可重建，摧毁记录保留。',20)
+        elif large:
             label(left,oy+427,f'守住 {len(times)} 波后，迎击步兵和重装甲',21,WHITE,True)
             label(left,oy+472,'光棱和灰熊从南侧增援，趁机出击。',20)
             label(left,oy+506,'截矿、拆重工，拖慢敌军补给。',20)
@@ -202,6 +217,9 @@ def board(m, paths, times, *, defense=False):
         x,y=left+14+col*188,oy+774+row*58
         if shape=='diamond':
             d.polygon([(x-13,y),(x,y-13),(x+13,y),(x,y+13)],fill,WHITE,1)
+        elif shape=='allies':
+            for dx,house in [(-10,'Arabs'),(0,'Russians'),(10,'Confederation')]:
+                d.ellipse((x+dx-7,y-7,x+dx+7,y+7),rm.HOUSES[house],WHITE,1)
         elif shape=='circle':
             d.ellipse((x-10,y-10,x+10,y+10),fill,WHITE,2)
         elif shape=='pine':
@@ -210,13 +228,14 @@ def board(m, paths, times, *, defense=False):
             d.rectangle((x-12,y-10,x+12,y+10),fill)
         label(x+26,y-1,text,20,WHITE,False,'lm')
     for n,(fill,text,shape) in enumerate([
-            ('#087fce','盟军','circle'),('#d43934','苏军','circle'),
+            ('#087fce','盟军','circle'),('#d43934','苏军','allies' if fronts else 'circle'),
             ('#b6701f','科技建筑','diamond'),('#766b62','民房','diamond'),
             ('#edb12a','金矿','diamond'),('#b746ab','宝石','diamond'),
             ('#61808e','高地崖壁','box'),('#56a890','树林','pine'),
             ('#287ca8','水面','box'),('#80b5c9','岸线','box')]):
         key(n%2,n//2,fill,text,shape)
-    label(left,oy+1077,'红色虚线按增援路点示意进攻方向。',19,MUTED)
+    note = '西岸为橙，东岸为紫，北岭为红。' if fronts else '红色虚线按增援路点示意进攻方向。'
+    label(left,oy+1077,note,19,MUTED)
     label(ox,oy+h+26,f'可玩范围  {m.local[2]} × {m.local[3]}     /     位置来自地图文件，图标和地貌配色为示意。',17,MUTED)
     label(page.width-34,oy+h+26,'静态预览    /    待游戏实测',17,MUTED,True,'rt')
     return page
@@ -296,7 +315,7 @@ def defense_detail(m):
     return page
 
 
-def enemy_detail(m):
+def enemy_detail(m, *, fronts=None):
     """Show every northern Soviet structure. Counts and positions come from the saved map."""
     keys = {
         'NANRCT':('核','反应堆'), 'NATECH':('研','实验室'), 'NACNST':('建','建造厂'),
@@ -304,19 +323,22 @@ def enemy_detail(m):
         'NADEPT':('修','维修厂'), 'NARADR':('雷','雷达'), 'NALASR':('哨','哨戒炮'),
         'NAFLAK':('空','防空炮'), 'TESLA':('磁','磁暴线圈'), 'CAFARM02':('仓','精炼仓'),
     }
-    posts = [(name,rm.center(p,name)) for k,house,name,p,_ in m.objects
-             if k=='Structures' and house=='Russians House']
-    conditional = [('CAFARM02',p) for k,h,n,p,_ in m.objects
-                   if k=='Structures' and h=='Neutral House' and n=='CAFARM02']
-    counts = Counter(name for name,p in posts)
-    miners = [p for _,house,name,p,_ in m.objects if house=='Russians House' and name=='HARV']
+    colors = {'Arabs House':'#a8540a','Russians House':'#ac292e','Confederation House':'#823d98'}
+    def icon(name):
+        return 'CAFARM02' if fronts and name=='CAFARM01' else name
+    posts = [(icon(n),rm.center(p,n),h) for k,h,n,p,_ in m.objects
+             if k=='Structures' and h in colors]
+    conditional = [(icon(n),rm.center(p,n)) for k,h,n,p,_ in m.objects
+                   if k=='Structures' and h=='Neutral House' and icon(n)=='CAFARM02']
+    counts = Counter(name for name,p,h in posts)
+    miners = [p for _,house,name,p,_ in m.objects if house in colors and name=='HARV']
     drills = [p for p,n in m.terrain.items() if n=='TIBTRE01']
     rallies = [m.wp[i] for i in (14,15,16,17)]
     north = copy(m)
     left,top,width,_ = m.local
-    derricks = [m.wp[i] for i in (18,19,20)]
+    derricks = [m.wp[i] for i in (18,19,20) if i in m.wp]
     alarms = [ml.cell(cell) for cell,_ in ml.entries(m.sec['CellTags'])]
-    visible = [p for _,p in posts]+derricks+alarms
+    visible = [p for _,p,_ in posts]+derricks+alarms
     bottom = int(max(ml.project(*p,m.w)[1] for p in visible))+5
     north.local = left,top,width,bottom-top
     scale = 11
@@ -326,14 +348,17 @@ def enemy_detail(m):
     page.paste(area,(32,110))
     draw = ImageDraw.Draw(page)
     draw.text((34,28),'北部苏军据点',WHITE,font(42,True))
-    draw.text((353,51),'雪原回声    /    南湾防线    ·    机动反击测试版',MUTED,font(21,True))
+    title = trial_label(m) if fronts else '雪原回声    /    南湾防线    ·    机动反击测试版'
+    draw.text((353,51),title,MUTED,font(21,True))
     draw.text((w+30,49),f'固定苏军建筑  {len(posts)} 座     /     武装矿车  {len(miners)} 辆     /     补防点  {len(rallies)} 处',
               GOLD,font(24,True),anchor='rt')
 
-    def badge(name,x,y,optional=False):
+    def badge(name,x,y,optional=False,owner=None):
         c = ('#637b89' if optional else '#156457' if name=='CAFARM02' else
              '#973266' if name=='NATECH' else '#a32b26' if name=='NANRCT' else
              '#733434' if name in rm.DEFENSE else '#b63f31')
+        if fronts and owner and name!='CAFARM02':
+            c = colors[owner]
         r = 10 if name in rm.DEFENSE or name=='CAFARM02' else 14
         draw.rounded_rectangle((x-r,y-r,x+r,y+r),5,c,WHITE,2)
         draw.text((x,y-1),keys[name][0],WHITE,font(14 if r==10 else 19,True),anchor='mm')
@@ -347,9 +372,9 @@ def enemy_detail(m):
         x,y = x+32,y+110
         draw.ellipse((x-14,y-14,x+14,y+14),GOLD,INK,2)
         draw.text((x,y-1),'井',INK,font(19,True),anchor='mm')
-    for name,p in posts:
+    for name,p,owner in posts:
         x,y = rm.pixels(north,p,scale,True)
-        badge(name,x+32,y+110)
+        badge(name,x+32,y+110,owner=owner)
     for name,p in conditional:
         x,y = rm.pixels(north,p,scale,True)
         badge(name,x+32,y+110,optional=True)
@@ -358,22 +383,23 @@ def enemy_detail(m):
         badge(name,x,y)
         extra = f'  +  {len(conditional)} 处可启用' if name=='CAFARM02' else ''
         draw.text((x+26,y-1),f'{title}  ×  {counts[name]}{extra}',WHITE,font(20),anchor='lm')
-    def symbol(x,y,fill,r):
-        draw.ellipse((x-r,y-r,x+r,y+r),fill,WHITE,2)
-        draw.ellipse((x-2,y-2,x+2,y+2),WHITE)
+    def symbol(x,y,fill,r,outline):
+        draw.ellipse((x-r,y-r,x+r,y+r),fill,outline,2)
+        draw.ellipse((x-2,y-2,x+2,y+2),outline)
 
     draw.line((32,h+251,w+32,h+251),'#36556a',2)
-    for i,(sites,title,col,radius) in enumerate([
-            (miners,'武装矿车','#9e5900',6), (drills,'采矿钻井','#176754',9),
-            (rallies,'补防集结点','#373494',11)]):
+    for i,(sites,title,col,radius,outline) in enumerate([
+            (miners,'武装矿车','#ffcf52' if fronts else '#9e5900',6,INK if fronts else WHITE),
+            (drills,'采矿钻井','#176754',9,WHITE), (rallies,'补防集结点','#373494',11,WHITE)]):
         for p in sites:
             x,y = rm.pixels(north,p,scale,True)
-            symbol(x+32,y+110,col,radius)
+            symbol(x+32,y+110,col,radius,outline)
         x = 51+i*(w//6)
-        symbol(x,h+291,col,11)
+        symbol(x,h+291,col,11,outline)
         draw.text((x+26,h+290),f'{title}  ×  {len(sites)}',WHITE,font(21),anchor='lm')
-    draw.text((w+27,h+290),'金色「井」为占领目标    /    橙色为警戒线    /    灰仓按难度转交',
-              GOLD,font(21,True),anchor='rm')
+    legend = ('橙色网格为警戒线    /    绿仓固定启用    /    灰仓按难度转交' if fronts else
+              '金色「井」为占领目标    /    橙色为警戒线    /    灰仓按难度转交')
+    draw.text((w+27,h+290),legend,GOLD,font(21,True),anchor='rm')
     columns = [
         ('01    北岸警戒', '三路设防，工程师争夺油井', '首次越过每段橙线，苏军请求两辆天启拦截。',
          '反应堆可重建，摧毁后仍会下达进攻指令。'),
@@ -382,6 +408,18 @@ def enemy_detail(m):
         ('03    经济目标', '简单  /  中等  /  困难', '苏军启动金     20,000   /   30,000   /   50,000',
          '交矿倍率         1.5 倍    /    2 倍    /    3 倍   ·   待实测'),
     ]
+    if fronts:
+        def industry(owner):
+            names = Counter(n for _,h,n,p,_ in m.objects if h==owner)
+            return f"重工  {names['NAWEAP']}    /    矿厂  {names['NAREFN']}    /    武装矿车  {names['HARV']}"
+        columns = [
+            ('01    西岸    /    橙色', '装甲突击与截矿', industry('Arabs House'),
+             '犀牛与防空步兵出击，后期袭击矿车。'),
+            ('02    北岭    /    红色', '重装与空袭', industry('Russians House'),
+             '建盟军实验室后，最早在计时 1890 请求两艘基洛夫。'),
+            ('03    东岸    /    紫色', '磁爆步兵与装甲护航', industry('Confederation House'),
+             '越线时请求犀牛拦截，后期袭击电厂。'),
+        ]
     for i,(heading,subhead,one,two) in enumerate(columns):
         x,y = 32+i*(w+12)//3,h+330
         draw.rounded_rectangle((x,y,x+(w-24)//3,y+174),10,'#19394b')
@@ -392,19 +430,19 @@ def enemy_detail(m):
     return page
 
 
-def build(*, defense=False, large=False):
-    spec = select(large=large, defense=defense)
+def build(*, defense=False, large=False, fronts=None):
+    spec = select(large=large, defense=defense, fronts=fronts)
     folder, variant = spec.out, spec.cls
     folder.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         tmp = Path(temp)
         path = tmp/'all01t.map'
         data,paths,times = checked_generate(path,variant)
-        board(data,paths,times,defense=spec.defense).save(tmp/'作战简报.png')
+        board(data,paths,times,defense=spec.defense,fronts=fronts).save(tmp/'作战简报.png')
         if spec.defense:
             defense_detail(data).save(tmp/'南湾防线.png')
         if spec.large:
-            enemy_detail(data).save(tmp/'苏军据点.png')
+            enemy_detail(data,fronts=fronts).save(tmp/'苏军据点.png')
         rm.render(data,12,True).save(tmp/'preview.png')
         rm.render(data,12,True,terrain_only=True).save(tmp/'地形与资源.png')
         rm.render(data,6).save(tmp/'完整地图.png')
@@ -417,6 +455,5 @@ def build(*, defense=False, large=False):
 if __name__=='__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('--defense',action='store_true',help='build the separate South Bay variant')
-    parser.add_argument('--large',action='store_true',help='build large South Bay with a single entrance')
+    add_modes(parser)
     build(**vars(parser.parse_args()))
