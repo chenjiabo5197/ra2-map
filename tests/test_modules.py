@@ -1,5 +1,6 @@
 """A temporary new level exercises reusable features without importing either shipped map."""
 from contextlib import redirect_stdout
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,13 +8,16 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image
+from ra2map.maplib import cell
+from ra2map.terrain import wood_bridge
 from missions.build import main
-from missions.checks import sections
+from missions.checks import flood, inspect_layout, sections
 from missions.core import Campaign
 from missions.objectives import Objectives
-from missions.pipeline import checked_generate
+from missions.pipeline import checked_generate, verify
 from missions.production import Assault, Garrison, Production
-from missions.registry import MISSIONS, Variant
+from missions.registry import LAB, MISSIONS, Variant, for_class, variants
+from missions.trials import CASES, PADS, configure
 
 
 class Outpost(Campaign):
@@ -176,3 +180,112 @@ class ModulesTest(unittest.TestCase):
         team, = sec('TeamTypes').values()
         self.assertEqual(sec(team)['Full'],'no')
         self.assertEqual(sec(sec(team)['Script'])['0'],'3,1')
+
+
+class ProvingGroundTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.path = self.folder/LAB.filename
+
+    def test_same_field_and_player_for_every_setup(self):
+        self.assertEqual(LAB.filename,'all01t.map')
+        self.assertNotIn(LAB.out,{v.out for v in variants()})
+
+        def fixed(m):
+            return (m.w,m.h,m.local,m.wp,m.tiles,m.overlay,m.terrain,
+                    [obj for obj in m.objects if obj[1]!='Russians House'],
+                    sections(m)('Alliance House'))
+
+        base,_,_ = checked_generate(self.path,configure())
+        for case,extra in [*((case,()) for case in CASES), ('base',tuple(PADS))]:
+            with self.subTest(case=case,extra=extra):
+                cls = configure(case,extra)
+                self.assertEqual(for_class(cls).out,LAB.out)
+                m,routes,times = checked_generate(self.path,cls)
+                self.assertEqual(fixed(m),fixed(base))
+                self.assertFalse(routes or times)
+                self.assertEqual(sections(m)('Russians House')['NodeCount'],'0')
+                buildings = {n for k,h,n,_,_ in m.objects if k=='Structures' and h=='Russians House'}
+                self.assertEqual(buildings,{'NACNST','NANRCT',*CASES[case].buildings,*extra})
+
+    def test_single_response_and_no_carryover(self):
+        for case in ('miners','intercept','oil','base'):
+            with self.subTest(case=case):
+                m,_,_ = checked_generate(self.path,configure(case))
+                sec = sections(m)
+                self.assertEqual('CellTags' in m.sec,case=='intercept')
+                self.assertEqual(sum(n=='HARV' for _,_,n,_,_ in m.objects),2 if case=='miners' else 0)
+                self.assertEqual('IQ' in m.sec,case=='miners')
+                self.assertEqual(len(sec('TeamTypes')),{'oil':1,'intercept':2}.get(case,0))
+                losses = {k for k,a in sec('Actions').items() if a=='1,32,0,0,0,0,0,0,A'}
+                self.assertEqual(len(losses),2 if case=='miners' else 0)
+                if case=='miners':
+                    self.assertEqual(sec('General')['HarvestersPerRefinery'],'2')
+                    self.assertTrue(all(sec('Events')[k]=='1,13,0,60' for k in losses))
+                    attached = {sec('Tags')[f[7]].split(',')[2] for _,_,n,_,f in m.objects if n=='HARV'}
+                    self.assertEqual(attached,losses)
+                elif case=='oil':
+                    self.assertIn('1,13,0,10',sec('Events').values())
+                    team, = sec('TeamTypes').values()
+                    self.assertEqual(sec(sec(team)['Script'])['0'],'1,2')
+                elif case=='intercept':
+                    self.assertEqual(len(set(sec('CellTags').values())),1)
+                    self.assertEqual(len(sec('CellTags')),12)
+                    self.assertTrue({cell(k) for k in sec('CellTags')}<=configure().deck.keys())
+                    self.assertIn('1,1,0,1',sec('Events').values())
+                    team, = [sec(t) for t in sec('TeamTypes').values() if sec(t)['House']=='Alliance']
+                    self.assertEqual(sec(team['TaskForce'])['0'],'1,MTNK')
+                    script = sec(team['Script'])
+                    self.assertEqual([script[str(i)] for i in range(5)],['3,3','3,1','3,3','3,1','3,3'])
+
+    def test_only_crossing_is_a_three_lane_wood_bridge(self):
+        cls = configure('miners',PADS)
+        m,_,_ = checked_generate(self.path,cls)
+        layout = inspect_layout(m,sections(m),cls)
+        for x,tile in enumerate((94,74,75,76,77,74,75,76,77,74,75,92),46):
+            self.assertEqual([m.overlay[x,y] for y in (66,67,68)],[(tile,f) for f in range(3)])
+        for y in (66,67,68):
+            self.assertTrue(all((x,y) in layout.land-layout.occupied for x in range(43,61)))
+        self.assertIn(m.wp[1],flood(layout.land-layout.occupied,m.wp[20]))
+        self.assertNotIn(m.wp[1],flood(layout.land-cls.deck.keys(),m.wp[3],diagonal=True))
+        m.overlay[50,67] = (77,0)
+        with self.assertRaisesRegex(ValueError,'bridge overlay'):
+            cls.validator(m,LAB)
+        self.assertEqual(wood_bridge((1,2),(1,4))[2,3],(83,2))
+        with self.assertRaises(ValueError):
+            wood_bridge((1,2),(4,6))
+
+    def test_ready_to_observe_without_base_building(self):
+        for case,wp in [('base',98),('oil',21),('miners',4),('intercept',98)]:
+            with self.subTest(case=case):
+                m,_,_ = checked_generate(self.path,configure(case))
+                sec = sections(m)
+                self.assertEqual(sec('Alliance House')['Credits'],'160')
+                self.assertEqual(sec('Russians House')['Credits'],'400')
+                for diff in ('Easy','Hard'):
+                    self.assertEqual(sec('General')['CampaignMoneyDelta'+diff],'0')
+                self.assertEqual(sec('SpecialFlags')['DestroyableBridges'],'no')
+                opening, = [a for a in sec('Actions').values() if a.startswith('3,112,')]
+                self.assertTrue(opening.startswith(f'3,112,0,{wp},'))
+                self.assertTrue(opening.endswith(',16,0,0,0,0,0,0,A'))
+                own = [n for k,h,n,_,_ in m.objects if h=='Alliance House' and k=='Structures']
+                self.assertEqual([own.count(n) for n in ('GAPILL','ATESLA','GAPOWR')],[2,2,4])
+                self.assertEqual([f[6] for _,_,n,_,f in m.objects if n=='CMIN'],['Harvest'])
+
+    def test_lab_cli_reuses_one_output_and_checks_equipment(self):
+        with patch('missions.registry.LAB',replace(LAB,out=self.folder)), redirect_stdout(StringIO()):
+            main(['--lab','miners','--probe'])
+            self.assertFalse(list(self.folder.iterdir()))
+            main(['--lab','--ai','naweap','NAYARD'])
+            first = self.path.read_bytes()
+            main(['--lab','--ai','NAWEAP','NAYARD','--verify'])
+            self.assertEqual(first,self.path.read_bytes())
+            with self.assertRaisesRegex(ValueError,'wrong AI equipment'):
+                verify(self.path,configure())
+            main(['--lab'])
+            self.assertNotIn(b'NAWEAP',self.path.read_bytes())
+            self.assertEqual(list(self.folder.rglob('*.map')),[self.path])
+            with Image.open(self.folder/'作战简报.png') as chart:
+                chart.verify()

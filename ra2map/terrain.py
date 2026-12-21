@@ -16,6 +16,23 @@ def uv(p, width=W):
     return ml.project(*p, width)
 
 
+def wood_bridge(start, end):
+    """Intact low wooden bridge. Both endpoints are center cells on dry land in raw XY."""
+    x,y = start
+    dx,dy = end[0]-x,end[1]-y
+    if dx<0 or dy<0 or bool(dx)==bool(dy) or dx+dy<2:
+        raise ValueError('wood bridge needs a positive X or Y span with two ends')
+    first,plank,last = (94,74,92) if dx else (96,83,98)
+    deck = {}
+    for i in range(dx+dy+1):
+        tile = first if i==0 else last if i==dx+dy else plank+(i-1)%4
+        for frame in range(3):
+            offset = frame-1
+            p = (x+i,y+offset) if dx else (x+offset,y+i)
+            deck[p] = tile,frame
+    return deck
+
+
 def box(x, y, w, h):
     for j in range(y, y+h):
         for i in range(x, x+w):

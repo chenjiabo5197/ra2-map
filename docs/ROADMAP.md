@@ -10,6 +10,7 @@
 | 等距投影与保留半格的 PNG 渲染，支持 `--local`、`--viewport`、`--terrain-only` | [ra2map/render_minimap.py](../ra2map/render_minimap.py) | 预览输出与 [格式记录](skill/references/format-notes.md) |
 | 雪原湖岸、高地、公路、矿区、树林、建筑落位 | [地形](../ra2map/terrain.py)、[落位](../ra2map/placement.py)、[海军](../ra2map/naval.py) | `test_echo.py` 地形与通路 |
 | 盟军雪地关卡共享目标、波次、生产、经济、补防和拦截，统一试放、导出与只读校验 | [Campaign](../missions/core.py)、[命令](../missions/build.py)、[生成与校验](../missions/pipeline.py) | [模块组合测试](../tests/test_modules.py)，包括临时关卡的简报和命令 |
+| 通用试验场共用一张河道木桥小图，预置桥头防守和双倍开局资金。按需加装苏军建筑，单测补车、占井或过桥拦截 | [trials.py](../missions/trials.py) 和[使用说明](skill/references/editing.md#通用试验场) | `tests.test_modules.ProvingGroundTest` 检查桥面、通路、配置隔离、自动指令和单一输出。通桥、供电和自动操作待实测 |
 | 两关按编号注册，第一关六个版本，第二关独立默认版，目录和地图名分别解析 | [missions/registry.py](../missions/registry.py) | `tests/test_golden.py` 和 `tests/test_mission02.py` |
 | 第二关「海峡封锁」的海陆通路、母港保护、四目标、六波开局、双基地生产、海陆拦截和三档经济 | [mission02.py](../missions/mission02.py)、[build02.py](../missions/build02.py) | [verify02.py](../missions/verify02.py) 和 [test_mission02.py](../tests/test_mission02.py)，含 20 波扩容和航道阻塞 |
 | 两关七个版本的成品字节数和 SHA-256 回归 | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |

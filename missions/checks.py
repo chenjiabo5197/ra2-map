@@ -163,11 +163,19 @@ def inspect_layout(m,sec,cls):
     require(all(p in coords and m.inside(p) for p in (*m.terrain,*m.overlay,*m.wp.values())),
             'outside LocalSize')
     require(m.terrain.keys().isdisjoint(m.overlay),'tree on ore')
-    require(all((i==30 or 102<=i<=113) and 0<=f<=11 for i,f in m.overlay.values()),
+    require(cls.deck.items()<=m.overlay.items(),'missing or misaligned bridge overlay')
+    require(all((i==30 or 102<=i<=113) and 0<=f<=11 for p,(i,f) in m.overlay.items()
+                if p not in cls.deck),
             'resource encoding')
     flat = {p for p,t in m.tiles.items() if not t['level'] and m.inside(p)}
     sea = {p for p in flat if m.kind(p)=='water'}
     land = {p for p in flat if m.kind(p) not in ('water','cliff','shore')} - m.terrain.keys()
+    if cls.deck:
+        require(cls.deck.keys()<=flat and all(p in land if i in (92,94,96,98)
+                else m.kind(p) in ('water','shore') for p,(i,_) in cls.deck.items()),
+                'bridge ends must meet dry banks and the deck must span water')
+        land.update(cls.deck)
+        sea.difference_update(cls.deck)
     occupied = set()
     blocked = m.overlay.keys() | m.terrain.keys()
     buildings,units = [],[]

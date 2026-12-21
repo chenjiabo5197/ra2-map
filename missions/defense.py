@@ -63,7 +63,7 @@ def register_support(mission,offset,team,player):
             rally = mission.oil_rallies[wp]
             key = team(offset,order,rally,[f'1,{wp}'],civilian=True)
             offset += 1
-            trigger(oil_start+i,order.name,[(13,240+150*i)],
+            trigger(oil_start+i,order.name,[(13,mission.oil_first+150*i)],
                     [act(4,key,1,team_waypoint(rally))],owner=mission.command_for(rally))
 
     if mission.alarm_lines:
@@ -100,9 +100,13 @@ def register_intercepts(mission,offset,team,player):
         kinds = ('water',) if rally in mission.naval_alarms else ('snow','grass','road','concrete','ice')
         for p,tile in mission.tiles.items():
             x,y = ml.project(*p,mission.width)
-            if left<=x<=right and v<=y<v+2 and tile['level']==0 and \
-                    ml.terrain_kind(tile['index']) in kinds:
-                if p not in mission.busy and p not in mission.trees:
-                    cells[ml.code(p)] = f'0200{num:04d}'
+            if not (left<=x<=right and v<=y<v+2 and tile['level']==0):
+                continue
+            if p in mission.deck:
+                if rally in mission.naval_alarms:
+                    continue
+            elif ml.terrain_kind(tile['index']) not in kinds or p in mission.busy or p in mission.trees:
+                continue
+            cells[ml.code(p)] = f'0200{num:04d}'
     mission.sections['CellTags'] = kv(cells)
     return offset

@@ -53,6 +53,7 @@ def standard_checks(m,cls):
             require(sec('IQ').get('Harvester')=='1' and sec('General').get('HarvestersPerRefinery')==
                     str(cls.production.miners_per_refinery),'native miner replacement')
     verify_orders(m,sec,land,sea,cls)
+    return layout
 
 
 def verify(path,cls):
@@ -72,7 +73,7 @@ def checked_generate(path,cls):
     for_class(cls)
     built = generate(path,cls)
     data,paths,times = verify(path,cls)
-    require((data.tiles,data.overlay,data.terrain)==(built.tiles,built.ore,built.trees),
+    require((data.tiles,data.overlay,data.terrain)==(built.tiles,built.ore | built.deck,built.trees),
             'map round-trip mismatch')
     return data,paths,times
 
@@ -105,5 +106,5 @@ def publish(spec, *, output=None):
                 dest.parent.mkdir(exist_ok=True)
                 src.replace(dest)
     print(f'{folder} | {len(m.tiles)} tiles, {len(m.objects)} objects, '
-          f'{len(m.overlay)} resources, {len(paths)} scripted waves')
+          f'{len(m.overlay)-len(spec.cls.deck)} resources, {len(paths)} scripted waves')
     return folder/spec.filename

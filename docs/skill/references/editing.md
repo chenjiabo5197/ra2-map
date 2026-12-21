@@ -10,6 +10,26 @@
 
 用 `python -m unittest tests.test_modules -v` 测试各组件组合，`python -m unittest tests.test_golden -v` 遍历注册表、读回地图并比较字节数和 SHA-256。新增地图时检查 [GOLDEN](../../../tests/test_golden.py) 的关卡编号和版本键。旧成品头两行注释按原样保留，第二关也带第一关的旧注释。判断任务编号请读 `[Basic] Name`。新地图可自定义 `header`。
 
+## 通用试验场
+
+单项实测共用一张 64 × 56 雪地小图。中间的河道通往东侧海域，唯一陆路是[三格宽木桥](format-notes.md#低木桥)。南岸预置两座机枪碉堡、两座光棱塔和四座电厂。玩家矿车开局采矿，北岸苏军常驻建造厂和核电厂。固定开局资金为玩家 16,000、苏军 40,000，关闭难度资金差额。每次只导出到 `新关卡/通用试验场/all01t.map`，同步更新简报和预览。
+
+~~~powershell
+python -m missions.build --lab                         # 恢复基础布置，无测试订单
+python -m missions.build --lab --ai NAHAND NAWEAP     # 只加兵营、重工
+python -m missions.build --lab miners                  # 自动销毁首批矿车，观察原生补造与卸矿
+python -m missions.build --lab oil                     # 兵营请求一名工程师占井
+python -m missions.build --lab intercept               # 盟军坦克自动往返，首次过桥请求三名动员兵
+~~~
+
+选择其中一条即可。末尾加 `--probe` 临时生成，已导出的图保持原样。用相同配置加 `--verify` 只读校验。换配置后需从盟军新战役重新开始，旧存档沿用原布置。测试结束可直接退出，或摧毁右上方核电厂。
+
+优先让玩家直接观察。开局用[动作 16 和 112](https://modenc.renegadeprojects.com/Actions_%28maps%29/RA2YR)显示全图并定位观察区。占井看兵营和油井。拦截看桥上 12 个警戒格共用的一次性触发器，盟军增援车按南岸、北岸、南岸、北岸、南岸行驶。若车辆未过桥，先查盟军小队是否执行移动脚本，再查苏军响应。
+
+补车测试中两辆起始矿车各有独立标签，在事件 13 参数 60 时用动作 32 销毁。可对照本地任务包 `058 / sov01t.map` 的载具定时销毁写法。没有额外的补造订单。确认新车卸矿后，手动击毁新车并撤回，继续看第二轮。实际销毁时刻、补造和卸矿仍待实测。
+
+扩展时先看 [trials.py](../../../missions/trials.py) 的 `PADS` 和 `CASES`，复用正式关卡的机制，每次只开启待测行为。用 `python -m unittest tests.test_modules.ProvingGroundTest -v` 检查桥面与通路、开局资金、底图一致、订单隔离和单一输出。实机通过后再进正式关卡检查联动。
+
 ## 第二关海峡封锁
 
 [配置](../../../missions/mission02.py)和[验收记录](../../strait-blockade.md)独立于南湾。通过 `select(mission=2)` 取得注册项。正式地图名为 `all02s.map`，同内容的盟军新战役入口放入 `独立试玩/all01t.map`。预览已有成品时仍用 `ra2map.render_minimap`，避免覆盖手改。

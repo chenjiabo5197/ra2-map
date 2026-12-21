@@ -214,8 +214,11 @@ def verify_orders(m,sec,home,sea,cls):
                     'bad victory combination')
     check(single_event(11,owners[BLUE]),BLUE,[(11,owners[BLUE])],[act(68)])
     begin = unique((k for k,a in ac.items() if a[0][0]=='112'),'introduction')
-    check(begin,BLUE,[(13,0)],[act(112,98,wp='CU'),act(21,'EVA_EstablishBattlefieldControl',6),
-                                *(act(17,wp) for wp in cls.reveal)])
+    require(goals.focus in m.wp and (goals.focus==98 or 0<=goals.focus<26),'camera waypoint')
+    camera = 'CU' if goals.focus==98 else chr(65+goals.focus)
+    sight = [act(16)] if goals.reveal_all else [act(17,wp) for wp in cls.reveal]
+    check(begin,BLUE,[(13,0)],[act(112,goals.focus,wp=camera),act(21,'EVA_EstablishBattlefieldControl',6),
+                                *sight])
     teams = set()
     if cls.production:
         factory,teams = verify_factories(m,sec,triggers,ev,ac,cls,lab)
@@ -271,6 +274,13 @@ def verify_orders(m,sec,home,sea,cls):
         reinforcement(t,wp,force,cls.counter_routes[wp])
 
     miners = {p:row[7] for _,_,name,p,row in m.objects if name=='HARV'}
+    if cls.miner_loss_time is not None:
+        for site in cls.miners:
+            tag = miners.get(xy(*site,m.w))
+            require(tag in bound,'missing timed miner loss tag')
+            require(sum(row[7]==tag for kind,_,_,_,row in m.objects if kind=='Units')==1,
+                    'shared timed miner loss tag')
+            check(bound[tag],cls.owner_at(RED,site[0]),[(13,cls.miner_loss_time)],[act(32)])
     if cls.scripted_miners:
         wp = cls.miner_rally
         owner = cls.command_for(wp)
@@ -290,7 +300,7 @@ def verify_orders(m,sec,home,sea,cls):
         k = unique((k for k,a in ac.items() if a[0][0]=='4' and
                     sec(a[0][2])['Name']==f'Secure oil {wp}'),'oil order')
         build = team(k,owner,rally,((1,'SENGINEER'),),[f'1,{wp}'],civilian=True)
-        check(k,owner,[(13,240+150*i)],[build])
+        check(k,owner,[(13,cls.oil_first+150*i)],[build])
     for wp,(_,sites) in cls.mine_posts.items():
         owner = cls.command_for(wp)
         tag = unique({miners.get(xy(*site,m.w)) for site in sites},'mine tag')

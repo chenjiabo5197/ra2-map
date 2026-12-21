@@ -30,9 +30,11 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     counter_routes = {}
     base = defenses = neutral = outposts = ()
     vehicles = infantry = armor = patrols = dogs = ()
+    deck = {}
     miners = drills = alarm_lines = naval_alarms = ()
     mine_posts = {}
     oil_targets = {}
+    oil_first = 240
     flank_responses = {}
     intercepts = {}
     miner_rally = None
@@ -40,6 +42,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     foundation_surfaces = ('snow','concrete','grass')
     auto_harvest = True
     scripted_miners = False
+    miner_loss_time = None
     air_alert = depot_limit = None
     alarm_origins = {}
     enemy_countries = (RED,)
@@ -113,7 +116,15 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             raise ValueError('scripted replacement needs miners and a rally waypoint')
         miners = self.miners or tuple(site for _,sites in self.mine_posts.values() for site in sites)
         tags = {}
-        if self.scripted_miners:
+        if self.miner_loss_time is not None:
+            if not self.miners or self.scripted_miners or self.mine_posts or self.miner_loss_time<=0:
+                raise ValueError('timed miner loss needs untagged initial miners')
+            first = self.ids.claim_block(len(miners),'Timed miner losses',70)
+            for i,site in enumerate(miners):
+                tags[site] = first+i
+                self.trigger(first+i,f'Initial loss {i+1}',[(13,self.miner_loss_time)],[act(32)],
+                             owner=self.owner_at(RED,site[0]))
+        elif self.scripted_miners:
             self.miner_start = self.ids.claim_block(len(miners),'Initial miner losses',70)
             tags = {site:self.miner_start+i for i,site in enumerate(miners)}
         elif self.mine_posts:
@@ -143,6 +154,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
 
     def layout(self):
         self.landscape()
+        self.busy.update(self.deck)
         self.place_objects()
         masks = self.scatter()
         # Keep the random sequence independent of infill. Pave before LAT transitions.
@@ -227,7 +239,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
              VariableNames=lines(self.variables),
              Triggers=kv(self.triggers),Tags=kv(self.tags),Events=kv(self.events),Actions=kv(self.actions))
         ids, frames = bytearray([255])*512**2, bytearray(512**2)
-        for (x,y),(typ,frame) in self.ore.items():
+        for (x,y),(typ,frame) in (self.ore | self.deck).items():
             ids[x+512*y],frames[x+512*y] = typ,frame
         ordered = sorted(self.tiles.values(),key=lambda t:(t['y'],t['x']))
         self.sections.update(IsoMapPack5=ml.rebuild_iso(ml.compress(ml.serialize_tiles(ordered))),

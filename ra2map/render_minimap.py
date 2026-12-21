@@ -100,7 +100,19 @@ def render(m, scale=4, local=False, viewport=False, terrain_only=False):
             continue
         x,y = pt(p)
         k = resource(idx)
-        if k=='other':
+        if idx in (74,75,76,77,92,94,83,84,85,86,96,98) and frame<3:
+            # Low wooden bridges use one overlay for each lane, with rails at the edges.
+            direction = 1 if idx in (74,75,76,77,92,94) else -1
+            def board(i,j):
+                return x+direction*(i-j)*s/2,y+(i+j)*s/2
+            diamond(x,y,s//2,shade('#c99a62',6*(idx%4-2)))
+            for i in (-.5,0):
+                d.line((*board(i,-.5),*board(i,.5)),'#785033',max(1,s//14))
+            if frame!=1:
+                j = (frame-1)*.46
+                d.line((*board(-.5,j),*board(.5,j)),'#533421',max(1,s//6))
+                d.line((*board(-.5,j),*board(.5,j)),'#f0c88c',max(1,s//16))
+        elif k=='other':
             diamond(x,y,s*.31, '#536173' if idx not in (2,26) else '#364558')
         else:
             c,b = ('#b43eab','#702773') if k=='gem' else ('#f2b629','#b2781a')
@@ -145,7 +157,11 @@ def render(m, scale=4, local=False, viewport=False, terrain_only=False):
                 continue
             if name in DEFENSE:
                 circle(x,y,s*.62,c,edge,line)
-                circle(x,y,s*.23,edge)
+                if name=='ATESLA':
+                    diamond(x,y,s*.39,edge)
+                    diamond(x,y,s*.17,c)
+                else:
+                    circle(x,y,s*.23,edge)
                 continue
             wb,hb = FOOTPRINT.get(name,(1,1))
             r = s * (.56 if wb==1 else min(wb,hb)*.46)

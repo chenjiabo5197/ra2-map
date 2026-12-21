@@ -1,5 +1,5 @@
 """Resolve variant names within a campaign mission. Legacy flags select mission 01."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .settings import OUTPUT_ROOT
@@ -8,6 +8,7 @@ from .fronts import CoordinatedFronts, Fronts, GlobalFronts
 from .south_bay import SouthBay, OUT as DEFENSE_OUT
 from .grand_bay import GrandBay, OUT as LARGE_OUT
 from .mission02 import Mission02
+from .trials import ProvingGround
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,8 @@ MISSIONS = {
     1: VARIANTS,
     2: {'default': Variant('default', Mission02, OUTPUT_ROOT/'02-海峡封锁', True, True, 'all02s.map', playtest=True)},
 }
+# One reusable Allied entry slot, outside the numbered campaign and golden baselines.
+LAB = Variant('lab',ProvingGround,OUTPUT_ROOT/'通用试验场')
 FRONT_KEYS = {'A':'fronts', 'B':'fronts-global', 'C':'fronts-coordinated'}
 
 
@@ -77,6 +80,8 @@ def select(*, mission=1, large=False, defense=False, fronts=None):
 def for_class(cls):
     """Resolve a Mission class (including test subclasses) to its variant."""
     key = getattr(cls, 'variant', None)
+    if key==LAB.key and issubclass(cls,LAB.cls):
+        return replace(LAB,cls=cls)
     variants = MISSIONS.get(getattr(cls,'number',None),{})
     if key not in variants or not issubclass(cls, variants[key].cls):
         raise ValueError(f'unknown or incompatible mission variant: {key!r} for {cls!r}')
