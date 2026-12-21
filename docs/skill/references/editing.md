@@ -215,7 +215,11 @@ foreach ($mode in 'A','B') {
 
 ## 外部任务包对照
 
-需要比较多张外部任务地图时，用入库脚本 `python -m ra2map.pack_survey --packs <任务包根目录> --out 新关卡\分析` 只读扫描，输出 `maps.csv`、`csf_labels.csv` 和 `summary.json`。索引表 `data/pack-survey/maps.csv` 已入库，大的文本表留在本地；分层规则见[资料保存规范](../../artifact-policy.md)。统计口径与 [campaign_stats](../../../ra2map/campaign_stats.py) 一致，但跳过严格动作数校验，并按 MD5 去重。100 个本地任务包的结果和可借鉴做法见[任务包调查](../../mission-pack-survey.md)。其中 CSF 字符串与地图触发的写法结论见[格式记录](format-notes.md#csf-字符串表)。
+用 `python -m ra2map.pack_survey --packs <任务包根目录> --out 新关卡\分析` 扫描原图，输出 `maps.csv`、`csf_labels.csv` 和 `summary.json`。要保留旧表时另选 `--out`。仅[地图索引](../../../data/pack-survey/maps.csv)入库，见[资料保存规范](../../artifact-policy.md)。
+
+- **找地图**　`pack_survey` 跳过严格动作数校验，索引逐文件保留。汇总玩法时按地图 MD5 去重。防御、所属方和事件的口径见[任务包调查](../../mission-pack-survey.md)。精分循环增援、工厂请求和玩家行为用 [campaign_stats](../../../ra2map/campaign_stats.py)。
+- **查提示**　先看 `summary.json` 的 `failures` 和 `text_actions`。按[格式记录](format-notes.md#从地图追到提示文字)从触发器读动作 11、103，按包名和原标签查文本。旧表查不到 `A01b` 或 `COOP:Camp1` 时，先用新版脚本重扫，再核对[同图不同译文](../../mission-pack-survey.md#按同包核对文字)。
+- **查裁图缺目标**　筛 `动作类型` 中的完整编号 `40`，再查[分阶段范围](format-notes.md#分阶段改变范围)。用整图核对后段建筑与路线，`--local` 只显示开局范围。
 
 ## 定位问题与交付
 

@@ -27,6 +27,7 @@
 | 建筑试放与空位搜索（`--suggest` / `--add`），不覆盖成品 | [missions/probe.py](../missions/probe.py) | 命令输出 |
 | 简报、据点图、预览图绘制 | [通用简报](../missions/briefing.py)、[第一关](../missions/build_echo.py)、[第二关](../missions/build02.py) | 导出目录 PNG |
 | 任务包批量分析（增援 / 组队 / 难度位统计） | [ra2map/campaign_stats.py](../ra2map/campaign_stats.py) | `tests/test_campaign_stats.py` |
+| 任务包索引、CSF 解码与同包动作 11、103 的文字引用核对 | [pack_survey.py](../ra2map/pack_survey.py) 和[调查结果](mission-pack-survey.md#按同包核对文字) | [test_pack_survey.py](../tests/test_pack_survey.py) 检查同图不同译文、大小写、缺表及缺项 |
 
 ## 已记录设计、尚未实现
 
@@ -40,6 +41,7 @@
 | 特色单位与英雄目标 | [特色单位](mission-patterns.md#特色单位) | 增援可写任意兵种，预置检查与英雄目标逻辑未做 |
 | 地图局部 `[General]` 与本地 AI 触发器（超级 AI） | [超级 AI](mission-patterns.md#超级-ai) | 生成器只写 IQ=5 与资金，未写局部规则和本地 AI 触发器 |
 | 结盟、敌对、整方接管、空降与超时空增援 | [AI 支援](mission-patterns.md#ai-支援)、[特色攻击](mission-patterns.md#特色攻击) | 仅友军增援已实现，其余未生成 |
+| 分阶段开放地图与自定义游戏内提示 | [和平使命案例](mission-patterns.md#分阶段开放地图)、[侦察与提示](mission-patterns.md#侦察与提示) | 已能调查外部样本，尚无分阶段范围生成、倒计时标题和 CSF 打包 |
 
 ## 实机结果与待验证项
 

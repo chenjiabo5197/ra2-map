@@ -1,4 +1,6 @@
 """Pack survey: CSF XOR decoding and map counters on synthetic inputs only."""
+import csv
+import json
 import struct
 import unittest
 from pathlib import Path
@@ -83,6 +85,41 @@ class PackSurveyTest(unittest.TestCase):
             self.assertEqual(result['csf'], 1)
             self.assertTrue((Path(temp) / 'out' / 'maps.csv').exists())
             self.assertTrue((Path(temp) / 'out' / 'csf_labels.csv').exists())
+
+    def test_text_actions_use_only_same_pack_csf(self):
+        # Identical maps can come with different translations or no CSF at all.
+        data = (b'[Map]\nSize=0,0,60,60\n[Actions]\n'
+                b'a=2,11,4,A01b,0,0,0,0,A,11,4,A01b,0,0,0,0,A\n'
+                b'b=1,103,4,COOP:Timer,0,0,0,0,A\n'
+                b'c=1,80,1,unrelated,0,0,0,0,A\n')
+        with TemporaryDirectory() as temp:
+            root, out = Path(temp) / 'packs', Path(temp) / 'out'
+            for folder in ('first', 'second', 'third'):
+                pack = root / folder
+                pack.mkdir(parents=True)
+                (pack / 'sov01t.map').write_bytes(data)
+            (root / 'first' / 'ra2.csf').write_bytes(csf_bytes([
+                ('A01b', ['保护雷达']), ('COOP:Timer', ['援军到达前']),
+                ('unrelated', ['无关']), ('brief:sov01', ['目标一\n目标二'])]))
+            (root / 'second' / 'RA2.CSF').write_bytes(csf_bytes([
+                ('a01B', ['Hold the radar']), ('mission:goal', ['Goal'])]))
+            ps.survey(root, out)
+            summary = json.loads((out / 'summary.json').read_text(encoding='utf-8'))
+            with (out / 'csf_labels.csv').open(encoding='utf-8-sig', newline='') as f:
+                labels = [(r['包'], r['标签'], r['文本']) for r in csv.DictReader(f)]
+            with (out / 'maps.csv').open(encoding='utf-8-sig', newline='') as f:
+                self.assertEqual([r['文字提示动作'] for r in csv.DictReader(f)], ['2'] * 3)
+        self.assertEqual(summary['failures'], [])
+        self.assertEqual(summary['text_actions'], {
+            '11': dict(exact=2, case_only=2, unmatched=0, no_csf=2),
+            '103': dict(exact=1, case_only=0, unmatched=1, no_csf=1),
+        })
+        self.assertEqual(summary['csf_labels'], 5)
+        self.assertEqual(labels, [
+            ('first', 'A01b', '保护雷达'), ('first', 'COOP:Timer', '援军到达前'),
+            ('first', 'brief:sov01', '目标一\n目标二'), ('second', 'a01B', 'Hold the radar'),
+            ('second', 'mission:goal', 'Goal'),
+        ])
 
 
 if __name__ == '__main__':

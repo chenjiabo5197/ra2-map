@@ -10,8 +10,8 @@ docs/skill/references/format-notes.md. Nothing in the source packs is modified.
 
 Outputs (UTF-8 BOM CSV, UTF-8 JSON):
     maps.csv        one row per .map with gameplay-relevant counters
-    csf_labels.csv  mission/brief/description strings from .csf files
-    summary.json    counts, CSF file inventory and parse failures
+    csf_labels.csv  mission strings and labels used by the same pack's maps
+    summary.json    counts, text reference coverage, CSF inventory and failures
 """
 import argparse
 import csv
@@ -25,6 +25,8 @@ from pathlib import Path
 from . import maplib as ml
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / '新关卡' / '分析'
+TEXT_ACTIONS = ('11', '103')
+MISSION_PREFIXES = ('mission:', 'brief:', 'desc:', 'loadbrief:', 'story:', 'objective')
 
 FACTORIES = {'GAWEAP', 'NAWEAP'}
 BARRACKS = {'GAPILE', 'NAHAND'}
@@ -120,6 +122,11 @@ def parse_csf(path):
 
 
 def measure_map(path):
+    row, _ = _map_and_text_refs(path)
+    return row
+
+
+def _map_and_text_refs(path):
     text = path.read_bytes().decode('latin1')
     s = ml.sections(text)
     d = {k: dict(entries(v)) for k, v in s.items() if not k.endswith(('Pack', 'Pack5'))}
@@ -207,7 +214,7 @@ def measure_map(path):
     player_structures = [(h, n) for h, n in structures if h == player]
     count = lambda pairs, names: sum(1 for _, n in pairs if n in names)
 
-    return {
+    row = {
         '包': path.parent.name,
         '文件': path.name,
         'MD5': hashlib.md5(path.read_bytes()).hexdigest(),
@@ -262,6 +269,33 @@ def measure_map(path):
         '事件类型': '|'.join(f'{k}:{v}' for k, v in sorted(event_types.items())),
         '动作类型': '|'.join(f'{k}:{v}' for k, v in sorted(action_types.items())),
     }
+    refs = [(op, params[1]) for _, op, params in actions
+            if op in TEXT_ACTIONS and len(params) >= 2 and params[0] == '4']
+    return row, refs
+
+
+def _pack_text(pack, tables, refs, coverage):
+    """Count calls, but export each matching CSF record in its original spelling."""
+    names = {name for _, _, labels in tables for name, _ in labels}
+    folded = {name.casefold() for name in names}
+    for op, label in refs:
+        if not tables:
+            status = 'no_csf'
+        elif label in names:
+            status = 'exact'
+        elif label.casefold() in folded:
+            status = 'case_only'
+        else:
+            status = 'unmatched'
+        coverage[op][status] += 1
+
+    referenced = {label.casefold() for _, label in refs}
+    for filename, digest, labels in tables:
+        for name, text in labels:
+            key = name.casefold()
+            # Preserve the legacy NAME: subset without importing all generic Name: entries.
+            if key in referenced or key.startswith(MISSION_PREFIXES) or name.startswith('NAME:'):
+                yield {'包': pack, '文件': filename, 'MD5': digest, '标签': name, '文本': text}
 
 
 def survey(packs, out):
@@ -271,16 +305,20 @@ def survey(packs, out):
         raise ValueError(f'packs directory not found: {packs}')
     out.mkdir(parents=True, exist_ok=True)
     rows, csf_rows, csf_files, failures = [], [], [], []
+    coverage = {op: dict(exact=0, case_only=0, unmatched=0, no_csf=0) for op in TEXT_ACTIONS}
     for pack in sorted(packs.iterdir()):
         if not pack.is_dir():
             continue
+        refs, tables = [], []
         for path in sorted(pack.iterdir()):
             if not path.is_file():
                 continue
             suffix = path.suffix.lower()
             if suffix == '.map':
                 try:
-                    rows.append(measure_map(path))
+                    row, map_refs = _map_and_text_refs(path)
+                    rows.append(row)
+                    refs.extend(map_refs)
                 except Exception as exc:
                     failures.append((str(path), type(exc).__name__, str(exc)[:160]))
             elif suffix == '.csf':
@@ -288,13 +326,11 @@ def survey(packs, out):
                     version, labels = parse_csf(path)
                     digest = hashlib.md5(path.read_bytes()).hexdigest()
                     csf_files.append((pack.name, path.name, version, len(labels), digest))
-                    for name, text in labels:
-                        if name.startswith(('MISSION:', 'Brief:', 'DESC:', 'LoadBrief:',
-                                            'NAME:', 'STORY:', 'Objective')):
-                            csf_rows.append({'包': pack.name, '文件': path.name,
-                                             'MD5': digest, '标签': name, '文本': text})
+                    tables.append((path.name, digest, labels))
                 except Exception as exc:
                     failures.append((str(path), type(exc).__name__, str(exc)[:160]))
+        # A CSF can sort before its map. Identical maps may ship with different translations.
+        csf_rows.extend(_pack_text(pack.name, tables, refs, coverage))
 
     maps_csv = out / 'maps.csv'
     with maps_csv.open('w', encoding='utf-8-sig', newline='') as f:
@@ -310,7 +346,7 @@ def survey(packs, out):
     summary = out / 'summary.json'
     summary.write_text(json.dumps({
         'maps': len(rows), 'csf': csf_files,
-        'csf_labels': len(csf_rows), 'failures': failures,
+        'csf_labels': len(csf_rows), 'text_actions': coverage, 'failures': failures,
     }, ensure_ascii=False, indent=2), encoding='utf-8')
     return {'maps': len(rows), 'csf': len(csf_files),
             'csf_labels': len(csf_rows), 'failures': failures,
