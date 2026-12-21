@@ -45,6 +45,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     miner_loss_time = None
     air_alert = depot_limit = None
     alarm_origins = {}
+    alarm_sound = None
     enemy_countries = (RED,)
     ignore_global_ai = True
     reactor_rules = 'Capturable=no\nUnsellable=yes'

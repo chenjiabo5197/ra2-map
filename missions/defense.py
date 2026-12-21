@@ -84,6 +84,8 @@ def register_intercepts(mission,offset,team,player):
         key = team(offset,order,rally,script,priority=8,direct=direct)
         offset += 1
         alarm = [act(80 if direct else 4,key,1,team_waypoint(rally))]
+        if mission.alarm_sound:
+            alarm.append(act(19,mission.alarm_sound,7))
         if rally in mission.flank_responses:
             # Signal the other house: its own factories must supply the raid.
             lane,target = mission.flank_responses[rally]

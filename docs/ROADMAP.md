@@ -10,7 +10,7 @@
 | 等距投影与保留半格的 PNG 渲染，支持 `--local`、`--viewport`、`--terrain-only` | [ra2map/render_minimap.py](../ra2map/render_minimap.py) | 预览输出与 [格式记录](skill/references/format-notes.md) |
 | 雪原湖岸、高地、公路、矿区、树林、建筑落位 | [地形](../ra2map/terrain.py)、[落位](../ra2map/placement.py)、[海军](../ra2map/naval.py) | `test_echo.py` 地形与通路 |
 | 盟军雪地关卡共享目标、波次、生产、经济、补防和拦截，统一试放、导出与只读校验 | [Campaign](../missions/core.py)、[命令](../missions/build.py)、[生成与校验](../missions/pipeline.py) | [模块组合测试](../tests/test_modules.py)，包括临时关卡的简报和命令 |
-| 通用试验场共用一张河道木桥小图，预置桥头防守和双倍开局资金。按需加装苏军建筑，单测补车、占井或过桥拦截 | [trials.py](../missions/trials.py) 和[使用说明](skill/references/editing.md#通用试验场) | `tests.test_modules.ProvingGroundTest` 检查桥面、通路、配置隔离、自动指令和单一输出。通桥、供电和自动操作待实测 |
+| 通用试验场共用一张河道木桥小图，预置桥头防守和双倍开局资金。按需加装苏军建筑，单测补车、占井或过桥拦截 | [trials.py](../missions/trials.py) 和[使用说明](skill/references/editing.md#通用试验场) | `tests.test_modules.ProvingGroundTest` 检查桥面、通路、配置隔离、过桥警报、独立增援和单一输出。实测状态见下文 |
 | 两关按编号注册，第一关六个版本，第二关独立默认版，目录和地图名分别解析 | [missions/registry.py](../missions/registry.py) | `tests/test_golden.py` 和 `tests/test_mission02.py` |
 | 第二关「海峡封锁」的海陆通路、母港保护、四目标、六波开局、双基地生产、海陆拦截和三档经济 | [mission02.py](../missions/mission02.py)、[build02.py](../missions/build02.py) | [verify02.py](../missions/verify02.py) 和 [test_mission02.py](../tests/test_mission02.py)，含 20 波扩容和航道阻塞 |
 | 两关七个版本的成品字节数和 SHA-256 回归 | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |
@@ -44,6 +44,13 @@
 | 分阶段开放地图与自定义游戏内提示 | [和平使命案例](mission-patterns.md#分阶段开放地图)、[侦察与提示](mission-patterns.md#侦察与提示) | 已能调查外部样本，尚无分阶段范围生成、倒计时标题和 CSF 打包 |
 
 ## 实机结果与待验证项
+
+**通用试验场**　[复测方法](skill/references/editing.md#通用试验场)
+
+- `base` 基础布置中，玩家过桥和矿车运行正常。苏军没有自行建设兵营和重工，未设置拦截和进攻订单。
+- `intercept` 首轮实机通过四项。北岸兵营和重工预置正常，盟军坦克自动往返，首次过桥警报和三名动员兵响应正常，重复过桥未再次触发。
+- 首轮第五项在南桥头一次增援两辆犀牛，实机只观察到一辆。原因未定，同队双车同时到场仍未验证。
+- `intercept` 分批增援版复测 **5 项全部通过**。① 两辆犀牛先后从南桥头和右侧雪地出现。② 第二辆主动向玩家基地进攻。③ 光棱塔自动切换目标并连续开火。④ 机枪碉堡在敌人进入射程后开火。⑤ 玩家基地供电正常。两辆犀牛来自独立的直接增援，重工持续生产仍需另测。
 
 **第二关「海峡封锁」**　[本关验收记录](strait-blockade.md#验收记录)只包含静态检查。首次实测重点为船厂出舰、反潜、绕岛、登陆、两轮补车、掉电重建、三档结算与四目标判定。没有沿用第一关的实机结论。
 

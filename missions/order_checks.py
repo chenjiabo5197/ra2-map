@@ -325,6 +325,8 @@ def verify_orders(m,sec,home,sea,cls):
         force,direct = cls.intercepts[wp]
         script = ['0,1'] if direct else [f'3,{wp}','0,1']
         ops = [team(k,owner,wp,force,script,priority=8,direct=direct)]
+        if cls.alarm_sound:
+            ops.append(act(19,cls.alarm_sound,7))
         if wp in cls.flank_responses:
             lane,target = cls.flank_responses[wp]
             signal = names.index(f'Breach{wp}')

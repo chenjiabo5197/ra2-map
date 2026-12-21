@@ -1,4 +1,4 @@
-"""One fixed proving ground. Only the Soviet equipment and test order change."""
+"""One fixed proving ground. Only test equipment and orders vary."""
 from dataclasses import dataclass, field, replace
 
 from PIL import Image, ImageDraw
@@ -51,11 +51,14 @@ CASES = {
         ('开局保持部队原地待命。','看北侧兵营是否走出一名工程师。',
          '跟到左侧油井，观察归属变化。'), '工程师停在哪一步？油井是否变红？',
         dict(oil_targets={2:WELL},oil_rallies={2:0},oil_first=10,goals=replace(GOALS,focus=21))),
-    'intercept': Experiment('过桥拦截', ('NAHAND',),
-        ('一辆盟军坦克会自动从南岸出发。','观察它过桥后苏军兵营是否出兵。',
-         '坦克将折返，再次过桥。'), '首次过桥是否出三名动员兵？会重复吗？',
-        dict(alarm_lines=(CROSSING,),alarm_origins={1:3},intercepts={1:(((3,'E2'),),False)},
-             reserve=(15,20,((1,'MTNK'),)),approaches={20:(3,1,3,1,3)})),
+    'intercept': Experiment('桥头防守 · 分批增援', ('NAHAND','NAWEAP'),
+        ('蓝方自动过桥，拦截流程保持不变。','先看南桥头，第一辆犀牛从这里出现。',
+         '再看右侧雪地，第二辆犀牛向左行进。'), '两处各出现一辆吗？光棱塔分别开火了吗？',
+        dict(alarm_lines=(CROSSING,),alarm_origins={1:3},alarm_sound='WarningAlarm',
+             intercepts={1:(((3,'E2'),),False)},reserve=(15,20,((1,'MTNK'),)),
+             # Separate one-tank teams. Keep the first drop at the original time and site.
+             waves=((180,19,((1,'HTNK'),)),(270,22,((1,'HTNK'),))),
+             approaches={20:(3,1,3,1,3),19:(3,),22:(3,)})),
 }
 
 
@@ -72,7 +75,7 @@ class ProvingGround(Campaign):
         6:(11,11), 7:(39,11), 8:(25,11), 9:(32,11), 10:(18,11),
         11:(52,14), 12:(52,26), 13:(52,42), 14:(18,43), 15:(34,43),
         16:MINERS[0], 17:MINERS[1], 18:(21,24), 19:(27,30),
-        20:(30,38), 21:(16,17), 98:(24,27), 99:(25,28),
+        20:(30,38), 21:(16,17), 22:(36,31), 98:(24,27), 99:(25,28),
     }
     goals = GOALS
     defenses = (('NACNST',*points[6]),)
@@ -127,6 +130,11 @@ class ProvingGround(Campaign):
         require(any(uv(p,m.w)[0]<6 for p in water),'missing river or blocked river mouth')
         if cls.alarm_lines:
             require({cell(k) for k in sec('CellTags')}<=cls.deck.keys(),'alarm outside bridge')
+            south = flood(layout.land-layout.occupied-cls.deck.keys(),m.wp[3])
+            require(m.wp[20] in south and all(m.wp[start] in south for _,start,_ in cls.waves),
+                    'blocked south bank deployment')
+            x,y = m.wp[22]
+            require(set(box(x-2,y-2,5,5))<=south-m.overlay.keys(),'blocked second tank deployment')
         allies = {(n,p) for k,h,n,p,_ in m.objects if k=='Structures' and h==cls.player+' House'}
         require(all((n,xy(u,v,m.w)) in allies for n,u,v in BRIDGE_GUARD) and
                 sum(n=='GAPOWR' for n,p in allies)==4,'missing bridge defense or power')
@@ -186,7 +194,7 @@ def field_chart(m,cls,preview):
     red,blue = '#943537','#105687'
     text(x0,54,'通用试验场',39,WHITE,True)
     text(x0+224,60,'雪地    64 × 56     /     开局全图可见',18,muted)
-    text(page.width-36,57,'单项测试    /    '+cls.case.upper(),19,GOLD,True,'rm')
+    text(page.width-36,57,'试验配置    /    '+cls.case.upper(),19,GOLD,True,'rm')
     draw.line((x0,88,page.width-36,88),fill=line,width=2)
     structures = {n:p for k,_,n,p,_ in m.objects if k=='Structures'}
     for name,(label,*site) in PADS.items():
@@ -207,9 +215,15 @@ def field_chart(m,cls,preview):
     active = 'CellTags' in m.sec
     draw.line((x-67,y,x-19,y),WHITE,2)
     tag(x-96,y,'木桥 · 警戒' if active else '木桥',red if active else '#76512c')
+    if cls.case=='intercept':
+        for (_,wp,_),label in zip(cls.waves,('1  桥头','2  雪地')):
+            x,y = pos(m.wp[wp])
+            draw.line((x,y,x+20,y-32,x+38,y-32),red,2)
+            draw.ellipse((x-5,y-5,x+5,y+5),red,WHITE,2)
+            tag(x+65,y-32,label,red)
     x,y = pos(xy(30,32,m.w))
-    draw.line((x+11,y,x+36,y),blue,2)
-    tag(x+85,y,'桥头防线',blue)
+    draw.line((x+11,y,x+25,y+14,x+42,y+14),blue,2)
+    tag(x+85,y+14,'桥头防线',blue)
     for name,label in (('GACNST','建造厂'),('GAREFN','矿厂'),('GAWEAP','重工'),
                        ('GAAIRC','机场'),('GAYARD','船厂')):
         x,y = pos(structures[name])

@@ -11,7 +11,7 @@ from PIL import Image
 from ra2map.maplib import cell
 from ra2map.terrain import wood_bridge
 from missions.build import main
-from missions.checks import flood, inspect_layout, sections
+from missions.checks import flood, inspect_layout, sections, trigger_tables
 from missions.core import Campaign
 from missions.objectives import Objectives
 from missions.pipeline import checked_generate, verify
@@ -205,7 +205,10 @@ class ProvingGroundTest(unittest.TestCase):
                 self.assertEqual(for_class(cls).out,LAB.out)
                 m,routes,times = checked_generate(self.path,cls)
                 self.assertEqual(fixed(m),fixed(base))
-                self.assertFalse(routes or times)
+                if case=='intercept':
+                    self.assertEqual((routes,times),([[19,3],[22,3]],[180,270]))
+                else:
+                    self.assertFalse(routes or times)
                 self.assertEqual(sections(m)('Russians House')['NodeCount'],'0')
                 buildings = {n for k,h,n,_,_ in m.objects if k=='Structures' and h=='Russians House'}
                 self.assertEqual(buildings,{'NACNST','NANRCT',*CASES[case].buildings,*extra})
@@ -218,7 +221,7 @@ class ProvingGroundTest(unittest.TestCase):
                 self.assertEqual('CellTags' in m.sec,case=='intercept')
                 self.assertEqual(sum(n=='HARV' for _,_,n,_,_ in m.objects),2 if case=='miners' else 0)
                 self.assertEqual('IQ' in m.sec,case=='miners')
-                self.assertEqual(len(sec('TeamTypes')),{'oil':1,'intercept':2}.get(case,0))
+                self.assertEqual(len(sec('TeamTypes')),{'oil':1,'intercept':4}.get(case,0))
                 losses = {k for k,a in sec('Actions').items() if a=='1,32,0,0,0,0,0,0,A'}
                 self.assertEqual(len(losses),2 if case=='miners' else 0)
                 if case=='miners':
@@ -239,6 +242,35 @@ class ProvingGroundTest(unittest.TestCase):
                     self.assertEqual(sec(team['TaskForce'])['0'],'1,MTNK')
                     script = sec(team['Script'])
                     self.assertEqual([script[str(i)] for i in range(5)],['3,3','3,1','3,3','3,1','3,3'])
+
+    def test_bridge_alarm_and_tower_targets_are_independent(self):
+        cls = configure('intercept')
+        m,_,_ = checked_generate(self.path,cls)
+        sec = sections(m)
+        factories = {n for k,h,n,_,_ in m.objects if k=='Structures' and h=='Russians House'}
+        self.assertTrue({'NAHAND','NAWEAP'}<=factories)
+        _,_,events,actions,bound,modes = trigger_tables(sec)
+        alarm, = {bound[tag] for tag in sec('CellTags').values()}
+        self.assertEqual((modes[alarm],events[alarm]),('0',[('1','0','1')]))
+        request,sound = actions[alarm]
+        self.assertEqual(request[0],'4')
+        self.assertEqual(sound[:3],('19','7','WarningAlarm'))
+        infantry = sec(request[2])
+        self.assertEqual((infantry['House'],sec(infantry['TaskForce'])['0']),('Russians','3,E2'))
+        layout = inspect_layout(m,sec,cls)
+        south = flood(layout.land-layout.occupied-cls.deck.keys(),m.wp[3])
+        tank_teams = set()
+        for time,wp,letter in [('180',19,'T'),('270',22,'W')]:
+            timer, = [k for k,v in events.items() if v==[('13','0',time)]]
+            targets, = actions[timer]
+            self.assertEqual((modes[timer],targets[0],targets[7]),('0','80',letter))
+            tank_teams.add(targets[2])
+            tanks = sec(targets[2])
+            self.assertEqual((tanks['House'],sec(tanks['TaskForce'])['0']),('Russians','1,HTNK'))
+            self.assertEqual(sec(tanks['Script'])['0'],'3,3')
+            self.assertIn(m.wp[wp],south)
+        self.assertEqual(len(tank_teams),2)
+        self.assertNotEqual(m.wp[19],m.wp[22])
 
     def test_only_crossing_is_a_three_lane_wood_bridge(self):
         cls = configure('miners',PADS)
