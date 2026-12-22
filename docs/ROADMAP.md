@@ -10,7 +10,8 @@
 | 等距投影与保留半格的 PNG 渲染，支持 `--local`、`--viewport`、`--terrain-only` | [ra2map/render_minimap.py](../ra2map/render_minimap.py) | 预览输出与 [格式记录](skill/references/format-notes.md) |
 | 雪原湖岸、高地、公路、矿区、树林、建筑落位 | [地形](../ra2map/terrain.py)、[落位](../ra2map/placement.py)、[海军](../ra2map/naval.py) | `test_echo.py` 地形与通路 |
 | 盟军雪地关卡共享目标、波次、生产、经济、补防和拦截，统一试放、导出与只读校验 | [Campaign](../missions/core.py)、[命令](../missions/build.py)、[生成与校验](../missions/pipeline.py) | [模块组合测试](../tests/test_modules.py)，包括临时关卡的简报和命令 |
-| 通用试验场共用一张河道木桥小图，预置桥头防守和双倍开局资金。按需加装苏军建筑，单测补车、占井或过桥拦截 | [trials.py](../missions/trials.py) 和[使用说明](skill/references/editing.md#通用试验场) | `tests.test_modules.ProvingGroundTest` 检查桥面、通路、配置隔离、过桥警报、独立增援和单一输出。实测状态见下文 |
+| 通用试验场共用一张河道木桥小图，可单测补车、占井、过桥拦截或合测 AI 经济与生产 | [trials.py](../missions/trials.py) 和[使用说明](skill/references/editing.md#通用试验场) | `tests.test_modules.ProvingGroundTest` 检查桥面、矿路、油井归属、计时与生产订单、配置隔离和单一输出。实测状态见下文 |
+| 试验场可写地图局部 `[General]`、本地 AI 补车触发器和启用表 | [MinerRestock](../missions/defense.py) 和[第四轮对照](skill/references/editing.md#第四轮矿车补造对照) | `test_restock_changes_only_minimum_defense_rule` 检查对照条件。第三轮未补车，第四轮待实测 |
 | 两关按编号注册，第一关六个版本，第二关独立默认版，目录和地图名分别解析 | [missions/registry.py](../missions/registry.py) | `tests/test_golden.py` 和 `tests/test_mission02.py` |
 | 第二关「海峡封锁」的海陆通路、母港保护、四目标、六波开局、双基地生产、海陆拦截和三档经济 | [mission02.py](../missions/mission02.py)、[build02.py](../missions/build02.py) | [verify02.py](../missions/verify02.py) 和 [test_mission02.py](../tests/test_mission02.py)，含 20 波扩容和航道阻塞 |
 | 两关七个版本的成品字节数和 SHA-256 回归 | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |
@@ -39,7 +40,7 @@
 | 阵营模板泛化（玩家方 / 敌方不再写死盟军、苏军） | [模板](../missions/settings.py)与 `Campaign.write()` | 目前支持盟军玩家、苏军对手与雪地地图 |
 | 超级武器建筑与动作 33/34 | [超级武器](mission-patterns.md#超级武器) | 地基表没有五种超武建筑，没有生成与读回 |
 | 特色单位与英雄目标 | [特色单位](mission-patterns.md#特色单位) | 增援可写任意兵种，预置检查与英雄目标逻辑未做 |
-| 地图局部 `[General]` 与本地 AI 触发器（超级 AI） | [超级 AI](mission-patterns.md#超级-ai) | 生成器只写 IQ=5 与资金，未写局部规则和本地 AI 触发器 |
+| 按先遣队实际推进情况切换战术 | [后期换目标](mission-patterns.md#后期换目标) | 有小队设置局部变量的样本。尚未实现按出发、越线和超时互斥选择后续订单的模块 |
 | 结盟、敌对、整方接管、空降与超时空增援 | [AI 支援](mission-patterns.md#ai-支援)、[特色攻击](mission-patterns.md#特色攻击) | 仅友军增援已实现，其余未生成 |
 | 分阶段开放地图与自定义游戏内提示 | [和平使命案例](mission-patterns.md#分阶段开放地图)、[侦察与提示](mission-patterns.md#侦察与提示) | 已能调查外部样本，尚无分阶段范围生成、倒计时标题和 CSF 打包 |
 
@@ -50,7 +51,10 @@
 - `base` 基础布置中，玩家过桥和矿车运行正常。苏军没有自行建设兵营和重工，未设置拦截和进攻订单。
 - `intercept` 首轮实机通过四项。北岸兵营和重工预置正常，盟军坦克自动往返，首次过桥警报和三名动员兵响应正常，重复过桥未再次触发。
 - 首轮第五项在南桥头一次增援两辆犀牛，实机只观察到一辆。原因未定，同队双车同时到场仍未验证。
-- `intercept` 分批增援版复测 **5 项全部通过**。① 两辆犀牛先后从南桥头和右侧雪地出现。② 第二辆主动向玩家基地进攻。③ 光棱塔自动切换目标并连续开火。④ 机枪碉堡在敌人进入射程后开火。⑤ 玩家基地供电正常。两辆犀牛来自独立的直接增援，重工持续生产仍需另测。
+- `intercept` 分批增援版复测 **5 项全部通过**。① 两辆犀牛先后从南桥头和右侧雪地出现。② 第二辆主动向玩家基地进攻。③ 光棱塔自动切换目标并连续开火。④ 机枪碉堡在敌人进入射程后开火。⑤ 玩家基地供电正常。两辆犀牛来自独立的直接增援。
+- [第二轮 `economy`](skill/references/editing.md#第二轮-ai-经济与自主生产) 实机通过 ① 工程师占井、② 初始矿车采矿卸矿、④ 重工持续造犀牛和 ⑤ 犀牛过桥进攻，玩家反馈出坦克偏慢。**③ 连续补车未通过**。玩家击毁矿车后看到 AI 补了 1 辆，再次击毁后未见继续补造。首批是否按时自动销毁、新车是否成功卸矿尚未确认。
+- [第三轮 `recovery`](skill/references/editing.md#第三轮补车补防与切断生产) 实机通过 ② 犀牛出厂和过桥节奏、④ 北岸守军主动迎击、⑤ 守军全灭后兵营补员、⑥ 拆掉唯一重工后停止出坦克。**①、③ 未通过**。两辆初始矿车自动销毁后始终没有新矿车出厂，未达到两辆，无法单独判断满额停造。没有证据表明已接到矿车订单或被犀牛挤占。正式关卡的重建与恢复生产另测。
+- [第四轮 `restock`](skill/references/editing.md#第四轮矿车补造对照) 只关闭 AI 最低防守队数要求，保留第三轮全部订单。已静态校验，观察能否同时维持犀牛出击和矿车补造，待实测。
 
 **第二关「海峡封锁」**　[本关验收记录](strait-blockade.md#验收记录)只包含静态检查。首次实测重点为船厂出舰、反潜、绕岛、登陆、两轮补车、掉电重建、三档结算与四目标判定。没有沿用第一关的实机结论。
 

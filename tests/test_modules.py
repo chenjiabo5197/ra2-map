@@ -9,13 +9,13 @@ from unittest.mock import patch
 
 from PIL import Image
 from ra2map.maplib import cell
-from ra2map.terrain import wood_bridge
+from ra2map.terrain import box, wood_bridge
 from missions.build import main
 from missions.checks import flood, inspect_layout, sections, trigger_tables
 from missions.core import Campaign
 from missions.objectives import Objectives
 from missions.pipeline import checked_generate, verify
-from missions.production import Assault, Garrison, Production
+from missions.production import Assault, Garrison, MinerRestock, Production
 from missions.registry import LAB, MISSIONS, Variant, for_class, variants
 from missions.trials import CASES, PADS, configure
 
@@ -93,6 +93,20 @@ class ModulesTest(unittest.TestCase):
         self.assertEqual(sec(team)['Waypoint'],'I')
         self.assertEqual(sec(sec(team)['Script'])['0'],'11,10')
         self.assertEqual(sum(team in row for row in sec('Actions').values()),2)
+
+    def test_stock_check_is_independent_of_initial_miners_and_other_orders(self):
+        class Stock(Outpost):
+            defenses = (*Outpost.defenses,('NAREFN',33,10))
+            production = Production(miners_per_refinery=None,miner_restock=MinerRestock(8,1,450))
+        m,sec = self.export(Stock)
+        self.assertFalse(any(n=='HARV' for _,_,n,_,_ in m.objects))
+        rule, = sec('AITriggerTypes').values()
+        self.assertEqual(rule.split(',')[6],'01'+'0'*62)
+        self.assertEqual(sec('General'),{'TeamDelays':'450,450,450'})
+        self.assertEqual(len(sec('TeamTypes')),1)
+        Stock.production = replace(Stock.production,miners_per_refinery=2)
+        with self.assertRaisesRegex(ValueError,'one miner replacement'):
+            self.export(Stock)
 
     def test_conditional_air_order_without_alarms(self):
         class Air(Outpost):
@@ -214,19 +228,27 @@ class ProvingGroundTest(unittest.TestCase):
                 self.assertEqual(buildings,{'NACNST','NANRCT',*CASES[case].buildings,*extra})
 
     def test_single_response_and_no_carryover(self):
-        for case in ('miners','intercept','oil','base'):
+        for case in ('miners','intercept','restock','recovery','economy','oil','base'):
             with self.subTest(case=case):
                 m,_,_ = checked_generate(self.path,configure(case))
                 sec = sections(m)
                 self.assertEqual('CellTags' in m.sec,case=='intercept')
-                self.assertEqual(sum(n=='HARV' for _,_,n,_,_ in m.objects),2 if case=='miners' else 0)
-                self.assertEqual('IQ' in m.sec,case=='miners')
-                self.assertEqual(len(sec('TeamTypes')),{'oil':1,'intercept':4}.get(case,0))
+                stock_check = case in ('recovery','restock')
+                loss_time = '120' if stock_check else {'miners':'60','economy':'360'}.get(case)
+                self.assertEqual(sum(n=='HARV' for _,_,n,_,_ in m.objects),2 if loss_time else 0)
+                self.assertEqual('IQ' in m.sec,bool(loss_time))
+                for name in ('AITriggerTypes','AITriggerTypesEnable'):
+                    self.assertEqual(name in m.sec,stock_check)
+                self.assertEqual('TeamDelays' in sec('General'),stock_check)
+                self.assertEqual('UseMinDefenseRule' in sec('General'),case=='restock')
+                self.assertEqual(len(sec('TeamTypes')),4 if stock_check else {'oil':1,'intercept':4,'economy':2}.get(case,0))
                 losses = {k for k,a in sec('Actions').items() if a=='1,32,0,0,0,0,0,0,A'}
-                self.assertEqual(len(losses),2 if case=='miners' else 0)
-                if case=='miners':
-                    self.assertEqual(sec('General')['HarvestersPerRefinery'],'2')
-                    self.assertTrue(all(sec('Events')[k]=='1,13,0,60' for k in losses))
+                self.assertEqual(len(losses),2 if loss_time else 0)
+                if loss_time:
+                    if not stock_check:
+                        self.assertEqual(sec('IQ')['Harvester'],'1')
+                        self.assertEqual(sec('General')['HarvestersPerRefinery'],'2')
+                    self.assertTrue(all(sec('Events')[k]=='1,13,0,'+loss_time for k in losses))
                     attached = {sec('Tags')[f[7]].split(',')[2] for _,_,n,_,f in m.objects if n=='HARV'}
                     self.assertEqual(attached,losses)
                 elif case=='oil':
@@ -242,6 +264,147 @@ class ProvingGroundTest(unittest.TestCase):
                     self.assertEqual(sec(team['TaskForce'])['0'],'1,MTNK')
                     script = sec(team['Script'])
                     self.assertEqual([script[str(i)] for i in range(5)],['3,3','3,1','3,3','3,1','3,3'])
+
+    def test_economy_uses_factories_and_delays_armor_until_after_miner_losses(self):
+        m,_,_ = checked_generate(self.path,configure('economy'))
+        sec = sections(m)
+        enemy = [(k,n,f) for k,h,n,_,f in m.objects if h=='Russians House']
+        self.assertEqual({n for k,n,_ in enemy if k=='Structures'},
+                         {'NANRCT','NACNST','NAHAND','NAWEAP','NAREFN'})
+        self.assertEqual([(n,f[6]) for k,n,f in enemy if k!='Structures'],[('HARV','Harvest')]*2)
+        self.assertIn(('Neutral House',m.wp[2]),[(h,p) for _,h,n,p,_ in m.objects if n=='CAOILD'])
+        triggers,_,events,actions,_,modes = trigger_tables(sec)
+        self.assertFalse({'7','14','80','107'} & {a[0] for ops in actions.values() for a in ops})
+
+        def order_at(time):
+            key, = [k for k,v in events.items() if v==[('13','0',str(time))]]
+            self.assertEqual(modes[key],'0')
+            build = actions[key][0]
+            self.assertEqual(build[:2],('4','1'))
+            team = sec(build[2])
+            self.assertEqual((team['House'],team['Autocreate']),('Russians','yes'))
+            return key,sec(team['TaskForce'])['0'],sec(team['Script'])
+
+        _,force,script = order_at(10)
+        self.assertEqual((force,script['0']),('1,SENGINEER','1,2'))
+        first,force,script = order_at(1080)
+        self.assertEqual(force,'1,HTNK')
+        self.assertEqual([script[str(i)] for i in range(3)],['3,1','3,19','0,1'])
+        request,enable = actions[first]
+        self.assertEqual(enable[:2],('53','2'))
+        loop = enable[2]
+        self.assertEqual((triggers[loop].split(',')[3],modes[loop]),('1','2'))
+        self.assertEqual(events[loop],[('13','0','360')])
+        self.assertEqual(actions[loop],[request])
+
+    def test_recovery_checks_live_miner_count_and_accelerates_tank_orders(self):
+        m,_,_ = checked_generate(self.path,configure('recovery'))
+        sec = sections(m)
+        self.assertEqual(sec('Basic')['IgnoreGlobalAITriggers'],'yes')
+        self.assertGreater(int(sec('IQ')['Harvester']),int(sec('Russians House')['IQ']))
+        self.assertNotIn('HarvestersPerRefinery',sec('General'))
+        self.assertEqual(sec('General')['TeamDelays'],'300,300,300')
+        (rule,row), = sec('AITriggerTypes').items()
+        self.assertEqual(sec('AITriggerTypesEnable'),{rule:'yes'})
+        fields = row.split(',')
+        self.assertEqual(fields[2:6],['Russians','1','1','HARV'])
+        self.assertEqual(bytes.fromhex(fields[6]),bytes([2])+bytes(31))
+        self.assertEqual(fields[-3:],['1']*3)
+        team = sec(fields[1])
+        self.assertEqual((team['Max'],team['Priority']),('1','10'))
+        self.assertEqual(sec(team['TaskForce'])['0'],'1,HARV')
+        self.assertEqual(sec(team['Script'])['0'],'58,15')
+        _,_,events,actions,_,modes = trigger_tables(sec)
+        self.assertFalse({'7','14','80','107'} & {a[0] for ops in actions.values() for a in ops})
+        self.assertFalse(any(fields[1] in row for row in sec('Actions').values()))
+        tank, = [k for k,ops in actions.items() if ops[0][0]=='4' and len(ops)==2]
+        request,enable = actions[tank]
+        loop = enable[2]
+        self.assertEqual((events[tank],events[loop]),([('13','0','360')],[('13','0','180')]))
+        self.assertEqual((modes[loop],actions[loop]),('2',[request]))
+        armor = sec(request[2])
+        self.assertEqual(sec(armor['TaskForce'])['0'],'1,HTNK')
+        self.assertLess(int(armor['Priority']),int(team['Priority']))
+        self.assertEqual([sec(armor['Script'])[str(i)] for i in range(3)],['3,1','3,19','0,1'])
+
+    def test_restock_changes_only_minimum_defense_rule(self):
+        baseline,trial = configure('recovery'),configure('restock')
+        checked_generate(self.path,baseline)
+        original = self.path.read_bytes().splitlines()[1:]  # First line names the trial.
+        with self.assertRaisesRegex(ValueError,'minimum defense rule'):
+            verify(self.path,trial)
+        m,_,_ = checked_generate(self.path,trial)
+        self.assertEqual(sections(m)('General')['UseMinDefenseRule'],'no')
+        changed = self.path.read_bytes().splitlines()[1:]
+        changed.remove(b'UseMinDefenseRule=no')
+        self.assertEqual(changed,original)
+        with self.assertRaisesRegex(ValueError,'minimum defense rule'):
+            verify(self.path,baseline)
+        guard, = [key for key in sections(m)('TeamTypes').values() if 'Reinforce=yes' in m.sec[key]]
+        with patch.dict(m.sec,{guard:m.sec[guard]+'\nIsBaseDefense=yes'}):
+            with self.assertRaisesRegex(ValueError,'base defense team'):
+                trial.validator(m,LAB)
+
+    def test_recovery_sends_infantry_off_the_bridge_and_leaves_one_tank_source(self):
+        cls = configure('recovery')
+        m,_,_ = checked_generate(self.path,cls)
+        sec = sections(m)
+        self.assertEqual(len(CASES['recovery'].steps),6)
+        _,_,events,actions,_,modes = trigger_tables(sec)
+        guard, = [k for k,v in events.items() if v==[('13','0','240')]]
+        order, = actions[guard]
+        self.assertEqual((modes[guard],order[:2]),('2',('4','1')))
+        team = sec(order[2])
+        self.assertEqual((team['House'],team['Max'],team['Reinforce']),('Russians','1','yes'))
+        self.assertEqual(sec(team['TaskForce'])['0'],'3,E2')
+        self.assertEqual([sec(team['Script'])[str(i)] for i in range(4)],['3,23','0,8','5,2','6,1'])
+        layout = inspect_layout(m,sec,cls)
+        x,y = m.wp[23]
+        post = set(box(x-1,y-1,3,3))
+        land = layout.land-layout.occupied
+        self.assertTrue(post<=flood(land-cls.deck.keys(),m.wp[1])-m.overlay.keys())
+        self.assertIn(m.wp[19],flood(land-post,m.wp[1]))
+        self.assertEqual(sum(n=='NAWEAP' for _,_,n,_,_ in m.objects),1)
+        self.assertEqual(sec('Russians House')['NodeCount'],'0')
+        self.assertFalse(any(n in ('HTNK','E2') for _,_,n,_,_ in m.objects))
+        self.assertEqual(sum('1,HTNK' in sec(f).values() for f in sec('TaskForces').values()),1)
+
+    def test_recovery_rejects_guard_on_bridge_or_without_repeat_interval(self):
+        for change,error in [({'rally':18},'north bank'),({'period':0},'period must be positive')]:
+            with self.subTest(change=change):
+                cls = configure('recovery')
+                guard, = cls.production.guards
+                cls.production = replace(cls.production,guards=(replace(guard,**change),))
+                with self.assertRaisesRegex(ValueError,error):
+                    checked_generate(self.path,cls)
+
+    def test_recovery_rejects_disabled_rule_wrong_counts_and_invalid_script(self):
+        cls = configure('recovery')
+        m,_,_ = checked_generate(self.path,cls)
+        sec = sections(m)
+        rule, = sec('AITriggerTypes').values()
+        script = sec(rule.split(',')[1])['Script']
+        for name,old,new in [('AITriggerTypesEnable','=yes','=no'),('AITriggerTypes',',1,HARV,',',0,HARV,'),
+                             ('AITriggerTypes',',0200000000000000',',0200000001000000'),
+                             ('General','300,300,300','300,300,0'),('IQ','Harvester=6','Harvester=1'),
+                             (script,'58,15','58,16')]:
+            with self.subTest(field=old),patch.dict(m.sec,{name:m.sec[name].replace(old,new)}):
+                with self.assertRaisesRegex(ValueError,'miner'):
+                    cls.validator(m,LAB)
+
+    def test_economy_rejects_a_captured_well_or_missing_north_ore(self):
+        cls = configure('economy')
+        m,_,_ = checked_generate(self.path,cls)
+        original = m.objects
+        m.objects = [(k,'Russians House' if n=='CAOILD' else h,n,p,f) for k,h,n,p,f in original]
+        with self.assertRaisesRegex(ValueError,'oil well must start neutral'):
+            cls.validator(m,LAB)
+        m.objects = original
+        layout = inspect_layout(m,sections(m),cls)
+        north = flood(layout.land-cls.deck.keys(),m.wp[1])
+        m.overlay = {p:v for p,v in m.overlay.items() if p not in north}
+        with self.assertRaisesRegex(ValueError,'mining route'):
+            cls.validator(m,LAB)
 
     def test_bridge_alarm_and_tower_targets_are_independent(self):
         cls = configure('intercept')
@@ -290,7 +453,7 @@ class ProvingGroundTest(unittest.TestCase):
             wood_bridge((1,2),(4,6))
 
     def test_ready_to_observe_without_base_building(self):
-        for case,wp in [('base',98),('oil',21),('miners',4),('intercept',98)]:
+        for case,wp in [('base',98),('oil',21),('miners',4),('intercept',98),('economy',1),('recovery',4),('restock',4)]:
             with self.subTest(case=case):
                 m,_,_ = checked_generate(self.path,configure(case))
                 sec = sections(m)

@@ -12,6 +12,15 @@ class Garrison:
     rally: int
     factory: str
     force: tuple[tuple[int, str], ...]
+    period: int | None = None
+
+    def relief_period(self,index):
+        # Existing missions stagger the requests for multiple posts.
+        if self.period is None:
+            return 600+60*index
+        if self.period<=0:
+            raise ValueError('garrison relief period must be positive')
+        return self.period
 
 
 @dataclass(frozen=True)
@@ -19,6 +28,42 @@ class Support:
     name: str
     force: tuple[tuple[int, str], ...]
     limit: int = 1
+
+
+@dataclass(frozen=True)
+class MinerRestock:
+    """A local Soviet AI order, checked against live miners after every loss."""
+    rally: int
+    target: int = 2
+    interval: int = 300  # TeamDelays uses frames, unlike mission event 13.
+
+    def register(self,mission,offset,team):
+        production = mission.production
+        if production.miners_per_refinery is not None or mission.scripted_miners:
+            raise ValueError('choose one miner replacement method for stock checks')
+        # The IQ threshold and AI polling interval apply to the whole map.
+        owner = mission.command_for(self.rally)
+        if mission.enemy_countries!=(owner,) or not mission.ignore_global_ai:
+            raise ValueError('miner stock checks need one AI and no global AI triggers')
+        if self.rally not in mission.points or not 0<self.target<2**31 or self.interval<=0:
+            raise ValueError('invalid miner stock check')
+        settings = dict(ml.entries(mission.sections.get('General','')))
+        settings['TeamDelays'] = ','.join([str(self.interval)]*3)
+        mission.sections['General'] = kv(settings)
+        mission.sections['IQ'] = kv({'Harvester':production.iq+1})
+
+        # One pending team at a time. Send it to our refinery (NAREFN is
+        # BuildingTypes index 15 in RA2), then let the engine handle mining.
+        order = Support('Restock miners',((1,'HARV'),))
+        key = team(offset,order,self.rally,['58,15'],civilian=True,priority=10)
+        num = mission.ids.claim_block(1,order.name,90)
+        rule = f'0400{num:04d}'
+        # Condition 1 counts our own vehicles. The second little-endian
+        # integer is zero (strictly less than), followed by six unused zeros.
+        comparator = (self.target.to_bytes(4,'little')+bytes(28)).hex()
+        mission.sections['AITriggerTypes'] = kv({rule:
+            f'{order.name},{key},{owner},1,1,HARV,{comparator},5000,5000,5000,0,0,2,0,<none>,1,1,1'})
+        mission.sections['AITriggerTypesEnable'] = kv({rule:'yes'})
 
 
 def register_guards(mission,offset,team):
@@ -30,7 +75,7 @@ def register_guards(mission,offset,team):
         # Mission triggers replace local AI rules: Action 4 requests the team on a timer.
         # The one-team cap keeps relief requests bounded.
         guard = ids.guards[i]
-        mission.trigger(guard,order.name+' relief',[(13,600+60*i)],
+        mission.trigger(guard,order.name+' relief',[(13,order.relief_period(i))],
                 [act(4,key,1,team_waypoint(order.rally))],repeat=True,owner=mission.command_for(order.rally))
 
     return offset
@@ -38,6 +83,9 @@ def register_guards(mission,offset,team):
 
 def register_support(mission,offset,team,player):
     trigger = mission.trigger
+    if mission.production.miner_restock:
+        mission.production.miner_restock.register(mission,offset,team)
+        offset += 1
     if mission.scripted_miners:
         miners = Support('Replace miner',((1,'HARV'),),len(mission.miners))
         wp = mission.miner_rally

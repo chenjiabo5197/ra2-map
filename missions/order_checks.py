@@ -59,12 +59,12 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab):
         require(rows.keys()==set(keys),f'non-contiguous indices in {section}')
         return [rows[i] for i in keys]
 
-    def orders(key, guard, owner, limit=1, recruitable=False, priority=5):
+    def orders(key, guard, owner, limit=1, recruitable=False, priority=5, civilian=False):
         require(key in sec('TeamTypes').values() and key not in teams,'factory team registration')
         teams.add(key)
         t = sec(key)
         require(t['House']==owner and t['Autocreate']=='yes' and t['Max']==str(limit) and
-                t['Full']=='no' and t['Aggressive']=='yes' and t['Suicide']=='no' and
+                t['Full']=='no' and t['Aggressive']==('no' if civilian else 'yes') and t['Suicide']=='no' and
                 t['Priority']==str(priority) and t['Reinforce']==('yes' if guard else 'no') and
                 t['AreTeamMembersRecruitable']==('yes' if recruitable else 'no'),
                 'factory recruitment settings')
@@ -111,15 +111,36 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab):
             require(wp in m.wp and all((unit in SHIPS)==(m.kind(m.wp[wp])=='water')
                                         for _,unit in force),'wrong deployment surface')
 
-    require('AITriggerTypes' not in m.sec and 'AITriggerTypesEnable' not in m.sec,
-            'stale local AI rules')
+    stock = production.miner_restock
+    if stock:
+        owner = variant.command_for(stock.rally)
+        rules = sec('AITriggerTypes')
+        require(len(rules)==1 and sec('AITriggerTypesEnable')=={k:'yes' for k in rules},
+                'expected one enabled miner rule')
+        fields = next(iter(rules.values())).split(',')
+        require(len(fields)==18 and fields[2:6]==[owner,'1','1','HARV']
+                and fields[6]==stock.target.to_bytes(4,'little').hex().ljust(64,'0')
+                and fields[7:]==['5000']*3+['0','0','2','0','<none>','1','1','1'],
+                'wrong miner count condition or AI settings')
+        require('HarvestersPerRefinery' not in sec('General') and sec('IQ').get('Harvester')==str(production.iq+1)
+                and sec('General').get('TeamDelays')==','.join([str(stock.interval)]*3),
+                'wrong miner stock check timing or native replacement')
+        key = fields[1]
+        force,script = orders(key,False,owner,priority=10,civilian=True)
+        require(force==((1,'HARV'),) and script==['58,15'] and sec(key)['Recruiter']=='no'
+                and sec(key)['Waypoint']==chr(65+stock.rally) and stock.rally in m.wp
+                and any(h==owner+' House' and n=='NAREFN' for _,h,n,_,_ in m.objects),
+                'wrong miner order or missing refinery')
+    else:
+        require('AITriggerTypes' not in m.sec and 'AITriggerTypesEnable' not in m.sec,
+                'stale local AI rules')
     for i,g in enumerate(production.guards):
         hits = [k for k,rows in ac.items() if rows[0][0]=='4' and rows[0][2] in sec('TeamTypes').values()
                 and sec(rows[0][2]).get('Name')==g.name]
         require(len(hits)==1,'garrison relief trigger count')
         k = hits[0]
         owner = variant.command_for(g.rally)
-        require(ev[k]==[('13','0',str(600+60*i))] and len(ac[k])==1,'wrong garrison relief timing')
+        require(ev[k]==[('13','0',str(g.relief_period(i)))] and len(ac[k])==1,'wrong garrison relief timing')
         consume(k,owner,True)
         key = ac[k][0][2]
         force,script = orders(key,True,owner)

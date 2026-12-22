@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from .settings import BLUE, TEMPLATE, kv, lines
 from .economy import DepotGroup, DepotRules, configure_mining
-from .defense import Garrison, register_guards, register_support
+from .defense import Garrison, MinerRestock, register_guards, register_support
 from ra2map import maplib as ml
 from ra2map.triggers import team_waypoint
 
@@ -38,6 +38,7 @@ class Production(DepotRules):
     depots: tuple[tuple[int, int], ...] = ()
     miners_per_refinery: int | None = 1
     depot_plan: tuple[DepotGroup, ...] = ()
+    miner_restock: MinerRestock | None = None
 
     @property
     def watch_lab(self):
