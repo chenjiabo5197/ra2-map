@@ -11,6 +11,9 @@ description: 修改和生成本项目的红警 2 战役地图，试放建筑，�
 
 ## 先区分任务
 
+- **验证功能与排错**　按[验证流程](references/editing.md#功能验证与排错流程)先查资料、再找成熟案例、离线验证、最后实机确认。先看[实测记录与当前安排](../ROADMAP.md#实机结果与待验证项)。确需实机时，用[通用试验场](references/editing.md#通用试验场)先测单项，相关单项实机通过后再在小图组合，最后才验收正式大图。
+- **准备试玩**　确定试玩版本后，助手负责[备份、换图、核验和开启记录](references/editing.md#实机前核对游戏和地图版本)。用户只负责进游戏测试，结束后由助手停录并分析。
+- **排查 AI 经济和重工**　先查[原版战役自动记录](references/editing.md#原版战役自动记录)的本地 TXT 与 CSV，再用 `python -m ra2map.live_report` 回放同名 `.r2log`。按已加载的脚本和时间区分同名地图。旧日志缺字段时可用[存档分析](references/editing.md#只读分析原版存档)交叉核对。
 - **新建关卡**　按[新关清单](../new-mission.md)继承 `Campaign`，注册版本并补成品基线。设计前先按玩法查[地图设计知识库](../mission-patterns.md)，了解现有案例、可复用模块和实测状态。新增资料按[资料保存规范](../artifact-policy.md)归档，结论写进文档、不留孤儿 CSV。
 - **修改生成的关卡**　读[改图手册](references/editing.md)，从对应版本的 Python 配置入手。用 `python -m missions.build --list` 选择关卡与版本。`--probe` 临时试跑，`--verify` 只读成品，去掉操作参数后正式导出。新增敌军建筑有可直接执行的[试放实例](references/editing.md#试放苏军建筑)。
 - **仅看图、比对外部文件**　跳到[任意地图](#任意地图)。`build_echo.py` 从项目模板重建任务，不能用来保留用户给的任意地图内容。
@@ -48,7 +51,7 @@ description: 修改和生成本项目的红警 2 战役地图，试放建筑，�
 .\.venv\Scripts\python.exe -B -X utf8 -m missions.verify_echo --defense
 ```
 
-默认先展示 `新关卡/01-雪原回声-防守反击/南湾防线.png`，附同一目录下的 `作战简报.png`、`preview.png` 和 `all01t.map`。不要把不同版本的图和地图配对。仍由用户先看预览，再自行安装试玩。
+默认先展示 `新关卡/01-雪原回声-防守反击/南湾防线.png`，附同一目录下的 `作战简报.png`、`preview.png` 和 `all01t.map`。不要把不同版本的图和地图配对。
 
 ### 环湖公路原版
 
@@ -58,7 +61,7 @@ description: 修改和生成本项目的红警 2 战役地图，试放建筑，�
 .\.venv\Scripts\python.exe -B -X utf8 -m missions.build_echo
 ```
 
-默认展示 `新关卡/01-雪原回声/作战简报.png`，附无标注的 `preview.png` 和地图文件链接。原来的 `新关卡/all01t.map` 是早期样图，勿混用。同名输出会更新。保持游戏目录不变，先由用户确认预览。
+默认展示 `新关卡/01-雪原回声/作战简报.png`，附无标注的 `preview.png` 和地图文件链接。原来的 `新关卡/all01t.map` 是早期样图，勿混用。同名输出会更新。仅预览时保持游戏目录不变。
 
 ## 任意地图
 

@@ -197,6 +197,8 @@ class ModulesTest(unittest.TestCase):
 
 
 class ProvingGroundTest(unittest.TestCase):
+    factory_cases = ('rebuild','tempo','tempo40','trio')
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -223,7 +225,7 @@ class ProvingGroundTest(unittest.TestCase):
                     self.assertEqual((routes,times),([[19,3],[22,3]],[180,270]))
                 else:
                     self.assertFalse(routes or times)
-                self.assertEqual(sections(m)('Russians House')['NodeCount'],'0')
+                self.assertEqual(sections(m)('Russians House')['NodeCount'],'1' if case in self.factory_cases else '0')
                 buildings = {n for k,h,n,_,_ in m.objects if k=='Structures' and h=='Russians House'}
                 self.assertEqual(buildings,{'NACNST','NANRCT',*CASES[case].buildings,*extra})
 
@@ -264,6 +266,103 @@ class ProvingGroundTest(unittest.TestCase):
                     self.assertEqual(sec(team['TaskForce'])['0'],'1,MTNK')
                     script = sec(team['Script'])
                     self.assertEqual([script[str(i)] for i in range(5)],['3,3','3,1','3,3','3,1','3,3'])
+
+    def test_staggered_changes_only_second_initial_miner_timer(self):
+        baseline,trial = configure('miners'),configure('staggered')
+        m,_,_ = checked_generate(self.path,baseline)
+        sec = sections(m)
+        first,second = [sec('Tags')[row[7]].split(',')[2]
+                        for _,_,name,_,row in m.objects if name=='HARV']
+        original = self.path.read_bytes().splitlines()[1:]
+        with self.assertRaisesRegex(ValueError,'trigger payload'):
+            verify(self.path,trial)
+        m,_,_ = checked_generate(self.path,trial)
+        events = sections(m)('Events')
+        self.assertEqual((events[first],events[second]),('1,13,0,60','1,13,0,360'))
+        original[original.index(f'{second}=1,13,0,60'.encode())] = f'{second}=1,13,0,360'.encode()
+        self.assertEqual(self.path.read_bytes().splitlines()[1:],original)
+        with self.assertRaisesRegex(ValueError,'trigger payload'):
+            verify(self.path,baseline)
+        for times in ((60,), (60,0), (60,360,420)):
+            with self.subTest(times=times), patch.object(trial,'miner_loss_time',times):
+                with self.assertRaisesRegex(ValueError,'positive loss time'):
+                    checked_generate(self.path,trial)
+
+    def test_unload_changes_only_the_replacement_script(self):
+        baseline,trial = configure('orders'),configure('unload')
+        checked_generate(self.path,baseline)
+        original = self.path.read_bytes().splitlines()[1:]
+        self.assertEqual(original.count(b'0=11,10'),1)
+        original[original.index(b'0=11,10')] = b'0=58,15'
+        with self.assertRaisesRegex(ValueError,'force or script mismatch'):
+            verify(self.path,trial)
+        checked_generate(self.path,trial)
+        self.assertEqual(self.path.read_bytes().splitlines()[1:],original)
+        with self.assertRaisesRegex(ValueError,'force or script mismatch'):
+            verify(self.path,baseline)
+
+    def test_single_changes_only_first_loss_to_one_timed_request(self):
+        baseline,trial = configure('unload'),configure('single')
+        m,_,_ = checked_generate(self.path,baseline)
+        sec = sections(m)
+        tags = [row[7] for _,_,name,_,row in m.objects if name=='HARV']
+        first,second = [sec('Tags')[tag].split(',')[2] for tag in tags]
+        original = self.path.read_bytes().splitlines()[1:]
+        original[original.index(f'{first}=1,48,0,0'.encode())] = f'{first}=1,13,0,60'.encode()
+        with self.assertRaisesRegex(ValueError,'trigger payload'):
+            verify(self.path,trial)
+        m,_,_ = checked_generate(self.path,trial)
+        self.assertEqual(self.path.read_bytes().splitlines()[1:],original)
+        sec = sections(m)
+        _,_,ev,ac,_,modes = trigger_tables(sec)
+        self.assertEqual(ev[second],[('48','0','0')])
+        self.assertEqual(ac[first],ac[second])
+        self.assertEqual(modes[first],'0')
+        self.assertEqual([k for k,ops in ac.items() if any(op[0]=='4' for op in ops)],
+                         [first,second])
+        self.assertFalse(any(op[0]=='32' for ops in ac.values() for op in ops))
+        with self.assertRaisesRegex(ValueError,'trigger payload'):
+            verify(self.path,baseline)
+
+    def test_manual_miner_loss_requests_only_when_configured(self):
+        for case in ('manual','orders'):
+            with self.subTest(case=case):
+                cls = configure(case)
+                m,_,_ = checked_generate(self.path,cls)
+                sec = sections(m)
+                triggers,_,events,actions,bound,modes = trigger_tables(sec)
+                tags = [row[7] for _,_,name,_,row in m.objects if name=='HARV']
+                self.assertEqual(len(tags),2)
+                self.assertNotIn('AITriggerTypes',m.sec)
+                self.assertNotIn('AITriggerTypesEnable',m.sec)
+                self.assertNotIn('TeamDelays',sec('General'))
+                ops = [a[0] for group in actions.values() for a in group]
+                self.assertFalse({'7','32','80','107'} & set(ops))
+                self.assertEqual(sec('Basic')['IgnoreGlobalAITriggers'],'yes')
+                if case=='manual':
+                    self.assertEqual(tags,['None','None'])
+                    self.assertEqual(sec('General')['HarvestersPerRefinery'],'2')
+                    self.assertEqual(sec('IQ')['Harvester'],'1')
+                    self.assertFalse(sec('TeamTypes'))
+                    self.assertNotIn('4',ops)
+                    continue
+                self.assertNotIn('HarvestersPerRefinery',sec('General'))
+                self.assertGreater(int(sec('IQ')['Harvester']),int(sec('Russians House')['IQ']))
+                self.assertEqual(ops.count('4'),2)
+                self.assertEqual(len(set(tags)),2)
+                key, = sec('TeamTypes').values()
+                team = sec(key)
+                self.assertEqual((team['House'],team['Max'],team['Autocreate']),('Russians','2','yes'))
+                self.assertEqual(sec(team['TaskForce'])['0'],'1,HARV')
+                self.assertEqual(sec(team['Script'])['0'],'11,10')
+                for tag in tags:
+                    k = bound[tag]
+                    self.assertEqual((triggers[k].split(',')[0],modes[k]),('Russians','0'))
+                    self.assertEqual(events[k],[('48','0','0')])
+                    self.assertEqual(actions[k],[('4','1',key,'0','0','0','0','E')])
+                with patch.dict(m.sec,{'IQ':'Harvester=1'}):
+                    with self.assertRaisesRegex(ValueError,'native replacement'):
+                        cls.validator(m,LAB)
 
     def test_economy_uses_factories_and_delays_armor_until_after_miner_losses(self):
         m,_,_ = checked_generate(self.path,configure('economy'))
@@ -344,6 +443,112 @@ class ProvingGroundTest(unittest.TestCase):
         with patch.dict(m.sec,{guard:m.sec[guard]+'\nIsBaseDefense=yes'}):
             with self.assertRaisesRegex(ValueError,'base defense team'):
                 trial.validator(m,LAB)
+
+    def test_rebuild_destroys_only_the_original_factory_and_keeps_tank_orders(self):
+        cls = configure('rebuild')
+        m,paths,_ = checked_generate(self.path,cls)
+        sec = sections(m)
+        self.assertFalse(paths)
+        red = 'Russians House'
+        self.assertEqual(sec(red)['Credits'],'1000')
+        self.assertEqual(sec(red)['NodeCount'],'1')
+        (p,tag), = [(pos,row[6]) for kind,h,n,pos,row in m.objects
+                    if kind=='Structures' and h==red and n=='NAWEAP']
+        self.assertEqual(sec(red)['000'],f'NAWEAP,{p[0]},{p[1]}')
+        self.assertIn(m.wp[8],box(*p,4,4))
+        self.assertEqual([n for k,h,n,_,_ in m.objects if h==red and k!='Structures'],['HARV','HARV'])
+        _,_,events,actions,bound,modes = trigger_tables(sec)
+        loss = bound[tag]
+        self.assertEqual((modes[loss],events[loss]),('0',[('13','0','180')]))
+        self.assertEqual(actions[loss],[('32','0','0','0','0','0','0','A')])
+        self.assertEqual(sum(a[0]=='32' for ops in actions.values() for a in ops),1)
+        self.assertFalse(any(a[0] in ('7','54','80') for ops in actions.values() for a in ops))
+        first, = [k for k,ops in actions.items() if ops[0][0]=='4' and len(ops)==2]
+        build,enable = actions[first]
+        loop = enable[2]
+        self.assertEqual((events[first],events[loop]),([('13','0','60')],[('13','0','180')]))
+        self.assertEqual((modes[loop],actions[loop]),('2',[build]))
+        self.assertEqual(list(sec('TeamTypes').values()),[build[2]])
+        self.assertEqual(sec(sec(build[2])['TaskForce'])['0'],'1,HTNK')
+
+    def test_tempo_only_shortens_repeat_after_removing_factory_loss(self):
+        baseline,trial = configure('rebuild'),configure('tempo')
+        with patch.object(baseline,'defense_loss_times',{}):
+            checked_generate(self.path,baseline)
+        original = self.path.read_bytes().splitlines()[1:]
+        with self.assertRaisesRegex(ValueError,'wrong production timing'):
+            verify(self.path,trial)
+        m,_,_ = checked_generate(self.path,trial)
+        sec = sections(m)
+        _,_,events,actions,_,modes = trigger_tables(sec)
+        self.assertFalse(any(a[0] in ('7','32','54','80') for ops in actions.values() for a in ops))
+        first, = [k for k,ops in actions.items() if ops[0][0]=='4' and len(ops)==2]
+        build,enable = actions[first]
+        loop = enable[2]
+        self.assertEqual((modes[first],modes[loop],actions[loop]),('0','2',[build]))
+        self.assertEqual(events[first],[('13','0','60')])
+        self.assertEqual(events[loop],events[first])
+        self.assertEqual(list(sec('TeamTypes').values()),[build[2]])
+        self.assertEqual(sec(sec(build[2])['TaskForce'])['0'],'1,HTNK')
+        old = f'{loop}=1,13,0,180'.encode()
+        original[original.index(old)] = f'{loop}=1,13,0,60'.encode()
+        self.assertEqual(self.path.read_bytes().splitlines()[1:],original)
+
+    def test_tempo40_changes_only_the_repeat_interval(self):
+        baseline,trial = configure('tempo'),configure('tempo40')
+        m,_,_ = checked_generate(self.path,baseline)
+        _,_,events,actions,_,modes = trigger_tables(sections(m))
+        loop, = [k for k,ops in actions.items() if modes[k]=='2' and ops[0][0]=='4']
+        self.assertEqual(events[loop],[('13','0','60')])
+        expected = self.path.read_bytes().splitlines()[1:]
+        expected[expected.index(f'{loop}=1,13,0,60'.encode())] = f'{loop}=1,13,0,40'.encode()
+        with self.assertRaisesRegex(ValueError,'wrong production timing'):
+            verify(self.path,trial)
+        checked_generate(self.path,trial)
+        self.assertEqual(self.path.read_bytes().splitlines()[1:],expected)
+        with self.assertRaisesRegex(ValueError,'wrong production timing'):
+            verify(self.path,baseline)
+
+    def test_trio_requests_one_three_tank_team_at_the_same_average_rate(self):
+        baseline,trial = configure('tempo40'),configure('trio')
+        checked_generate(self.path,baseline)
+        expected = self.path.read_bytes().splitlines()[1:]
+        m,paths,_ = checked_generate(self.path,trial)
+        self.assertFalse(paths)
+        sec = sections(m)
+        _,_,events,actions,_,modes = trigger_tables(sec)
+        team, = sec('TeamTypes').values()
+        force = sec(sec(team)['TaskForce'])
+        self.assertEqual([v for k,v in force.items() if k.isdigit()],['3,HTNK'])
+        loop, = [k for k,ops in actions.items() if modes[k]=='2' and ops[0][0]=='4']
+        self.assertEqual(actions[loop][0][2],team)
+        self.assertEqual(events[loop],[('13','0','120')])
+        self.assertEqual(trial.production.assaults[0].period,3*baseline.production.assaults[0].period)
+        expected[expected.index(b'0=1,HTNK')] = b'0=3,HTNK'
+        expected[expected.index(f'{loop}=1,13,0,40'.encode())] = f'{loop}=1,13,0,120'.encode()
+        self.assertEqual(self.path.read_bytes().splitlines()[1:],expected)
+        with patch.dict(m.overlay,{m.wp[1]:(102,0)}):
+            with self.assertRaisesRegex(ValueError,'north rally'):
+                trial.validator(m,LAB)
+
+    def test_rebuild_rejects_bad_funds_site_timer_or_shared_tag(self):
+        cls = configure('rebuild')
+        m,_,_ = checked_generate(self.path,cls)
+        original = self.path.read_bytes()
+        rows = {n:','.join(row) for k,h,n,_,row in m.objects if k=='Structures' and h=='Russians House'}
+        tag = rows['NAWEAP'].split(',')[6]
+        loss = sections(m)('Tags')[tag].split(',')[2]
+        for old,new,error in [
+            ('Credits=1000','Credits=400','inactive factory owner'),
+            ('000=NAWEAP,36,49','000=NAWEAP,36,48','base node'),
+            (loss+'=1,13,0,180',loss+'=1,13,0,10','trigger payload'),
+            (rows['NAWEAP'],rows['NAWEAP'].replace(tag,'None'),'missing timed building loss tag'),
+            (rows['NACNST'],rows['NACNST'].replace(',None,',f',{tag},',1),'shared timed building loss tag')]:
+            with self.subTest(change=old):
+                self.assertEqual(original.count(old.encode()),1)
+                self.path.write_bytes(original.replace(old.encode(),new.encode()))
+                with self.assertRaisesRegex(ValueError,error):
+                    verify(self.path,cls)
 
     def test_recovery_sends_infantry_off_the_bridge_and_leaves_one_tank_source(self):
         cls = configure('recovery')
@@ -453,12 +658,13 @@ class ProvingGroundTest(unittest.TestCase):
             wood_bridge((1,2),(4,6))
 
     def test_ready_to_observe_without_base_building(self):
-        for case,wp in [('base',98),('oil',21),('miners',4),('intercept',98),('economy',1),('recovery',4),('restock',4)]:
+        for case,wp in [('base',98),('oil',21),('miners',4),('staggered',4),('manual',4),('orders',4),('intercept',98),
+                        ('economy',1),('recovery',4),('restock',4),*((name,8) for name in self.factory_cases)]:
             with self.subTest(case=case):
                 m,_,_ = checked_generate(self.path,configure(case))
                 sec = sections(m)
                 self.assertEqual(sec('Alliance House')['Credits'],'160')
-                self.assertEqual(sec('Russians House')['Credits'],'400')
+                self.assertEqual(sec('Russians House')['Credits'],'1000' if case in self.factory_cases else '400')
                 for diff in ('Easy','Hard'):
                     self.assertEqual(sec('General')['CampaignMoneyDelta'+diff],'0')
                 self.assertEqual(sec('SpecialFlags')['DestroyableBridges'],'no')

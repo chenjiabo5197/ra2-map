@@ -73,7 +73,7 @@ def register_guards(mission,offset,team):
         key = team(offset,order,order.rally,script,True)
         offset += 1
         # Mission triggers replace local AI rules: Action 4 requests the team on a timer.
-        # The one-team cap keeps relief requests bounded.
+        # Map action 4 does not enforce TeamType.Max. Check overlap in the live log.
         guard = ids.guards[i]
         mission.trigger(guard,order.name+' relief',[(13,order.relief_period(i))],
                 [act(4,key,1,team_waypoint(order.rally))],repeat=True,owner=mission.command_for(order.rally))
@@ -89,10 +89,10 @@ def register_support(mission,offset,team,player):
     if mission.scripted_miners:
         miners = Support('Replace miner',((1,'HARV'),),len(mission.miners))
         wp = mission.miner_rally
-        key = team(offset,miners,wp,['11,10'],civilian=True,priority=10)
+        key = team(offset,miners,wp,mission.miner_script,civilian=True,priority=10)
         offset += 1
         for i in range(len(mission.miners)):
-            trigger(mission.miner_start+i,f'Miner loss {i+1}',[(48,0)],
+            trigger(mission.miner_start+i,f'Miner loss {i+1}',[mission.miner_order_event(i)],
                     [act(4,key,1,team_waypoint(wp))],owner=mission.command_for(wp))
 
     # Each post has a single alarm shared by the nearby starting miners.

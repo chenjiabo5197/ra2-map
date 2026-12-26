@@ -294,26 +294,35 @@ def verify_orders(m,sec,home,sea,cls):
     for _,t,wp,force in cls.counterattacks:
         reinforcement(t,wp,force,cls.counter_routes[wp])
 
+    for (name,u,v),delay in cls.defense_loss_times.items():
+        owner = cls.owner_at(RED,u)
+        tag = unique((t for n,p,t,h in sites if n==name and h==owner+' House' and
+                      xy(u,v,m.w) in box(*p,*FOUNDATIONS[n])),f'timed {name} site')
+        require(tag in bound,'missing timed building loss tag')
+        # Destroy Attached Object must not take another building or a unit with it.
+        require(sum(row[6 if kind=='Structures' else 8 if kind=='Infantry' else 7]==tag
+                    for kind,_,_,_,row in m.objects)==1,'shared timed building loss tag')
+        check(bound[tag],owner,[(13,delay)],[act(32)])
+
     miners = {p:row[7] for _,_,name,p,row in m.objects if name=='HARV'}
-    if cls.miner_loss_time is not None:
-        for site in cls.miners:
-            tag = miners.get(xy(*site,m.w))
-            require(tag in bound,'missing timed miner loss tag')
-            require(sum(row[7]==tag for kind,_,_,_,row in m.objects if kind=='Units')==1,
-                    'shared timed miner loss tag')
-            check(bound[tag],cls.owner_at(RED,site[0]),[(13,cls.miner_loss_time)],[act(32)])
+    for site,time in zip(cls.miners,cls.miner_loss_times()):
+        tag = miners.get(xy(*site,m.w))
+        require(tag in bound,'missing timed miner loss tag')
+        require(sum(row[7]==tag for kind,_,_,_,row in m.objects if kind=='Units')==1,
+                'shared timed miner loss tag')
+        check(bound[tag],cls.owner_at(RED,site[0]),[(13,time)],[act(32)])
     if cls.scripted_miners:
         wp = cls.miner_rally
         owner = cls.command_for(wp)
         build = None
-        for site in cls.miners:
+        for i,site in enumerate(cls.miners):
             tag = miners.get(xy(*site,m.w))
             require(tag in bound,'miner loss tags')
             k = bound[tag]
             if build is None:
-                build = team(k,owner,wp,((1,'HARV'),),['11,10'],limit=len(cls.miners),
+                build = team(k,owner,wp,((1,'HARV'),),cls.miner_script,limit=len(cls.miners),
                              civilian=True,priority=10)
-            check(k,owner,[(48,0)],[build])
+            check(k,owner,[cls.miner_order_event(i)],[build])
     for i,wp in enumerate(cls.oil_targets):
         require(any(n=='CAOILD' and p==m.wp[wp] for _,_,n,p,_ in m.objects),'missing oil target')
         rally = cls.oil_rallies[wp]

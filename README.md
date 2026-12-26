@@ -54,13 +54,13 @@ $python = '.\.venv\Scripts\python.exe'
 
 | 路径 | 内容 |
 |---|---|
-| [ra2map](ra2map/) | 通用地图读写、坐标投影、地形与覆盖层编解码、PNG 渲染 |
-| [missions](missions/) | 关卡配置、生成器、建筑试放、任务验证和简报绘制 |
-| [tests](tests/) | 读写一致性、通路、地形、增援和胜负条件测试 |
+| [ra2map](ra2map/) | 通用地图读写、坐标投影、地形与覆盖层编解码、PNG 渲染、战役记录、离线回放和存档分析 |
+| [missions](missions/) | 关卡配置、生成器、建筑试放、[通用试验场](missions/trials.py)、任务验证和简报绘制 |
+| [tests](tests/) | 地图与关卡回归、试验场对照、记录器和存档分析测试 |
 | [docs](docs/) | [关卡设计准则](docs/design-principles.md)、[功能状态与路线](docs/ROADMAP.md)、[新建下一关清单](docs/new-mission.md)、[当前关卡玩法](docs/snow-echo.md)、[地图设计知识库](docs/mission-patterns.md)、[资料保存规范](docs/artifact-policy.md)、[挑战 24 关与经济标准](docs/challenge-comparison.md)、[征服与持续进攻设计](docs/conquest-comparison.md)和早期任务设计草案 |
 | [data](data/) | 入库的小体积调查索引（`pack-survey/maps.csv`），由 `python -m ra2map.pack_survey` 生成 |
 | [AGENTS.md](AGENTS.md) 和 [项目 Skill](docs/skill/SKILL.md) | AI 接手说明、[改图手册](docs/skill/references/editing.md)与格式记录 |
-| `新关卡/` | 本地生成的地图、预览与历史样品，首次构建自动创建 |
+| `新关卡/` | 本地生成的地图、预览、历史样品和战役运行记录，均不入库 |
 
 ## 修改与验证
 
@@ -74,7 +74,35 @@ $python = '.\.venv\Scripts\python.exe'
 & $python -X utf8 -m ra2map.render_minimap '.\新关卡\01-雪原回声-大地图防守反击\all01t.map' '.\预览.png' --local --scale 10
 ~~~
 
-静态检查会从地图文件读回数据，验证地形、通路和触发逻辑。载入、出兵节奏和实际寻路仍需进游戏测试。
+## 通用试验场
+
+验证功能或排错时，按[验证流程](docs/skill/references/editing.md#功能验证与排错流程)先查资料、再找成熟案例、离线验证、最后实机确认。先看[已测结果与待验证项](docs/ROADMAP.md#实机结果与待验证项)，已有日志能回答的问题不用重跑。
+
+例如，比较同一座重工每次请求一辆和每次请求三辆犀牛的配置，可以先在临时目录分别生成并校验。以下命令保留现有地图。
+
+~~~powershell
+.\.venv\Scripts\python.exe -B -X utf8 -m missions.build --lab tempo40 --probe
+.\.venv\Scripts\python.exe -B -X utf8 -m missions.build --lab trio --probe
+~~~
+
+选定一个配置后，去掉 `--probe` 会覆盖 `新关卡/通用试验场/` 下的同名地图和配图。再用相同配置加 `--verify` 只读核对成品。两版平均请求量相同，实际出厂间隔、车辆是否等齐和过桥表现要从实机记录判断。详见[试验场配置](docs/skill/references/editing.md#通用试验场)和[实机前核对](docs/skill/references/editing.md#实机前核对游戏和地图版本)。
+
+## 原版战役自动记录
+
+Windows 上在项目根目录双击 [开启RA2记录.cmd](开启RA2记录.cmd)，之后照常进入原版 RA2 1.006 单人战役。无需手动存档。记录器只读已校准的游戏版本，启动脚本使用项目的 `.venv`。可在游戏前或中途开启。用 [停止RA2记录.cmd](停止RA2记录.cmd) 结束记录器，不影响游戏。脚本自身不设置开机启动。
+
+`新关卡/运行记录/` 里的 `状态.txt` 显示等待、游戏帧、文件大小和读取异常。每局先看 TXT 中的脚本定义和变化摘要，再查 CSV 中各 AI 的账目、矿车轨迹和重工生产。新版同时保存本地压缩记录 `.r2log`，用 [live_report](ra2map/live_report.py) 离线按帧复查同一辆矿车，不需要游戏或手动存档。详见[实测方法与限制](docs/skill/references/editing.md#原版战役自动记录)。
+
+## 排查原版单人存档
+
+在项目虚拟环境安装 [requirements.txt](requirements.txt) 后，使用 [savecheck](ra2map/savecheck.py) 只读分析 RA2 1.006 战役存档。第一条核对同版地图和初始矿车标签，第二条比较同一局前后的两份存档。将示例文件名换成实际路径。工具不启动游戏，也不改写存档。
+
+~~~powershell
+.\.venv\Scripts\python.exe -B -X utf8 -m ra2map.savecheck .\开局.sav --map .\all01t.map
+.\.venv\Scripts\python.exe -B -X utf8 -m ra2map.savecheck .\第一次损失.sav --compare .\第二次损失.sav
+~~~
+
+可以加 `--json`。现金字段、在造项目和触发器标志仍需对照游戏画面校准。详见[存档分析方法](docs/skill/references/editing.md#只读分析原版存档)。
 
 ## Git 保存范围
 

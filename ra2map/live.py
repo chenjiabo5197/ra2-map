@@ -1,0 +1,420 @@
+"""Automatically sample the verified RA2 1.006 single-player campaign on Windows."""
+import argparse
+import csv
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+import shutil
+import struct
+import time
+
+from . import trace
+from .live_details import BUILDING_TYPE, FACTORY, UNIT_TYPE, Evidence, label, number, ore_slots, vector
+from .ra2process import CampaignProcess, game_image
+
+OUTPUT = Path(__file__).resolve().parents[1] / '新关卡' / '运行记录'
+MODE, FRAME, PLAYER, SCENARIO = 0xA3D298, 0xA40D2C, 0xA35DB4, 0xA3D290
+HOUSES, UNITS, BUILDINGS = 0xA32298, 0x866198, 0xA40AF8
+HOUSE, UNIT, BUILDING = 0x7A2DE0, 0x7ADDF8, 0x79CBBC
+COLUMNS = ('采样时间', '游戏帧', '战役地图', 'AI所属方', '现金', '在场矿车', '武装采矿车', '超时空采矿车',
+           '矿车位置', '重工数', '重工位置和在造车型', '重工进度', '在场车辆',
+           '矿车跟踪', '矿厂血量', '在造车辆编号', '累计支出', '现金差额加支出增量',
+           '相邻采样帧差', '采样跨帧数', '期间读取失败次数', '供电参考', '耗电参考',
+           '重工血量及排队参考', '矿车任务细节', '活动小队参考', '扩展缺读')
+
+
+@dataclass(frozen=True)
+class Miner:
+    name: str
+    ident: int
+    pos: str
+    hp: int
+    mission: int
+    ore_candidate: float
+
+    def detail(self):
+        # Check the other slots and the cash ledger before inferring a delivery.
+        ore = f'{self.ore_candidate:g}' if 0 <= self.ore_candidate <= 10000 else '?'
+        return (f'{self.name}#{self.ident}{self.pos} HP={self.hp} '
+                f'任务={self.mission} 矿量参考={ore}')
+
+
+@dataclass
+class Side:
+    name: str
+    cash: int
+    initial: int = 0
+    miners: list = field(default_factory=list)
+    factories: list = field(default_factory=list)
+    progress: list = field(default_factory=list)
+    vehicles: dict = field(default_factory=dict)
+    tracked: list = field(default_factory=list)
+    refineries: list = field(default_factory=list)
+    products: list = field(default_factory=list)
+    spent: int = 0
+    owner: int = 0
+    in_progress: dict = field(default_factory=dict)
+
+    def row(self):
+        return (self.name, self.cash, len(self.miners), self.vehicles.get('HARV', 0),
+                self.vehicles.get('CMIN', 0), ' | '.join(self.miners), len(self.factories),
+                ' | '.join(self.factories), ' | '.join(self.progress),
+                ' '.join(f'{k}×{v}' for k, v in sorted(self.vehicles.items())),
+                ' | '.join(m.detail() for m in self.tracked), ' | '.join(self.refineries),
+                ' | '.join(self.products))
+
+
+def cell(obj):
+    x, y = struct.unpack_from('<ii', obj, 136)
+    if 0 < x < 512*256 and 0 < y < 512*256 and 0 < number(obj, 108) < 0x80000000:
+        return f'({x//256},{y//256})'
+
+
+def sample(read, evidence=None):
+    """Read only campaign objects. Reject incomplete snapshots instead of logging zeros."""
+    def word(address):
+        return number(read(address, 4))
+
+    def checked(address, kind, size):
+        obj = read(address, size)
+        if number(obj) != kind:
+            raise ValueError(f'对象布局不符 {kind:X}')
+        return obj
+
+    types = {}
+
+    def type_id(address, kind):
+        key = address, kind
+        if key not in types:
+            types[key] = label(checked(address, kind, 100)[36:])
+        return types[key]
+
+    if word(MODE) != 0:
+        return None
+    player, frame, scenario = word(PLAYER), word(FRAME), word(SCENARIO)
+    if not player or not scenario or not 0 < frame <= 0x7FFFFFFF:
+        return None
+    mission = label(read(scenario + 2108, 64)).upper()
+    if not mission.endswith('.MAP'):
+        return None
+    houses = vector(read, HOUSES, 64)
+    if player not in houses:
+        return None
+    sides = {}
+    for index, key in enumerate(houses):
+        house = checked(key, HOUSE, 592)
+        if number(house, 48) != index:
+            raise ValueError('所属方编号不符')
+        name = label(read(key + 89824, 64))
+        if key != player and name.lower() not in ('neutral house', 'special house'):
+            sides[key] = Side(name, struct.unpack_from('<i', house, 588)[0], number(house, 292),
+                              spent=number(house, 540), owner=key)
+
+    buildings = vector(read, BUILDINGS, 8192)
+    units = vector(read, UNITS, 8192)
+    if evidence:
+        evidence.collect(houses)
+    pending = set()
+    if evidence:
+        for owner, target in evidence.production.values():
+            if target and target in units and owner in sides:
+                unit = checked(target, UNIT, 1456)
+                if number(unit, 436) != owner:
+                    raise ValueError('生产对象归属变化')
+                pending.add(target)
+    for key in buildings:
+        building = checked(key, BUILDING, 1056)
+        owner = number(building, 436)
+        pos = cell(building)
+        if evidence:
+            kind = evidence.attempt('建筑类型', type_id, number(building, 1048), BUILDING_TYPE)
+            evidence.objects[key] = f'{kind or "?"}#{number(building, 16)}{pos or ""}'
+        if owner not in sides or not pos:
+            continue
+        name = type_id(number(building, 1048), BUILDING_TYPE)
+        if name in ('NAREFN','GAREFN'):
+            sides[owner].refineries.append(f'{name}{pos} HP={number(building,108)}')
+        if name not in ('NAWEAP', 'GAWEAP'):
+            continue
+        link = number(building, 1052)
+        if evidence:
+            queue = evidence.queues.get(link, '?') if link else '无关联生产对象'
+            evidence.plants[owner].append(f'{evidence.objects[key]} HP={number(building, 108)} 排队={queue}')
+        product = '空闲'
+        if link:
+            factory = checked(link, FACTORY, 108)
+            if number(factory, 104) != owner:
+                raise ValueError('重工归属变化')
+            target = number(factory, 84)
+            product = '无当前车型'
+            if target:
+                unit = checked(target, UNIT, 1456)
+                if number(unit, 436) != owner:
+                    raise ValueError('生产对象归属变化')
+                product = type_id(number(unit, 1452), UNIT_TYPE)
+                stage = number(factory, 36)
+                if stage > 54:
+                    raise ValueError('重工进度异常')
+                sides[owner].progress.append(f'{pos} {product} {stage}/54')
+                sides[owner].products.append(f'{pos} {product}#{number(unit,16)}')
+                sides[owner].in_progress[number(unit, 16)] = (pos, product, stage)
+                pending.add(target)
+        sides[owner].factories.append(f'{name}{pos} {product}')
+
+    miners = []
+    for key in units:
+        if key in pending:
+            continue
+        unit = checked(key, UNIT, 1456)
+        side = sides.get(number(unit, 436))
+        pos = cell(unit)
+        if evidence:
+            kind = evidence.attempt('车辆类型', type_id, number(unit, 1452), UNIT_TYPE)
+            evidence.objects[key] = f'{kind or "?"}#{number(unit, 16)}{pos or ""}'
+        if not side or not pos:
+            continue
+        name = type_id(number(unit, 1452), UNIT_TYPE)
+        side.vehicles[name] = side.vehicles.get(name, 0) + 1
+        if name in ('HARV', 'CMIN'):
+            miners.append((side.owner, unit))
+            side.miners.append(name + pos)
+            side.tracked.append(Miner(name, number(unit,16), pos, number(unit,108),
+                                       struct.unpack_from('<i',unit,152)[0],
+                                       ore_slots(unit)[0]))
+
+    if evidence:
+        for owner, unit in miners:
+            evidence.miner(owner, unit)
+    if word(MODE) != 0 or word(PLAYER) != player or word(SCENARIO) != scenario:
+        return None
+    if (vector(read, HOUSES, 64) != houses
+            or vector(read, UNITS, 8192) != units or vector(read, BUILDINGS, 8192) != buildings):
+        raise ValueError('采样时场景变化')
+    end = word(FRAME)
+    if end < frame:
+        raise ValueError('采样时帧数回退')
+    if evidence:
+        evidence.span = end - frame
+    return frame, player, mission, list(sides.values())
+
+
+def capture(read):
+    evidence = Evidence(read)
+    return sample(evidence.read, evidence), evidence
+
+
+class Recorder:
+    """Keep one file per run, including zeros after a side loses its last asset."""
+    def __init__(self, directory):
+        self.directory = directory
+        self.file = None
+        self.events = None
+        self.seen = {}
+        self.previous = None
+        self.active = set()
+        self.last_sides = {}
+        self.rules = {}
+        self.triggers = None
+        self.failed = 0
+        self.errors = set()
+        self.archive = None
+        self.warning = ''
+        self.disk_check = 0
+
+    def close(self):
+        if self.events and self.failed:
+            print(f'记录结束前仍有 {self.failed} 次连续读取失败', file=self.events)
+        if self.archive:
+            self.archive.file.close()
+        self.archive = None
+        if self.file:
+            self.file.close()
+        if self.events:
+            self.events.close()
+        self.events = None
+        self.seen.clear()
+        self.file = self.previous = None
+        self.active.clear()
+        self.last_sides.clear()
+        self.rules.clear()
+        self.triggers = None
+        self.errors.clear()
+        self.failed = self.disk_check = 0
+        self.warning = ''
+
+    def failure(self, exc):
+        self.failed += 1
+        if self.events and self.failed == 1:
+            print(f'第{self.previous[0]}帧后读取失败 {exc}', file=self.events, flush=True)
+        return f'本次未采集，连续 {self.failed} 次 {exc}'
+
+    def save_details(self, now, frame, evidence):
+        for code, rule in evidence.rules.items():
+            if self.rules.get(code) != rule:
+                print(f'第{frame}帧  本局定义 {code} {rule}', file=self.events)
+                self.rules[code] = rule
+        if self.errors != evidence.errors:
+            self.errors = evidence.errors.copy()
+            print(f'第{frame}帧  {" / ".join(sorted(self.errors)) or "扩展读取恢复"}', file=self.events)
+        if not any(s.startswith('触发实例') for s in self.errors):
+            if self.triggers != evidence.triggers:
+                old = self.triggers or {}
+                for code in sorted(old.keys() | evidence.triggers.keys()):
+                    flag = evidence.triggers.get(code)
+                    if old.get(code) != flag:
+                        status = {None: '未见实例', 0: '禁用', 1: '启用'}[flag]
+                        print(f'第{frame}帧  触发器 {code} {status}', file=self.events)
+                self.triggers = evidence.triggers
+        if self.warning:
+            return
+        try:
+            if time.monotonic() >= self.disk_check:
+                self.disk_check = time.monotonic() + 5
+                if shutil.disk_usage(self.directory).free < 512 << 20:
+                    raise OSError('磁盘可用空间不足 512 MiB')
+            if not self.archive:
+                self.archive = trace.Writer(Path(self.file.name).with_suffix('.r2log').open('xb'))
+            self.archive.append(round(now.timestamp() * 1e6), frame, evidence.span, self.failed,
+                                evidence.records, evidence.errors)
+        except (OSError, ValueError) as exc:
+            self.warning = f'本局压缩记录已停，继续 CSV 和 TXT。{exc}'
+            print(f'第{frame}帧  {self.warning}', file=self.events, flush=True)
+
+    def record(self, snapshot, evidence=None):
+        if snapshot is None:
+            self.close()
+            return '等待单人战役'
+        frame, player, mission, sides = snapshot
+        if self.previous:
+            old_frame, old_player, old_mission = self.previous
+            if old_player != player or old_mission != mission or frame < old_frame:
+                self.close()
+            elif frame == old_frame:
+                return self.status() + '（帧未推进）'
+        self.active.update(s.name for s in sides if s.cash or s.initial or s.factories or s.vehicles or s.refineries)
+        if not self.active:
+            return '等待 AI 数据'
+        now = datetime.now()
+        if not self.file:
+            path = self.directory / now.strftime('RA2-%Y%m%d-%H%M%S-%f.csv')
+            self.file = path.open('x', newline='', encoding='utf-8-sig')
+            self.events = path.with_suffix('.txt').open('x', encoding='utf-8-sig')
+            print(f'{mission}  从第{frame}帧开始观察。轨迹与账目见同名 CSV。'
+                  '\n定义、实例和在造项目分开记录。实例消失不等于触发成功。'
+                  '\n现金差额加支出增量含其他资金来源，不能单独认定卸矿。', file=self.events)
+            self.writer = csv.writer(self.file)
+            self.writer.writerow(COLUMNS)
+        if self.failed:
+            print(f'第{frame}帧  读取恢复，期间失败 {self.failed} 次', file=self.events)
+        if evidence:
+            self.save_details(now, frame, evidence)
+        gap = frame - self.previous[0] if self.previous else ''
+        for side in sides:
+            if side.name in self.active:
+                row = side.row()
+                prev = self.last_sides.get(side.name)
+                delta = ''
+                if prev and side.spent >= prev.spent:
+                    delta = side.cash - prev.cash + side.spent - prev.spent
+                columns = evidence.columns(side.owner) if evidence else ('',)*6
+                self.writer.writerow((now.isoformat(timespec='milliseconds'), frame, mission, *row,
+                                      side.spent, delta, gap, evidence.span if evidence else '',
+                                      self.failed, *columns))
+                if delta:
+                    print(f'第{frame}帧  {side.name}  现金 {prev.cash}→{side.cash}  '
+                          f'支出增量 {side.spent-prev.spent}  其他净变动 {delta:+d}  {row[5]}',
+                          file=self.events)
+                key = (tuple(sorted(side.factories)), tuple(sorted(side.vehicles.items())),
+                       tuple(sorted((m.ident, m.hp, m.mission) for m in side.tracked)),
+                       tuple(sorted(side.refineries)), tuple(sorted(side.products)),
+                       columns[:3], columns[4])
+                if self.seen.get(side.name) != key:
+                    self.seen[side.name] = key
+                    factories = ' | '.join(side.factories) or '无重工'
+                    vehicles, miners, refineries, products = row[-4:]
+                    details = '  '.join(v for v in (vehicles or '无在场车辆', miners, refineries, products,
+                                                     columns[2], columns[4]) if v)
+                    print(f'{now:%H:%M:%S}  第{frame}帧  {side.name}  现金 {side.cash}  累计支出 {side.spent}  '
+                          f'矿车 {len(side.miners)}  {factories}  {details}', file=self.events, flush=True)
+                self.last_sides[side.name] = side
+        self.file.flush()
+        self.events.flush()
+        self.failed = 0
+        self.previous = frame, player, mission
+        return self.status()
+
+    def status(self):
+        state = f'记录中 {Path(self.file.name).name}  游戏帧 {self.previous[0]}'
+        if self.archive:
+            size = self.file.tell() + self.events.tell() + self.archive.file.tell()
+            state += f'  本段共 {size/1048576:.2f} MiB'
+        return '  '.join(s for s in (state, self.warning, ' / '.join(sorted(self.errors))) if s)
+
+
+def watch(image, directory):
+    recorder = Recorder(directory)
+    process = None
+    state = directory / '状态.txt'
+    last = 0
+    message = ''
+    try:
+        while not (directory / 'stop').exists():
+            start = time.monotonic()
+            delay = 1.5
+            if process and not process.running():
+                process.close()
+                process = None
+                recorder.close()
+            try:
+                if not process:
+                    process = CampaignProcess.find(image)
+                if process:
+                    delay = 0.1
+                    snapshot, evidence = capture(process.read)
+            except (OSError, ValueError) as exc:
+                message = recorder.failure(exc)
+            else:
+                if process and snapshot and (not recorder.previous or snapshot[0] != recorder.previous[0]):
+                    delay = 0.05
+                message = recorder.record(snapshot, evidence) if process else '等待原版 RA2 启动'
+            if time.monotonic() - last >= 1:
+                state.write_text(f'{datetime.now():%Y-%m-%d %H:%M:%S}  {message}\n', encoding='utf-8')
+                last = time.monotonic()
+            # Adapt to larger missions. Leave at least four times the sample cost to the game.
+            elapsed = time.monotonic() - start
+            time.sleep(max(delay - elapsed, min(4 * elapsed, 0.25)))
+    finally:
+        recorder.close()
+        if process:
+            process.close()
+        state.write_text('已停止\n', encoding='utf-8')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--game', type=Path, help='原版 RA2 目录，默认读取注册表')
+    parser.add_argument('--stop', action='store_true', help='停止本项目的记录器')
+    args = parser.parse_args()
+    OUTPUT.mkdir(exist_ok=True, parents=True)
+    stop = OUTPUT / 'stop'
+    if args.stop:
+        stop.touch()
+        return
+    import msvcrt
+    with (OUTPUT / 'watch.lock').open('a+b') as lock:
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return
+        stop.unlink(missing_ok=True)
+        try:
+            watch(game_image(args.game), OUTPUT)
+        except KeyboardInterrupt:
+            pass
+        except (OSError, ValueError) as exc:
+            (OUTPUT / '状态.txt').write_text(f'已停止 {exc}\n', encoding='utf-8')
+            raise
+
+
+if __name__ == '__main__':
+    main()

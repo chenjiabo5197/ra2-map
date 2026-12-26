@@ -42,7 +42,10 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     foundation_surfaces = ('snow','concrete','grass')
     auto_harvest = True
     scripted_miners = False
+    miner_script = ('11,10',)
+    first_miner_order_delay = None
     miner_loss_time = None
+    defense_loss_times = {}  # (building, u, v) -> event 13 delay, original building only
     air_alert = depot_limit = None
     alarm_origins = {}
     alarm_sound = None
@@ -90,9 +93,21 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
                 raise ValueError(f'conflicting oil waypoint {wp}')
             self.points[wp] = site
         self.goals.place(self)
+        if any(site not in self.defenses for site in self.defense_loss_times):
+            raise ValueError('timed building loss needs a preplaced enemy building')
         for owner,sites in ((BLUE,self.base),(RED,self.defenses),(GRAY,self.neutral)):
             for site in sites:
-                self.structure(owner,*site)
+                if owner!=RED or not self.defense_loss_times or site not in self.defense_loss_times:
+                    self.structure(owner,*site)
+                    continue
+                name,u,v = site
+                delay = self.defense_loss_times[site]
+                if type(delay) is not int or delay<=0:
+                    raise ValueError('timed building loss needs a positive delay')
+                label = f'Initial {name} loss'
+                num = self.ids.claim_block(1,label,70)
+                self.trigger(num,label,[(13,delay)],[act(32)],owner=self.owner_at(owner,u))
+                self.structure(owner,name,u,v,tag=f'0200{num:04d}')
         if self.production and self.production.depot_groups():
             self.production.place_depots(self)
         self.deploy()
@@ -112,18 +127,41 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
         for u,v in self.dogs:
             self.unit(RED,'DOG',u,v,True)
 
+    @classmethod
+    def miner_order_event(cls,index):
+        """Optionally request the first team on a timer without destroying its miner."""
+        delay = cls.first_miner_order_delay
+        if index==0 and delay is not None:
+            if type(delay) is not int or delay<=0:
+                raise ValueError('expected a positive first miner order delay')
+            return (13,delay)
+        return (48,0)
+
+    @classmethod
+    def miner_loss_times(cls):
+        """Event 13 time for each starting miner, in placement order."""
+        times = cls.miner_loss_time
+        if times is None:
+            return ()
+        if isinstance(times,int):
+            times = (times,)*len(cls.miners)
+        if not cls.miners or cls.scripted_miners or cls.mine_posts:
+            raise ValueError('timed miner loss needs untagged initial miners')
+        if len(times)!=len(cls.miners) or any(type(t) is not int or t<=0 for t in times):
+            raise ValueError('expected one positive loss time per starting miner')
+        return times
+
     def place_miners(self):
         if self.scripted_miners and (not self.miners or self.miner_rally not in self.points):
             raise ValueError('scripted replacement needs miners and a rally waypoint')
         miners = self.miners or tuple(site for _,sites in self.mine_posts.values() for site in sites)
         tags = {}
-        if self.miner_loss_time is not None:
-            if not self.miners or self.scripted_miners or self.mine_posts or self.miner_loss_time<=0:
-                raise ValueError('timed miner loss needs untagged initial miners')
+        times = self.miner_loss_times()
+        if times:
             first = self.ids.claim_block(len(miners),'Timed miner losses',70)
             for i,site in enumerate(miners):
                 tags[site] = first+i
-                self.trigger(first+i,f'Initial loss {i+1}',[(13,self.miner_loss_time)],[act(32)],
+                self.trigger(first+i,f'Initial loss {i+1}',[(13,times[i])],[act(32)],
                              owner=self.owner_at(RED,site[0]))
         elif self.scripted_miners:
             self.miner_start = self.ids.claim_block(len(miners),'Initial miner losses',70)

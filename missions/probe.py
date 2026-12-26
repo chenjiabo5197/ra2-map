@@ -78,6 +78,16 @@ def probe(spec,args,parser):
             print(f'{len(variant.production.assaults)} recurring factory orders, '
                   f'{len(variant.production.guards)} garrison requests, '
                   f'timed counterattacks: {len(variant.counterattacks)}')
+            if variant.scripted_miners:
+                if variant.first_miner_order_delay is not None:
+                    print(f'1 timed HARV request (event 13, {variant.first_miner_order_delay}), '
+                          f'{len(variant.miners)-1} on loss; no scripted destruction')
+                else:
+                    print(f'{len(variant.miners)} one-shot miner loss triggers, each requests 1 HARV via Create Team')
+            if variant.production.miner_restock:
+                print(f'Miner AI rule: own HARV count below {variant.production.miner_restock.target}')
+            if variant.production.miners_per_refinery is not None:
+                print(f'Native miner target per refinery: {variant.production.miners_per_refinery}')
         print('  '.join(f'{n}={c}' for n,c in sorted(counts.items())))
         if additions:
             print('Trial only. To keep these, append to outposts:',additions)
