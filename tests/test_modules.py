@@ -197,7 +197,7 @@ class ModulesTest(unittest.TestCase):
 
 
 class ProvingGroundTest(unittest.TestCase):
-    factory_cases = ('rebuild','tempo','tempo40','trio')
+    factory_cases = ('rebuild','tempo','tempo40','trio','six')
 
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -510,22 +510,31 @@ class ProvingGroundTest(unittest.TestCase):
             verify(self.path,baseline)
 
     def test_trio_requests_one_three_tank_team_at_the_same_average_rate(self):
-        baseline,trial = configure('tempo40'),configure('trio')
+        self.check_tank_team('tempo40',1,'trio',3)
+
+    def test_six_doubles_team_size_and_period_without_changing_the_route(self):
+        self.check_tank_team('trio',3,'six',6)
+
+    def check_tank_team(self,previous,old_count,case,count):
+        baseline,trial = configure(previous),configure(case)
         checked_generate(self.path,baseline)
         expected = self.path.read_bytes().splitlines()[1:]
+        with self.assertRaisesRegex(ValueError,'wrong production timing'):
+            verify(self.path,trial)
         m,paths,_ = checked_generate(self.path,trial)
         self.assertFalse(paths)
         sec = sections(m)
         _,_,events,actions,_,modes = trigger_tables(sec)
         team, = sec('TeamTypes').values()
         force = sec(sec(team)['TaskForce'])
-        self.assertEqual([v for k,v in force.items() if k.isdigit()],['3,HTNK'])
+        self.assertEqual([v for k,v in force.items() if k.isdigit()],[f'{count},HTNK'])
         loop, = [k for k,ops in actions.items() if modes[k]=='2' and ops[0][0]=='4']
         self.assertEqual(actions[loop][0][2],team)
-        self.assertEqual(events[loop],[('13','0','120')])
-        self.assertEqual(trial.production.assaults[0].period,3*baseline.production.assaults[0].period)
-        expected[expected.index(b'0=1,HTNK')] = b'0=3,HTNK'
-        expected[expected.index(f'{loop}=1,13,0,40'.encode())] = f'{loop}=1,13,0,120'.encode()
+        self.assertEqual(events[loop],[('13','0',str(40*count))])
+        self.assertEqual(trial.production.assaults[0].period*old_count,
+                         baseline.production.assaults[0].period*count)
+        expected[expected.index(f'0={old_count},HTNK'.encode())] = f'0={count},HTNK'.encode()
+        expected[expected.index(f'{loop}=1,13,0,{40*old_count}'.encode())] = f'{loop}=1,13,0,{40*count}'.encode()
         self.assertEqual(self.path.read_bytes().splitlines()[1:],expected)
         with patch.dict(m.overlay,{m.wp[1]:(102,0)}):
             with self.assertRaisesRegex(ValueError,'north rally'):

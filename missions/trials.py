@@ -26,6 +26,7 @@ CROSSING = (1,22,26,26)
 WELL = (13,21)
 MINERS = ((32,15),(35,15))
 MINING_BUILDINGS = ('NAHAND','NAWEAP','NAREFN')
+TANK_GROUPS = {'trio':'三','six':'六'}
 MANUAL_STEPS = ('坦克过桥，只击毁一辆开局矿车。','撤回南岸，观察重工是否出车。',
                 '再击毁另一辆开局矿车并撤回。','看重工能否再出车，新车能否卸矿。')
 GOALS = Objectives(destroy=(('NANRCT',7,'End exercise'),),reveal_all=True)
@@ -93,6 +94,11 @@ CASES = {
          '看三辆车能否先会合，再接连上桥。','再看下一队能否重复这一过程。'),
         '保持上局速度，不造兵、不补防、不调兵。\n即使车辆停在原地，也请继续旁观。\n进图约两分半后即可退出，无需存档。',
         factory_orders(120,tanks=3)),
+    'six': Experiment('六车集结过桥', MINING_BUILDINGS,
+        ('看重工出口是否始终畅通。','前五辆会等第六辆，还是先上桥？',
+         '看六辆车能否在北岸会合、接连上桥。','再看第二队能否集结，有没有车掉队。'),
+        '保持上局速度，不建造、不调兵、不维修。\n第二队上桥后再看十秒即可退出。\n开局满三分钟也可结束，无需存档。',
+        factory_orders(240,tanks=6)),
     'miners': Experiment('矿车连续补造', MINING_BUILDINGS,
         ('首批两辆矿车将自动销毁。','观察重工出车、采矿和回厂卸矿。',
          '新车卸矿后，手动击毁新车并撤回。'), '第二轮有没有出车、卸矿并再次出发？',
@@ -285,7 +291,7 @@ class ProvingGround(Campaign):
                     'only miners may be preplaced for the production trial')
             require(m.wp[19] in flood(moves,m.wp[1]),
                     'blocked tank route to the south bank')
-        if cls.case=='trio':
+        if cls.case in TANK_GROUPS:
             x,y = m.wp[1]
             rally = set(box(x-2,y-2,5,5))
             require(rally<=flood(moves-cls.deck.keys(),m.wp[1])-m.overlay.keys(),
@@ -317,8 +323,8 @@ def field_chart(m,cls,preview):
     recovery = cls.case=='recovery'
     restock = cls.case=='restock'
     tempo = cls.case in ('tempo','tempo40')
-    trio = cls.case=='trio'
-    watch_factory = cls.case=='rebuild' or tempo or trio
+    group_size = TANK_GROUPS.get(cls.case)
+    watch_factory = cls.case=='rebuild' or tempo or group_size is not None
     mark_miners = recovery or cls.scripted_miners or cls.case in ('staggered','manual')
     factory_trial = bool(cls.production.assaults) or mark_miners
     w,h = preview.size
@@ -345,10 +351,12 @@ def field_chart(m,cls,preview):
     text(x0,54,'通用试验场',39,WHITE,True)
     text(x0+224,60,'雪地    64 × 56     /     开局全图可见',18,muted)
     round_name = {'rebuild':'全程旁观 · 无需开火','tempo':'犀牛坦克 · 单车循环','tempo40':'首单 60 · 循环 40',
-                  'trio':'犀牛坦克 · 三辆一队','economy':'第二轮','recovery':'第三轮 · 六项合测','restock':'第四轮 · 犀牛订单不变',
+                  'economy':'第二轮','recovery':'第三轮 · 六项合测','restock':'第四轮 · 犀牛订单不变',
                   'staggered':'原生补车 · 分批损失','manual':'手动截矿 · 原生补车',
                   'orders':'手动截矿 · 组队请求','unload':'手动截矿 · 回厂对照',
                   'single':'原车保留 · 定时请求'}.get(cls.case,'试验配置')
+    if group_size:
+        round_name = f'犀牛坦克 · {group_size}辆一队'
     text(page.width-36,57,round_name+'    /    '+cls.case.upper(),19,GOLD,True,'rm')
     draw.line((x0,88,page.width-36,88),fill=line,width=2)
     structures = {n:p for k,_,n,p,_ in m.objects if k=='Structures'}
@@ -380,7 +388,7 @@ def field_chart(m,cls,preview):
         tag(x,y-39,label,red)
     x,y = pos(m.wp[2])
     tag(x-48 if economy else x-37,y,'01 油井' if economy else '油井','#815627')
-    if trio:
+    if group_size:
         x,y = pos(m.wp[1])
         draw.ellipse((x-16,y-16,x+16,y+16),outline=INK,width=4)
         draw.ellipse((x-15,y-15,x+15,y+15),outline=GOLD,width=2)
@@ -428,8 +436,10 @@ def field_chart(m,cls,preview):
         text(side,y,f'{i+1:02}',19,BLUE,True)
         text(side+47,y,msg,20)
     draw.rectangle((side,y0+389,page.width-36,y0+h),fill='#153447')
-    note = {'base':'对照说明','rebuild':'从自毁开始计时','trio':'全程旁观','economy':'实测提示','recovery':'操作顺序 · 只需过桥一次',
+    note = {'base':'对照说明','rebuild':'从自毁开始计时','economy':'实测提示','recovery':'操作顺序 · 只需过桥一次',
             'restock':'操作顺序 · 只看北岸重工和矿厂'}.get(cls.case,'何时结束' if tempo else '观察结果')
+    if group_size:
+        note = '全程旁观'
     rows = plan.report.splitlines()
     text(side+20,y0+(413 if len(rows)>1 else 427),note,17,BLUE,True)
     for i,row in enumerate(rows):
@@ -441,7 +451,7 @@ def field_chart(m,cls,preview):
         text(x0+205*i,y0+h+41,f'{label}    {funds:,}',20,color,True)
     text(x0+414,y0+h+41,'从盟军新战役开始' if factory_trial else '灰色空位供测试加装',16,muted)
     footer = '每轮请求一辆犀牛，全部由北岸重工生产。' if tempo else '测试结束可直接退出，或摧毁右上方核电厂。'
-    if trio:
-        footer = '每轮向同一座重工请求一队三辆犀牛。'
+    if group_size:
+        footer = f'每轮向同一座重工请求一队{group_size}辆犀牛。'
     text(side,y0+h+41,footer,17,muted)
     return page
