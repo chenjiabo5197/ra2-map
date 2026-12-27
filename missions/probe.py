@@ -88,6 +88,12 @@ def probe(spec,args,parser):
                     print(f'{len(variant.miners)} one-shot miner loss triggers, each requests 1 HARV via Create Team')
             if variant.production.miner_restock:
                 print(f'Miner AI rule: own HARV count below {variant.production.miner_restock.target}')
+            if variant.mine_posts:
+                miners = sum(len(sites) for _,sites in variant.mine_posts.values())
+                print(f'Mine defense: {miners} starting HARV, one-shot alarms: {len(variant.mine_posts)}, '
+                      'each requests 3 HTNK on attack')
+            if variant.reserve_target is not None:
+                print(f'Allied reserve: waypoint {variant.reserve[1]}, attack 0,{variant.reserve_target} after route')
             if variant.production.miners_per_refinery is not None:
                 print(f'Native miner target per refinery: {variant.production.miners_per_refinery}')
         print('  '.join(f'{n}={c}' for n,c in sorted(counts.items())))

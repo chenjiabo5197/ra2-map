@@ -24,6 +24,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     scattered = 0
     header = '; Allied campaign mission\n\n'
     goals = production = reserve = None
+    reserve_target = None  # Optional attack target after the Allied reserve's route.
     reveal = (98,)
     progress = ()
     waves = counterattacks = ()
@@ -68,6 +69,9 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             raise ValueError('factory support requires a production configuration')
         if self.scripted_miners and self.mine_posts:
             raise ValueError('a starting miner has only one tag for either loss or attack')
+        if self.reserve_target is not None and (not self.reserve or type(self.reserve_target) is not int
+                                                or self.reserve_target not in range(1,12)):
+            raise ValueError('reserve target needs an Allied reserve and a valid attack category')
         self.rng = random.Random(self.seed)
         self.tiles = new_terrain(self.width,self.height)
         self.buildings, self.units, self.troops = [], [], []

@@ -10,15 +10,19 @@ def reinforcement(mission,n, num, label, seconds, start, force, route, friendly=
     full = 'no' if any(unit in ('ENGINEER','HTK') for _,unit in force) else 'yes'
     mission.sections[tf] = lines([f'{count},{unit}' for count,unit in force])+f'\nName={label}\nGroup=-1'
     orders = [f'3,{node}' for node in route]
-    # The two legacy variants keep their original scripts byte for byte.
+    # Normal Allied reserves wait for player orders. A scripted raid needs
+    # to acquire its own target even when the player has no house enemy.
     attack = '0,1' if mission.production else '0,0'
-    orders.append('5,1' if friendly else attack)
+    raid = friendly and mission.reserve_target is not None
+    if friendly:
+        attack = f'0,{mission.reserve_target}' if raid else '5,1'
+    orders.append(attack)
     mission.sections[sc] = lines(orders)+f'\nName={label}'
     side = mission.player if friendly else mission.command_for(start)
     mission.sections[team] = kv(dict(Name=label,House=side,Script=sc,TaskForce=tf,Waypoint=wp,
         Max=1,Full=full,Group=-1,Priority=5,TechLevel=0,VeteranLevel=1,Aggressive='yes',
         Autocreate='no',Prebuild='no',Recruiter='no',Reinforce='no',Suicide='no',
-        OnlyTargetHouseEnemy='yes',AreTeamMembersRecruitable='no'))
+        OnlyTargetHouseEnemy='no' if raid else 'yes',AreTeamMembersRecruitable='no'))
     actions = [act(80,team,1,wp)]
     if friendly:
         actions += [act(17,start),act(21,'EVA_ReinforcementsHaveArrived',6)]

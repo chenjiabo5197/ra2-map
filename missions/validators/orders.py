@@ -264,7 +264,8 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
     scripts = {sec(t)['Script'] for t in teams}
     forces = {sec(t)['TaskForce'] for t in teams}
 
-    def team(k,owner,wp,force,script,*,direct=False,guard=False,limit=1,priority=5,recruit=False,civilian=False):
+    def team(k,owner,wp,force,script,*,direct=False,guard=False,limit=1,priority=5,recruit=False,
+             civilian=False,only_target_house_enemy=True):
         key = ac[k][0][2]
         require(key in sec('TeamTypes').values() and key not in teams,'missing or reused team')
         t = sec(key)
@@ -276,7 +277,8 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
         require(t['House']==owner and t['Waypoint']==chr(65+wp) and t['Max']==str(limit)
                 and t['Priority']==str(priority) and t['Autocreate']==('no' if direct else 'yes')
                 and t['Reinforce']==('yes' if guard else 'no') and t['Suicide']=='no'
-                and t['Aggressive']==t['OnlyTargetHouseEnemy']==('no' if civilian else 'yes')
+                and t['Aggressive']==('no' if civilian else 'yes')
+                and t['OnlyTargetHouseEnemy']==('no' if civilian or not only_target_house_enemy else 'yes')
                 and t['AreTeamMembersRecruitable']==('yes' if recruit else 'no'),
                 f'team recruitment {key}')
         if not direct:
@@ -301,8 +303,11 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
         attack = '0,1' if cls.production else '0,0'
         area = sea if force[0][1] in SHIPS else home
         require(all(m.wp[v] in area for v in (wp,*via)),f'unreachable route from {wp}')
-        script = [*(f'3,{v}' for v in via),'5,1' if friendly else attack]
-        ops = [team(k,owner,wp,force,script,direct=True)]
+        target = cls.reserve_target if friendly else None
+        if friendly:
+            attack = '5,1' if target is None else f'0,{target}'
+        script = [*(f'3,{v}' for v in via),attack]
+        ops = [team(k,owner,wp,force,script,direct=True,only_target_house_enemy=target is None)]
         if friendly:
             ops.extend([act(17,wp),act(21,'EVA_ReinforcementsHaveArrived',6)])
         check(k,owner,[(13,t)],ops)
@@ -355,9 +360,17 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
         owner = cls.command_for(wp)
         tag = unique({miners.get(xy(*site,m.w)) for site in sites},'mine tag')
         require(tag in bound,'unbound miner')
+        attached = [(kind,h,n,p,row[6]) for kind,h,n,p,row in m.objects
+                    if row[6 if kind=='Structures' else 8 if kind=='Infantry' else 7]==tag]
+        expected = [('Units',owner+' House','HARV',xy(*site,m.w),'Harvest') for site in sites]
+        require(sorted(attached)==sorted(expected),'wrong mine alarm attachments')
+        require(m.wp[wp] in home,'unreachable mine rally')
         k = bound[tag]
         build = team(k,owner,wp,((3,'HTNK'),),[f'3,{wp}','0,8','0,1'],priority=9)
-        check(k,owner,[(44,owners[BLUE])],[build])
+        ops = [build]
+        if cls.alarm_sound:
+            ops.append(act(19,cls.alarm_sound,7))
+        check(k,owner,[(44,owners[BLUE])],ops)
 
     alarm = {ml.cell(p):tag for p,tag in sec('CellTags').items()} if 'CellTags' in m.sec else {}
     for wp,left,right,v in cls.alarm_lines:

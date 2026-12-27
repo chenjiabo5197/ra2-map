@@ -54,7 +54,7 @@ $python = '.\.venv\Scripts\python.exe'
 & $python -B -X utf8 -m unittest discover -v
 ~~~
 
-输出到 `新关卡/02-海峡封锁/`。先看 `作战简报.png` 和 `preview.png`，另有 `地形与资源.png` 和 `完整地图.png`。按[原版盟军战役文件名](https://modenc.renegadeprojects.com/Campaign_Progression)保存为 `all02s.map`。为方便直接从盟军新战役入口试玩，另在 `独立试玩/` 生成同内容的 `all01t.map`。`--verify` 先检查任务，再逐字节比对独立试玩副本，缺失或不一致时会报错。两种入口选其一。若游戏目录已有同名任务，请先备份。构建过程不安装、不启动游戏，也不修改游戏字符串表，任务目标以本关 PNG 简报为准。
+输出到 `新关卡/02-海峡封锁/`。先看 `作战简报.png` 和 `preview.png`，另有 `地形与资源.png` 和 `完整地图.png`。按[原版盟军战役文件名](https://modenc.renegadeprojects.com/Campaign_Progression)保存为 `all02s.map`。为方便直接从盟军新战役入口试玩，另在 `独立试玩/` 生成同内容的 `all01t.map`。`--verify` 先检查任务，再逐字节比对独立试玩副本，缺失或不一致时会报错。两种入口选其一。准备实测时按[实机准备流程](skill/references/editing.md#实机前核对游戏和地图版本)自动替换选定入口，不备份旧图。构建过程不安装、不启动游戏，也不修改游戏字符串表，任务目标以本关 PNG 简报为准。
 
 ## 验收记录
 

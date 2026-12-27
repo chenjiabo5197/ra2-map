@@ -101,8 +101,10 @@ def register_support(mission,offset,team,player):
         order = Support(f'Mine relief {wp}',((3,'HTNK'),))
         key = team(offset,order,wp,[f'3,{wp}','0,8','0,1'],priority=9)
         offset += 1
-        trigger(mission.mine_ids[wp],order.name,[(44,player)],
-                [act(4,key,1,team_waypoint(wp))],owner=mission.command_for(wp))
+        alarm = [act(4,key,1,team_waypoint(wp))]
+        if mission.alarm_sound:
+            alarm.append(act(19,mission.alarm_sound,7))
+        trigger(mission.mine_ids[wp],order.name,[(44,player)],alarm,owner=mission.command_for(wp))
 
     if mission.oil_targets:
         oil_start = mission.ids.claim_block(len(mission.oil_targets),'Oil capture',80)
