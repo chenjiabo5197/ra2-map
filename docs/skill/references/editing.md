@@ -117,6 +117,8 @@ python -m missions.build --lab restock                 # 第四轮，保持犀�
 
 ### 手动截矿与重工订单
 
+**连续补车专项暂缓。** 后续大图默认给 AI 充足的启动资金，保留正常采矿和原生补车。下列方案供复盘，连续补车不作为大图开发或验收前提。只有实机确认损失矿车后资金仍过早耗尽，导致攻势无法持续，才重新评估。余额充足时先查订单、重工、供电、集结和行军。
+
 从盟军新战役开始，不设定时销毁、犀牛订单或免费增援。测补车数量时用坦克过桥，每次只击毁一辆初始矿车，随后撤回。观察第一次补车，再打另一辆初始车。保留矿厂、重工和电厂。若第一辆新车已出厂，留意它从重工驶出的方向，避免与原车混淆。没辨认清第二辆时，单独标记为无法确认。
 
 - `manual` 沿用 `staggered` 的原生设置。两辆车无标签，地图没有动作 4 矿车请求。开场的生产开关和 `HarvestersPerRefinery=2` 不能当作两张订单。
@@ -169,6 +171,8 @@ python -m missions.build --lab restock                 # 第四轮，保持犀�
 
 ### 第四轮矿车补造对照
 
+**状态见[实测记录](../../ROADMAP.md#实机结果与待验证项)。** `restock` 已导出、读回并核对过游戏目录中的副本，未确认有对应的实机结果。换图成功只能证明文件已就位。以下为保留的对照步骤，按[补车专项安排](#手动截矿与重工订单)暂缓执行。
+
 第三轮矿车在事件 13 参数 120 时销毁，首辆犀牛参数 360 才下单。两种车共用一座重工，但犀牛由动作 4 直接请求组队，矿车依赖本地 AI 触发器。矿车全损到犀牛首单之间有空档，是否发出了矿车订单仍未知。事件 13 和 `TeamDelays` 计时单位不同，不能直接比较数值。
 
 [原版规则样本](https://github.com/FreemanZY/Command_And_Conquer_INI/blob/master/Command%20%26%20Conquer%20Red%20Alert%28tm%29%20II/Rules.ini#L72-L75)启用 `UseMinDefenseRule=yes`，三档最低防守队数均为 1。按[最低防守队数规则](https://modenc.renegadeprojects.com/UseMinDefenseRule)，缺少 `IsBaseDefense=yes` 的队伍可能阻止 AI 选择其他自主组队请求。第三轮的桥头队由任务定时派遣，虽会迎击和补员，全部队型均未设置该标志。实际安装版本是否受此限制待对照。
@@ -177,7 +181,7 @@ python -m missions.build --lab restock                 # 第四轮，保持犀�
 
 1. 新开局先旁观。记录首批车消失后最先出厂的车型。若连出三辆犀牛仍无矿车，可停止观察并记录，三辆仅用作本轮观察窗口。
 2. 有矿车时看数量、卸矿、再出发和满两辆后是否停造。再手动击毁这批新车并撤回，保留重工和矿厂，观察第二轮补车。
-3. 若两种车都出厂，说明原犀牛节奏下可以补车，仍可能存在排队延迟。若仍无矿车，再单独停掉犀牛订单，其他配置保持不变。`miners` 会同时改成原生补车，无法单独判断队列竞争。
+3. 若两种车都出厂，分开记录首次补车、满额停造和再次恢复。连出三辆犀牛仍未见矿车，或补车超出两辆，就停止本轮并记录结果。先查现有日志，不据此认定犀牛抢占队列，也不自动追加停掉犀牛订单的测试。`miners` 同时改成原生补车，不能单独判断队列竞争。
 
 扩展时先看 [trials.py](../../../missions/trials.py) 的 `PADS` 和 `CASES`，复用正式关卡的机制，每次只开启待测行为。用 `python -m unittest tests.test_modules.ProvingGroundTest -v` 检查桥面与通路、开局资金、底图一致、订单隔离和单一输出。实机通过后再进正式关卡检查联动。
 
@@ -204,6 +208,8 @@ python -m missions.build --lab restock                 # 第四轮，保持犀�
 3. [原版存档核对](format-notes.md#原版单人存档的只读核对)已在一份第三轮存档中确认 11 条地图触发器、4 组小队与脚本、1 条本地 AI 规则的编号和名称。可用来排查补车规则是否随局保存。验证是否实际出车仍按[补车排查](#定位补车卡在哪一步)操作。
 
 ### 原版战役自动记录
+
+**尽量用一局回答相关问题。** 实测前先核对本轮要用的字段能否一起采集，尤其是订单定义、小队、在造编号、出厂车辆、载矿量和资金变化。日志太大时优先保留可离线复查的压缩采样，按帧和对象筛选输出。分析缺字段时先尝试从已有 `.r2log` 重新解码。确实没有采到时，写清缺失的数据和它能区分的原因，再决定是否需要补测。
 
 仅用于已校准的 Windows 原版 1.006 单人战役。进入游戏前双击项目根目录的 [开启RA2记录.cmd](../../../开启RA2记录.cmd)，也可以在游戏中途开启。此后按平时的方式启动游戏，进入新战役或读档都不需要手动保存。退出游戏后保持等待。双击 [停止RA2记录.cmd](../../../停止RA2记录.cmd) 结束等待。默认从注册表定位游戏，项目不会安装插件、改写游戏或设置系统自启。前台排错可运行以下命令，找不到安装位置时在第一条命令后追加 `--game "原版安装目录"`。
 
@@ -376,7 +382,7 @@ $python = '.\.venv\Scripts\python.exe'
 - **出厂不动。** 从 `Actions` 的动作 4 顺着 `TeamType → Script / TaskForce` 查下去。区分重工出口被挡、队伍等人、等路点和没有攻击目标。[ModEnc](https://modenc.renegadeprojects.com/ScriptTypes/ScriptActions) 把 `0,0` 列为取消攻击，[中文 AI 教程](https://ra2be.com/zh/blog/ai-tutorial.html) 有不同解释，《挑战》也大量使用该指令。不能单凭它认定滞留原因。南湾采用 `0,1` 选择任意敌人。大图进攻队缩小编组，取消连续移动步骤，设置 `Full=no`、`Suicide=no`。磁能坦克、天启、基洛夫先用 `0,7`、`0,6`、`0,2`，后期袭击队先用 `0,3` 或 `0,9`，各自再接 `0,1`。专项目标仍存在时，队伍可能持续执行第一步。
 - **基洛夫。** `ZEP` 独立成队，`Max=1`，不经过地面路点。试用 [CanPassiveAquire](https://modenc.renegadeprojects.com/CanPassiveAquire) 和 [OpportunityFire](https://modenc.renegadeprojects.com/OpportunityFire)。分别看离厂、飞行中投弹和对建筑轰炸，不能由两个开关推断会攻击所有路过的地面单位。
 - **占井。** 苏军使用 `SENGINEER` 单独成队。`OnlyTargetHouseEnemy=no`，路点直接取中立 `CAOILD` 的建筑坐标，脚本 `1,路点号`。检查出兵、寻路、进入和所有权变化。当前每井只下单一次，没有脚本直接转交。
-- **补车。** 尝试 [IQ 的 Harvester](https://modenc.renegadeprojects.com/Harvester) 和 [HarvestersPerRefinery](https://modenc.renegadeprojects.com/HarvestersPerRefinery)。另用 `TriggerIds` 为初始 `HARV` 各留一个标签，写入 `Units` 第 8 字段，事件 48 后用动作 4 请求一辆，优先级 10。红警 2 的采矿指令用 `11,10`，与泰伯利亚之日的编号不同。参考[采矿脚本的回厂风险](https://ra2map.github.io/posts/ts-platform-ai-tutorial)，一定要看到新车卸矿并继续出发。二次损失没有预置标签，需要单测原生补造。
+- **补车。** 区分 [IQ 的 Harvester](https://modenc.renegadeprojects.com/Harvester)、[HarvestersPerRefinery](https://modenc.renegadeprojects.com/HarvestersPerRefinery) 和初始矿车的单次损失标签。事件 48 后用动作 4 请求一支 `1,HARV` 小队，不能保证只造一辆。新车不继承原标签。[手动截矿对照](#手动截矿与重工订单)保留了 `11,10` 和 `58,15` 两种脚本，按[同车载量和账目](#原版战役自动记录)复核卸矿。连续补车暂缓专项复测。
 - **越线。** 从 `GrandBay.alarm_lines` 取各路段，过滤树木、占地和不可通行格。`CellTags` 从格子编码指向 `Tags`，再关联事件 1。进入方索引取自 `Countries` 中的盟军，动作 4 的组队方是苏军。一段共用一个单次触发器。冰面 `ice` 也要覆盖，避开有初始守军的格子。`verify_support` 临时封住警戒格，允许斜走并忽略移动单位，检查从南湾入口是否还能到达任一补防点。用 `苏军据点.png` 核对三条橙线是否覆盖各路，再从存档分别通过，观察两辆天启能否到达和接战。
 
 ### 三档经济与测试
