@@ -671,13 +671,21 @@ $python = '.\.venv\Scripts\python.exe'
 4. **按计时补防。** 南湾旧版的 `AITriggerTypes` 实测没有补员。当前每支 `Garrison` 用事件 13 定时发出动作 4，设置 `Max=1`、`Reinforce=yes`、`Autocreate=yes`。四支小队分赴路点 14–17，先移动到位，执行 `0,8` 选择基地威胁，再短暂警戒，以 `6,1` 回到第一行。试玩需观察队伍存活时是否重复出兵、被打光后是否补员。
 5. **用反击控制强度。** 先调组队间隔、单队规模和矿距，再考虑提高科技。大图用 `test_production_and_reactor_timing` 推演单座、多座反应堆在首单前后被毁的情况。订单序列应保持一致。实机另测缺电和重建。另配 `counterattacks` 做计时反扑。当前大图另有北岭空袭。玩家首次拥有盟军实验室（事件 32、建筑索引 6）后设置变量 3 并揭示路点 16。变量 3 和计时 1890 共同控制首单，后续每 1200 再请求一艘基洛夫。变量 3 不参与胜负判定。新增路线要同步更新判定、计时测试、[据点图和简报](../../../missions/rendering/grand_bay.py)。
 
+### 多基地协同与护矿
+
+[三线反击 C 的历史对照](../../snow-echo.md#三线反击历史对照)保留了 A、B 的玩家反馈和 C 的计数条件。现行配置见 [RichStart](../../../missions/levels/rich_start.py)。
+
+1. **按所属方检查订单。** 区分同刻向不同基地下单和同一家重工争用队列。先按基地和工厂类别分组，再检查后续循环。两个定期请求的首发时刻之差能被两个周期的最大公约数整除时，循环中就会同刻请求。历史测试 `test_later_queue_collision` 把西岸护航周期临时改为 660，发现 `1830 + 660 = 1050 + 4 × 360`。有条件首单要按实际启用时刻重算。同刻请求只提示潜在争用，是否滞留要查出厂和接战记录。
+2. **分别核对本地拦截和异地反击。** `intercepts` 管本地，`flank_responses` 指定另一侧的出兵点和目标。西岸越线对应东岸袭电，东岸越线对应西岸袭矿。核对两队各自的所属方、脚本目标和动作 4，单列中路动作 80 的直接增援。
+3. **检查被攻击的对象。** `mine_posts` 的警报标签挂在初始矿车上，同组车辆共用一次警报。核对事件 44、护矿队所属方和集合点。新产车辆不会自动继承初始标签，验证持续护矿时应区分两代矿车。
+
 ### 核电厂和矿车的判断依据
 
 先确认实际加载的地图和游戏版本，再分别查规则、基地节点和任务订单。下面的[规则样本](https://github.com/coltlv1994/RulesChanged/blob/72a4fea47cbf353950c5ef103771c4c6d9fb4ce1/RulesChangedWPFNET/Examples/rules.ini)取自[作者注明的红警 2 1.006 版](https://forums.cncnet.org/topic/12172-self-made-rulesini-editor-some-questions/)。
 
-- **核电厂。** 原版 `[NANRCT]` 要求 `NATECH,NACNST`。南湾 `--large` 不覆盖此字段。据[基地节点指南第 1 节](https://www.sohu.com/a/586194565_121422451)和 [ModEnc](https://modenc.renegadeprojects.com/The_Prerequisite_System)，AI 按节点重建可以绕过科技前提。单独还原 `Prerequisite` 不能保证生效。排查时要固定重建清单，只改变该字段，分别观察无实验室时的重建行为。
+- **核电厂。** 原版 `[NANRCT]` 要求 `NATECH,NACNST`。南湾默认大图不覆盖此字段。三线对照版与现行富资金版都改为 `Prerequisite=NACNST`，两岸没有独立实验室也能满足地图前提。据[基地节点指南第 1 节](https://www.sohu.com/a/586194565_121422451)和 [ModEnc](https://modenc.renegadeprojects.com/The_Prerequisite_System)，AI 按节点重建可以绕过科技前提。单独还原 `Prerequisite` 不能保证生效。排查时要固定重建清单，只改变该字段，分别观察无实验室时的重建行为。
 - **基洛夫。** 先查地图里谁收到 `ZEP` 订单。南湾大图的 `North air` 归 `Russians`。玩家建造盟军实验室是首单条件之一，生产方能否造出基洛夫还要检查其自身科技。
-- **矿车。** `[IQ] Harvester=1` 控制[补造所需 IQ](https://modenc.renegadeprojects.com/Harvester)。`HarvestersPerRefinery` 决定[每厂目标车数](https://modenc.renegadeprojects.com/HarvestersPerRefinery)，原版样本为 2，南湾大图为 1。数值 1 指每座矿厂的目标车数，不限制补造次数。以往单独切换全局 AI 触发器时，开关两种设置下都只观察到首轮全灭后补车，第二轮能否恢复卸矿仍需单独验证。
+- **矿车。** `[IQ] Harvester=1` 控制[补造所需 IQ](https://modenc.renegadeprojects.com/Harvester)。`HarvestersPerRefinery` 决定[每厂目标车数](https://modenc.renegadeprojects.com/HarvestersPerRefinery)，原版样本为 2，南湾大图为 1。数值 1 指每座矿厂的目标车数，不限制补造次数。[西岸实测](../../snow-echo.md#a-与-b-的实机反馈)在两种全局开关下均见首轮补车。第二轮只有 B 追加拆矿厂后又见两辆出厂，未确认恢复卸矿。下列步骤供重启专项时使用。
 - **复现第二轮损失。** 从同一存档分两路观察同样长时间，一路保留全部矿厂，一路只拆一座。记录重工是否持续出坦克、各重工出车时间、矿厂重建时间及新车能否卸矿。矿厂建成时[附带的矿车](https://www.modenc2.markjfox.net/FreeUnit)要单列。[多工厂可能同时出同型车](https://bbs.ra2diy.com/forum.php?mod=viewthread&tid=16828)，不能凭两辆就认定有两次独立补车。若有条件，再固定资金和矿厂数量，单独暂停战斗编队请求以排查队列竞争。
 
 ### 排查滞留、占井与补车
