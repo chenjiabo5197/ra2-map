@@ -43,12 +43,12 @@ class Placement:
             raise ValueError(f'building {name} at {u,v}: {reason} at XY={p} UV={a,b}')
         return x,y,w,h
 
-    def structure(self, house, name, u, v, tag='None'):
+    def structure(self, house, name, u, v, tag='None', *, pave=True):
         house = self.owner_at(house,u)
         x,y,w,h = self.foundation(name,u,v)
         self.busy.update(box(x,y,w,h))
         self.buildings.append(f'{house} House,{name},256,{x},{y},64,{tag},1,0,1,0,0,None,None,None,0,0')
-        if name not in YARDS and name not in ('CAOILD','CAOUTP','CATHOSP'):
+        if pave and name not in YARDS and name not in ('CAOILD','CAOUTP','CATHOSP'):
             for p in box(x-1,y-1,w+2,h+2):
                 t = self.tiles.get(p)
                 if t and not t['index'] and not t['level'] and p not in self.ore and p not in self.trees:

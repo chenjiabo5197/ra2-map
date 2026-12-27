@@ -75,7 +75,9 @@ def probe(spec,args,parser):
         counts,waves = trial(variant,additions)
         print(f'PASS {variant.__name__}: {counts.total()} Soviet buildings, {waves} scripted waves')
         if variant.production:
-            print(f'{len(variant.production.assaults)} recurring factory orders, '
+            loops = variant.production.loop_count
+            singles = len(variant.production.assaults)-loops
+            print(f'{singles} one-shot factory orders, {loops} recurring factory orders, '
                   f'{len(variant.production.guards)} garrison requests, '
                   f'timed counterattacks: {len(variant.counterattacks)}')
             if variant.scripted_miners:

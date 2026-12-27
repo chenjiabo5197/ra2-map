@@ -2,7 +2,7 @@
 
 现有组件适用于盟军雪地任务。普通新关新增一个关卡文件，在[注册表](../missions/registry.py)加一项，定稿后在[成品测试](../tests/test_golden.py)加一条基线。生成、试放、读回校验、简报和通用测试都用现成的。特殊地形和任务规则可在关卡类中补充。
 
-设计前读[关卡设计准则](design-principles.md)和[功能状态](ROADMAP.md)。正式关卡只做大图。下面用大图演示接入流程，防守反击关还要安排发展时间、采矿、持续生产、补防和能被玩家切断的进攻路线。
+设计前读[关卡设计准则](design-principles.md)和[功能状态](ROADMAP.md)。正式关卡只做大图。下面用大图演示接入流程，防守反击关还要安排发展时间、采矿、持续生产、补防和能被玩家切断的进攻路线。增加敌方兵力或缩短进攻间隔时，同步调整玩家守军与补防时间。可参考[桥头布防对照](skill/references/editing.md#灰熊掩护后排防空车)，分别核对前排、预备队和两翼防空。
 
 ## 1. 用一个文件定义地图
 
@@ -49,12 +49,12 @@ class HillPost(Campaign):
 | 基地与驻军 | `base`、`defenses`、`neutral`、`vehicles`、`infantry`、`armor`。散布后增补的建筑用 `outposts` | [Campaign](../missions/core.py) |
 | 摧毁、保护、摧毁后揭图 | `Objectives(destroy=..., protect=..., reveal_on_loss=...)`。只有 `destroy` 计入胜利 | [目标](../missions/mechanics/objectives.py)、[海峡封锁](../missions/levels/strait_blockade.py) |
 | 开局波次、友军增援、定时反扑 | `waves`、`reserve` 共用 `approaches`。`counterattacks` 用 `counter_routes` | [直接增援](../missions/mechanics/reinforcement.py) |
-| 循环攻势、补防、条件空袭 | `production = Production(assaults=(...), guards=(...))`。空袭订单选 `needs_lab=True`，可配 `air_alert` | [生产订单](../missions/mechanics/production.py)、[补防和支援](../missions/mechanics/defense.py) |
-| 三档经济与重建 | 单基地可用 `Production(iq=5, credits=200, depots=八个坐标)`。多基地按难度在 `economy_targets` 写三档总额，用 `depot_plan`、`enemy_countries`、`owner_at`、`command_for`、`configure_enemy`。重建顺序用 `rebuild_order` | [经济](../missions/mechanics/economy.py)、[多据点](../missions/levels/strait_blockade.py) |
+| 单次或循环攻势、补防、条件空袭 | `production = Production(assaults=(...), guards=(...))`。设 `Assault.period=None` 仅发一次订单，正数表示循环间隔。需要玩家首次拥有实验室后才发单时用 `needs_lab=True`，可配 `air_alert` | [生产订单](../missions/mechanics/production.py)、[补防和支援](../missions/mechanics/defense.py) |
+| 三档经济与重建 | 参考[富资金版](../missions/levels/rich_start.py)设置 `Production.credits`（单位为百）。在 `economy_targets` 写入含补贴的三档总额。多基地用 `depot_plan`、`enemy_countries`、`owner_at`、`command_for`、`configure_enemy`。重建顺序用 `rebuild_order` | [经济](../missions/mechanics/economy.py)、[多据点](../missions/levels/strait_blockade.py) |
 | 采矿与应援 | 初始矿车用 `miners`，原生补车用 `miners_per_refinery`。`mine_posts` 绑定矿车遇袭，`scripted_miners` 和 `miner_rally` 绑定矿车损失。两种标签不能同时挂在同一辆车上 | [组合测试](../tests/test_modules.py) |
 | 占井、越线拦截、跨区反扑 | 占井用 `oil_targets`、`oil_rallies`。拦截用 `alarm_lines`、`intercepts`，可加 `naval_alarms`、`alarm_origins`、`flank_responses` | [南湾](../missions/levels/grand_bay.py)、[支援指令](../missions/mechanics/defense.py) |
 
-工厂支援需要 `Production`。护矿、补车、占井可分别启用，无需配置警戒线。`Production()` 默认启用原生补车，设 `miners_per_refinery=None` 可关闭本图的补车规则。三档经济需单独配置，玩家 8,000，敌方各基地合计 20,000 / 30,000 / 50,000，矿石结算目标为 1.5 / 2 / 3 倍。读回核对分支后仍需逐档实测。
+工厂支援需要 `Production`。护矿、补车、占井可分别启用，无需配置警戒线。`Production()` 默认启用原生补车，设 `miners_per_refinery=None` 可关闭本图的补车规则。新关按[经济标准](design-principles.md#四经济标准已导出难度分支结算待测)优先给 AI 充足启动金，保留采矿和原生补车。连续补车不作为新关验收前提。
 
 ## 4. 在项目根目录试放、导出和回归
 

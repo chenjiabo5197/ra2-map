@@ -49,7 +49,7 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab):
         if refs:
             require(len(refs)==1 and refs[0] in ac,'missing loop')
             paired[k] = refs[0]
-    require(len(paired)==len(set(paired.values()))==len(production.assaults),
+    require(len(paired)==len(set(paired.values()))==production.loop_count,
             'broken recurring production order')
     teams = set()
 
@@ -59,7 +59,8 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab):
         require(rows.keys()==set(keys),f'non-contiguous indices in {section}')
         return [rows[i] for i in keys]
 
-    def orders(key, guard, owner, limit=1, recruitable=False, priority=5, civilian=False):
+    def orders(key, guard, owner, limit=1, recruitable=False, priority=5, civilian=False,
+               *, only_target_house_enemy=True):
         require(key in sec('TeamTypes').values() and key not in teams,'factory team registration')
         teams.add(key)
         t = sec(key)
@@ -68,6 +69,8 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab):
                 t['Priority']==str(priority) and t['Reinforce']==('yes' if guard else 'no') and
                 t['AreTeamMembersRecruitable']==('yes' if recruitable else 'no'),
                 'factory recruitment settings')
+        require(t.get('OnlyTargetHouseEnemy')==('no' if civilian or not only_target_house_enemy else 'yes'),
+                f'wrong OnlyTargetHouseEnemy for {key}')
         require(t['Script'] in sec('ScriptTypes').values() and t['TaskForce'] in sec('TaskForces').values(),
                 'unregistered production script or force')
         force = [r.split(',') for r in numbered_rows(t['TaskForce'])]
@@ -86,21 +89,26 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab):
         tests = [('13','0',str(order.first))]
         if order.needs_lab:
             tests.append(('36','0',str(lab)))
-        hits = [k for k in paired if ev[k]==tests and ac[k][0][2] in sec('TeamTypes').values()
+        starters = paired if order.period is not None else (k for k in ac if k not in paired and modes[k]=='0')
+        hits = [k for k in starters if ev[k]==tests and ac[k] and ac[k][0][2] in sec('TeamTypes').values()
                 and sec(ac[k][0][2]).get('Name')==order.name]
         require(len(hits)==1,'wrong production timing or tech condition')
         start = hits[0]
-        loop = paired[start]
-        require(order.period>0 and ev[loop]==[('13','0',str(order.period))],'wrong production timing')
-        require(len(ac[start])==2 and ac[start][0][:2]==('4','1') and
-                ac[start][1][:3]==('53','2',loop) and ac[loop]==ac[start][:1],
-                'broken recurring production order')
         lane = order.lane
         owner = variant.command_for(lane)
         consume(start,owner)
-        consume(loop,owner,True,True)
+        if order.period is None:
+            require(len(ac[start])==1 and ac[start][0][:2]==('4','1'),'broken one-shot production order')
+        else:
+            loop = paired[start]
+            require(order.period>0 and ev[loop]==[('13','0',str(order.period))],'wrong production timing')
+            require(len(ac[start])==2 and ac[start][0][:2]==('4','1') and
+                    ac[start][1][:3]==('53','2',loop) and ac[loop]==ac[start][:1],
+                    'broken recurring production order')
+            consume(loop,owner,True,True)
         key = ac[start][0][2]
-        force,script = orders(key,False,owner,order.limit,order.recruitable,order.priority)
+        force,script = orders(key,False,owner,order.limit,order.recruitable,order.priority,
+                              only_target_house_enemy=order.only_target_house_enemy)
         require(force==order.force and order.limit>0,'wrong assault composition')
         expected = [*(f'3,{wp}' for wp in order.via),f'0,{order.target}']
         if order.target!=1:

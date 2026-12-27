@@ -202,7 +202,7 @@ def inspect_echo(m, variant):
 
     production = variant.production
     expected = (7 + len(variant.waves) + int(variant.reserve is not None) + len(variant.counterattacks)
-                + len(enemies) + 2*len(production.assaults) + len(production.guards)
+                + len(enemies) + len(production.assaults) + production.loop_count + len(production.guards)
                 + int(production.watch_lab) + sum(3*g[3] for g in production.depot_groups())
                 + (len(variant.miners) if variant.scripted_miners else len(variant.mine_posts))
                 + len(variant.oil_targets) + len(variant.alarm_lines) + len(variant.flank_responses))

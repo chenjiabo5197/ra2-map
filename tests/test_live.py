@@ -87,6 +87,96 @@ class LiveTest(unittest.TestCase):
             raise OSError('模拟读取失败')
         return bytes(self.read(address, size))
 
+    def two_factories(self):
+        self.expanded()
+        for base,items in ((l.BUILDINGS,(0x83000,0x84000)),(d.FACTORIES,(0x82000,0x85000)),
+                           (l.UNITS,(0x80000,0x81000,0x86000))):
+            self.data[base] = record(20,{4:base+32,8:len(items),16:len(items)})
+            self.data[base+32] = struct.pack(f'<{len(items)}I',*items)
+        self.data[0x92000] = record(100,{0:l.UNIT_TYPE,36:'APOC'})
+        self.data[0x84000] = self.data[0x83000].copy()
+        self.data[0x85000] = record(108,{0:l.FACTORY,36:11,84:0x86000,104:0x30000})
+        self.data[0x86000] = self.data[0x81000].copy()
+        self.change(0x84000,1052,0x85000)
+        for i,(plant,unit,x,y) in enumerate(((0x83000,0x81000,36,49),(0x84000,0x86000,42,55))):
+            self.change(plant,16,10+i)
+            self.change(plant,136,x*256+128)
+            self.change(plant,140,y*256+128)
+            self.change(unit,16,42+i)
+            self.change(unit,1452,0x92000)
+
+    def replay_factories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logger = l.Recorder(Path(tmp))
+            try:
+                logger.record(*l.capture(self.detailed))
+                path = Path(logger.file.name)
+            finally:
+                logger.close()
+            with path.open(encoding='utf-8-sig',newline='') as f:
+                rows = list(csv.DictReader(f))
+            (_,snapshot,detail), = live_report.replay(path.with_suffix('.r2log'))
+            self.assertFalse(detail.errors)
+            return rows,snapshot[3]
+
+    def test_two_factories_making_the_same_type_keep_distinct_products_in_replay(self):
+        self.two_factories()
+        (row,),(soviet,) = self.replay_factories()
+        self.assertEqual(row['重工数'],'2')
+        self.assertEqual(row['在造车辆编号'],'(36,49) APOC#42 | (42,55) APOC#43')
+        self.assertEqual(soviet.in_progress,{42:('(36,49)','APOC',23),43:('(42,55)','APOC',11)})
+        self.assertNotIn('APOC',soviet.vehicles)
+
+    def test_two_houses_keep_separate_cash_and_factory_rows_on_the_same_frame(self):
+        self.two_factories()
+        # Use the third house slot for a second AI in this fixture.
+        orange = 0x50000
+        self.data[orange+89824] = record(64,{0:'Arabs House'})
+        self.change(orange,588,37500)
+        for obj,offset in ((0x84000,436),(0x85000,104),(0x86000,436)):
+            self.change(obj,offset,orange)
+        rows,sides = self.replay_factories()
+        self.assertEqual([(r['游戏帧'],r['AI所属方'],r['现金'],r['重工数'],r['在造车辆编号']) for r in rows],
+                         [('150','Russians House','38500','1','(36,49) APOC#42'),
+                          ('150','Arabs House','37500','1','(42,55) APOC#43')])
+        self.assertEqual({s.name:s.in_progress for s in sides},
+                         {'Russians House':{42:('(36,49)','APOC',23)},
+                          'Arabs House':{43:('(42,55)','APOC',11)}})
+
+    def test_airship_product_flight_and_player_building_health_in_replay(self):
+        self.expanded()
+        self.data[0x92000] = record(100,{0:l.UNIT_TYPE,36:'ZEP'})
+        self.change(0x81000,1452,0x92000)
+        self.change(0xb6000,168,0x92000)
+        self.change(0x80000,1220,0)
+        self.data[0x93000] = record(100,{0:l.BUILDING_TYPE,36:'GAPILL'})
+        self.data[0x94000] = record(1056,{0:l.BUILDING,16:77,1048:0x93000,436:0x10000,
+                                         108:400,136:56*256+128,140:71*256+128})
+        self.data[l.BUILDINGS] = record(20,{4:l.BUILDINGS+32,8:2,16:2})
+        self.data[l.BUILDINGS+32] = struct.pack('<2I',0x83000,0x94000)
+        with tempfile.TemporaryDirectory() as tmp:
+            logger = l.Recorder(Path(tmp))
+            try:
+                logger.record(*l.capture(self.detailed))
+                path = Path(logger.file.name).with_suffix('.r2log')
+                self.change(0x83000,1052,0)
+                self.change(d.FACTORIES,16,0)
+                self.change(0x81000,1220,0xb7000)
+                for frame,x,y,hp in ((154,38,49,400),(900,56,71,220)):
+                    self.change(l.FRAME,0,frame)
+                    self.change(0x81000,136,x*256+128)
+                    self.change(0x81000,140,y*256+128)
+                    self.change(0x94000,108,hp)
+                    logger.record(*l.capture(self.detailed))
+            finally:
+                logger.close()
+            samples = list(live_report.replay(path))
+        self.assertEqual(samples[0][1][3][0].in_progress[42][1],'ZEP')
+        self.assertEqual([detail.objects[0x81000] for _,_,detail in samples[1:]],
+                         ['ZEP#42(38,49)','ZEP#42(56,71)'])
+        self.assertEqual(samples[-1][2].objects[0x94000],'GAPILL#77(56,71)')
+        self.assertEqual([d.number(row.read(0x94000,1056),108) for row,_,_ in samples],[400,400,220])
+
     def test_details_and_replay(self):
         self.expanded()
         with tempfile.TemporaryDirectory() as tmp:

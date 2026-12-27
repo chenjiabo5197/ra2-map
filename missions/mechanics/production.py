@@ -12,7 +12,7 @@ class Assault:
     name: str
     lane: int
     first: int
-    period: int
+    period: int | None  # None requests one team without enabling a repeat trigger.
     force: tuple[tuple[int, str], ...]
     target: int = 1
     limit: int = 2
@@ -20,12 +20,13 @@ class Assault:
     recruitable: bool = False
     priority: int = 5
     via: tuple[int, ...] = ()
+    only_target_house_enemy: bool = True
 
 
 @dataclass(frozen=True)
 class ProductionIds:
     start: int
-    assaults: tuple[tuple[int, int], ...]
+    assaults: tuple[tuple[int, int | None], ...]
     guards: tuple[int, ...]
 
 
@@ -44,13 +45,18 @@ class Production(DepotRules):
     def watch_lab(self):
         return any(order.needs_lab for order in self.assaults)
 
+    @property
+    def loop_count(self):
+        return sum(order.period is not None for order in self.assaults)
+
     def allocate(self, ids, start=20):
-        """Reserve the start trigger, a starter/loop pair per assault, and one trigger per guard."""
-        count = 1 + 2*len(self.assaults) + len(self.guards)
+        """Reserve the start trigger, orders with optional loops, then guards."""
+        count = 1 + len(self.assaults) + self.loop_count + len(self.guards)
         first = ids.claim_block(count, 'Soviet production', start)
-        assaults = tuple((first+1+2*i, first+2+2*i) for i in range(len(self.assaults)))
-        guards = tuple(range(first+1+2*len(self.assaults), first+count))
-        return ProductionIds(first, assaults, guards)
+        slots = iter(range(first+1, first+count))
+        assaults = tuple((next(slots), next(slots) if o.period is not None else None)
+                         for o in self.assaults)
+        return ProductionIds(first, assaults, tuple(slots))
 
     def register(self, mission, offset, trigger, act):
         sections = mission.sections
@@ -83,12 +89,12 @@ class Production(DepotRules):
                 Full='no',
                 Autocreate='no' if direct else 'yes',Recruiter='no',Prebuild='no',Aggressive='no' if civilian else 'yes',
                 Reinforce='yes' if defense else 'no',Suicide='no',
-                OnlyTargetHouseEnemy='no' if civilian else 'yes',AreTeamMembersRecruitable='yes' if getattr(order,'recruitable',False) else 'no'))
+                OnlyTargetHouseEnemy='yes' if not civilian and getattr(order,'only_target_house_enemy',True) else 'no',
+                AreTeamMembersRecruitable='yes' if getattr(order,'recruitable',False) else 'no'))
             return key
 
         for i,order in enumerate(self.assaults):
-            # Acquire enemies immediately. Do not wait for a full team at a
-            # shared ground waypoint, especially with jumpjet units.
+            # Only add a movement step when the order explicitly requests one.
             script = [*(f'3,{wp}' for wp in order.via),f'0,{order.target}']
             if order.target != 1:
                 script.append('0,1')
@@ -101,6 +107,9 @@ class Production(DepotRules):
             if order.needs_lab:
                 tests.append((36,mission.lab_flag))
             owner = mission.command_for(order.lane)
+            if loop is None:
+                trigger(starter,order.name,tests,[build],owner=owner)
+                continue
             trigger(starter,order.name,tests,[build,act(53,f'0100{loop:04d}',2)],owner=owner)
             trigger(loop,order.name+' repeat',[(13,order.period)],[build],
                     repeat=True,owner=owner,disabled=True)
