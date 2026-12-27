@@ -1,5 +1,5 @@
 """Compatibility entry point for Strait Blockade trials."""
-from .probe import legacy_main
+from missions.probe import legacy_main
 
 
 if __name__=='__main__':

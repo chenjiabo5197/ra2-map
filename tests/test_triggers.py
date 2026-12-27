@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from ra2map import maplib as ml
 from ra2map.triggers import TriggerIds
 from missions.snow_echo import generate
-from missions.grand_bay import GrandBay
+from missions.levels.grand_bay import GrandBay
 from missions.verify_echo import checked_generate, verify
 
 

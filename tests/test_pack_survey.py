@@ -1,10 +1,13 @@
 """Pack survey: CSF XOR decoding and map counters on synthetic inputs only."""
 import csv
+from contextlib import redirect_stderr
+from io import StringIO
 import json
 import struct
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from ra2map import pack_survey as ps
 
@@ -85,6 +88,50 @@ class PackSurveyTest(unittest.TestCase):
             self.assertEqual(result['csf'], 1)
             self.assertTrue((Path(temp) / 'out' / 'maps.csv').exists())
             self.assertTrue((Path(temp) / 'out' / 'csf_labels.csv').exists())
+
+    def test_failed_scan_never_replaces_previous_outputs(self):
+        with TemporaryDirectory() as temp:
+            root, out = Path(temp) / 'packs', Path(temp) / 'out'
+            pack = root / '001'
+            pack.mkdir(parents=True)
+            out.mkdir()
+            previous = {out / name: name.encode() for name in ('maps.csv','summary.json','csf_labels.csv')}
+            for path, data in previous.items():
+                path.write_bytes(data)
+            for problem in ('empty','broken.map','broken.csf'):
+                with self.subTest(problem=problem):
+                    if problem != 'empty':
+                        (pack / 'good.map').write_bytes(b'[Map]\nSize=0,0,60,60\n')
+                        (pack / problem).write_bytes(csf_bytes([('Brief:1',['abc'])])[:-1])
+                    errors = StringIO()
+                    with redirect_stderr(errors), self.assertRaises(SystemExit) as failure:
+                        ps.main(['--packs',str(root),'--out',str(out)])
+                    self.assertNotEqual(failure.exception.code, 0)
+                    self.assertIn('no maps' if problem == 'empty' else problem, errors.getvalue())
+                    self.assertNotIn('good.map', errors.getvalue())
+                    self.assertEqual({p:p.read_bytes() for p in out.iterdir()}, previous)
+                    if problem != 'empty':
+                        (pack / problem).unlink()
+
+    def test_publication_rolls_back_after_late_io_error(self):
+        with TemporaryDirectory() as temp:
+            root, out = Path(temp) / 'packs', Path(temp) / 'out'
+            pack = root / '001'
+            pack.mkdir(parents=True)
+            (pack / 'example.map').write_bytes(b'[Map]\nSize=0,0,60,60\n')
+            out.mkdir()
+            (out / 'maps.csv').write_bytes(b'old index')
+            replace = Path.replace
+
+            def fail_last(source, dest):
+                if dest == out / 'summary.json':
+                    raise PermissionError('locked file')
+                return replace(source, dest)
+
+            with patch.object(Path, 'replace', fail_last), self.assertRaisesRegex(PermissionError,'locked file'):
+                ps.survey(root, out)
+            self.assertEqual(list(out.iterdir()), [out / 'maps.csv'])
+            self.assertEqual((out / 'maps.csv').read_bytes(), b'old index')
 
     def test_text_actions_use_only_same_pack_csf(self):
         # Identical maps can come with different translations or no CSF at all.

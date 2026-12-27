@@ -1,11 +1,11 @@
 """Strait Blockade. Protect the original Allied harbor and break four coastal defenses."""
 import math
 
-from .economy import DepotGroup
-from .production import Assault, Garrison, Production
-from .core import Campaign
-from .objectives import Objectives
-from .settings import LEGACY_HEADER, RED
+from missions.mechanics.economy import DepotGroup
+from missions.mechanics.production import Assault, Garrison, Production
+from missions.core import Campaign
+from missions.mechanics.objectives import Objectives
+from missions.settings import LEGACY_HEADER, RED
 from ra2map.terrain import box, uv, xy
 
 WEST, NORTH = 'Arabs', RED
@@ -20,12 +20,12 @@ DEPOTS = (
 class Mission02(Campaign):
     @classmethod
     def validator(cls,m,spec):
-        from .verify02 import inspect_strait
+        from missions.validators.strait_blockade import inspect_strait
         inspect_strait(m,cls)
 
     @classmethod
     def charts(cls,spec,m,preview,paths,times):
-        from .build02 import briefing
+        from missions.rendering.strait_blockade import briefing
         yield '作战简报.png',briefing(m,cls,preview)
 
     number = 2

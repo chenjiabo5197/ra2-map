@@ -5,9 +5,9 @@ from ra2map import maplib as ml
 from ra2map.terrain import SnowTerrain, new_terrain, xy
 from ra2map.placement import Placement
 from ra2map.triggers import TriggerIds, TriggerWriter, act
-from .settings import BLUE, GRAY, RED, TEMPLATE, kv, lines
-from .reinforcement import reinforcement
-from .economy import rebuild_nodes
+from missions.settings import BLUE, GRAY, RED, TEMPLATE, kv, lines
+from missions.mechanics.reinforcement import reinforcement
+from missions.mechanics.economy import rebuild_nodes
 
 
 class Campaign(SnowTerrain, Placement, TriggerWriter):
@@ -19,6 +19,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     variant = 'default'
     player = BLUE
     credits = 80
+    economy_targets = (20000,30000,50000)
     seed = 0
     scattered = 0
     header = '; Allied campaign mission\n\n'

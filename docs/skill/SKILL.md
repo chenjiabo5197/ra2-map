@@ -16,52 +16,25 @@ description: 修改和生成本项目的红警 2 战役地图，试放建筑，�
 - **排查 AI 经济和重工**　先查[原版战役自动记录](references/editing.md#原版战役自动记录)的本地 TXT 与 CSV，再用 `python -m ra2map.live_report` 回放同名 `.r2log`。按已加载的脚本和时间区分同名地图。旧日志缺字段时可用[存档分析](references/editing.md#只读分析原版存档)交叉核对。
 - **新建关卡**　按[新关清单](../new-mission.md)继承 `Campaign`，注册版本并补成品基线。设计前先按玩法查[地图设计知识库](../mission-patterns.md)，了解现有案例、可复用模块和实测状态。新增资料按[资料保存规范](../artifact-policy.md)归档，结论写进文档、不留孤儿 CSV。
 - **修改生成的关卡**　读[改图手册](references/editing.md)，从对应版本的 Python 配置入手。用 `python -m missions.build --list` 选择关卡与版本。`--probe` 临时试跑，`--verify` 只读成品，去掉操作参数后正式导出。新增敌军建筑有可直接执行的[试放实例](references/editing.md#试放苏军建筑)。
-- **仅看图、比对外部文件**　跳到[任意地图](#任意地图)。`build_echo.py` 从项目模板重建任务，不能用来保留用户给的任意地图内容。
+- **仅看图、比对外部文件**　跳到[任意地图](#任意地图)。`python -m missions.build 1` 从项目模板重建任务，不能用来保留用户给的任意地图内容。
 - **研究压缩、坐标、地形错位**　读[格式记录](references/format-notes.md)，实际读写库在 `ra2map/maplib.py`。早期实验笔记含已淘汰的解析方式。
 
 ## 第二关
 
-[海峡封锁](../strait-blockade.md)使用独立的 `missions/mission02.py` 和海陆校验器。按[手册](references/editing.md#第二关海峡封锁)运行 `python -m missions.build 2 --probe`、`python -m missions.build 2` 和 `python -m missions.build 2 --verify`。展示 `新关卡/02-海峡封锁/作战简报.png`，附 `all02s.map`、`preview.png` 与独立试玩副本 `独立试玩/all01t.map`。不要覆盖第一关。
+[海峡封锁](../strait-blockade.md)使用独立的 `missions/levels/strait_blockade.py` 和海陆校验器。按[手册](references/editing.md#第二关海峡封锁)运行 `python -m missions.build 2 --probe`、`python -m missions.build 2` 和 `python -m missions.build 2 --verify`。展示 `新关卡/02-海峡封锁/作战简报.png`，附 `all02s.map`、`preview.png` 与独立试玩副本 `独立试玩/all01t.map`。不要覆盖第一关。
 
 ## 第一关
 
-用户偏好大地图，先防守、后反击。当前预览版为“雪原回声 · 南湾防线”大地图版，地图 168 × 180，可玩范围 156 × 160。布局、矿车和生产订单在 `missions/grand_bay.py`，前六波沿用 `missions/south_bay.py`，第一关目标在 `missions/snow_echo.py`，通用生成逻辑在 `missions/core.py`。设计后续关卡时参考[持续生产与补防](references/editing.md#持续生产与补防)，核对敌方能否采矿、持续出兵、补防，以及截矿和拆厂能否减压。大图摧毁反应堆后保留订单。占井、补车、滞留和越线拦截看[排查步骤](references/editing.md#排查滞留占井与补车)。
+正式关卡只做大图，先防守、后反击。第一关默认生成“雪原回声 · 南湾防线”大地图版，地图 168 × 180，可玩范围 156 × 160。布局、矿车、开局六波、援军、生产订单和胜负条件都在 `missions/levels/grand_bay.py`，通用生成逻辑在 `missions/core.py`。设计后续关卡时参考[持续生产与补防](references/editing.md#持续生产与补防)，核对敌方能否采矿、持续出兵、补防，以及截矿和拆厂能否减压。大图摧毁反应堆后保留订单。占井、补车、滞留和越线拦截看[排查步骤](references/editing.md#排查滞留占井与补车)。
 
 ~~~powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m missions.build_echo --large
-.\.venv\Scripts\python.exe -B -X utf8 -m missions.verify_echo --large
+.\.venv\Scripts\python.exe -B -X utf8 -m missions.build 1
+.\.venv\Scripts\python.exe -B -X utf8 -m missions.build 1 --verify
 ~~~
 
 输出目录为 `新关卡/01-雪原回声-大地图防守反击/`。总览用 `作战简报.png`，调整苏军优先展示 `苏军据点.png`，调整基地用 `南湾防线.png`，附同目录的 `preview.png` 和 `all01t.map`。用户先看图确认，再自行进游戏测试。
 
-### 三线反击对照版
-
-要测原生补车和三个独立据点时，按[对照实验步骤](references/editing.md#三线反击对照实验)依次给 `probe_echo`、`build_echo`、`verify_echo` 指定 `--fronts A` 或 `--fronts B`。不要和 `--large` 一起传。两版共用 `missions/fronts.py` 的配置，输出到独立目录。只有地图内全局 AI 触发器开关不同。保留原南湾大图供比较，结果标明具体版本。
-
-### 三线反击 C 加强版
-
-要加强两岸协同、远程攻坚和截矿反应时，用 `--fronts C`。三个命令都应单独传入这个参数。配置和核验步骤见[联动手册](references/editing.md#三线反击-c-版的联动)。`苏军据点.png` 的时间表展示发单时刻，青色圆环指向护矿点。A、B 的单变量对照关系不适用于 C 版。
-
-### 南湾防线小图版
-
-用户指定原尺寸的南湾防线时，用以下命令生成和检查。
-
-```powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m missions.build_echo --defense
-.\.venv\Scripts\python.exe -B -X utf8 -m missions.verify_echo --defense
-```
-
-默认先展示 `新关卡/01-雪原回声-防守反击/南湾防线.png`，附同一目录下的 `作战简报.png`、`preview.png` 和 `all01t.map`。不要把不同版本的图和地图配对。
-
-### 环湖公路原版
-
-调整“雪原回声”原版时编辑 `missions/snow_echo.py`，用下列命令生成独立地图并从写出的文件读回、检查和出图。
-
-```powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m missions.build_echo
-```
-
-默认展示 `新关卡/01-雪原回声/作战简报.png`，附无标注的 `preview.png` 和地图文件链接。原来的 `新关卡/all01t.map` 是早期样图，勿混用。同名输出会更新。仅预览时保持游戏目录不变。
+第一关的 [AI 富资金版](../snow-echo.md#ai-富资金版)用 `python -m missions.build 1 --variant rich-start`，同样支持 `--probe`、`--verify`。配图是 `新关卡/AI富资金版/作战说明.png`，地图是同目录的 `all01t.map`。
 
 ## 任意地图
 

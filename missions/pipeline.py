@@ -6,23 +6,31 @@ from shutil import copyfile
 from ra2map import maplib as ml, render_minimap as rm
 from ra2map.naval import NAVAL, SHIPS
 from ra2map.terrain import xy
-from .checks import around, flood, inspect_layout, require, sections, verify_rebuild
-from .core import generate
-from .order_checks import verify_orders
-from .registry import for_class
+from ra2map.publication import publish_files
+from missions.validators.common import around, flood, inspect_layout, require, sections, verify_rebuild, verify_settings
+from missions.core import generate
+from missions.validators.orders import verify_orders
+from missions.registry import for_class
+
+
+PLAYTEST_ENTRY = Path('独立试玩')/'all01t.map'
+
+
+def verify_published(spec):
+    """Also check the exact bytes of the standalone entry, if this mission ships one."""
+    path = spec.out/spec.filename
+    result = verify(path,spec.cls)
+    if spec.playtest:
+        entry = spec.out/PLAYTEST_ENTRY
+        require(entry.is_file(),f'missing playtest entry: {entry}')
+        require(path.read_bytes()==entry.read_bytes(),f'playtest map mismatch: {entry}')
+    return result
 
 
 def standard_checks(m,cls):
     """One connected mainland, optional island waypoints and a navigable sea."""
     sec = sections(m)
-    basic = sec('Basic')
-    require(basic['Name']==f'all{cls.number:02d}' and basic['Player']==cls.player+' House'
-            and basic['NextScenario']=='' and basic['EndOfGame']=='yes'
-            and basic['HomeCell']=='98'
-            and basic['IgnoreGlobalAITriggers']==('yes' if cls.ignore_global_ai else 'no'),
-            'standalone settings')
-    player = sec(basic['Player'])
-    require(player['Credits']==str(cls.credits) and player['PlayerControl']=='yes','wrong player')
+    verify_settings(sec,cls)
     layout = inspect_layout(m,sec,cls)
     expected = dict(cls.points)
     expected.update(cls.oil_targets)
@@ -58,8 +66,15 @@ def standard_checks(m,cls):
 
 def verify(path,cls):
     spec = for_class(cls)
-    m = ml.Map(path)
+    try:
+        return _inspect(ml.Map(path),cls,spec)
+    except (KeyError, IndexError, StopIteration) as error:
+        raise ValueError(f'incomplete map {path}: {error!r}') from error
+
+
+def _inspect(m,cls,spec):
     if cls.validator:
+        verify_settings(sections(m),cls)
         result = cls.validator(m,spec)
         if result is not None:
             return result
@@ -94,17 +109,13 @@ def publish(spec, *, output=None):
             for name,chart in spec.cls.charts(spec,m,preview,paths,times):
                 chart.save(tmp/name)
         else:
-            from .briefing import briefing
+            from missions.rendering.briefing import briefing
             briefing(m,spec.cls,preview).save(tmp/'作战简报.png')
         if spec.playtest:
-            entry = tmp/'独立试玩'/'all01t.map'
+            entry = tmp/PLAYTEST_ENTRY
             entry.parent.mkdir()
             copyfile(path,entry)
-        for src in tmp.rglob('*'):
-            if src.is_file():
-                dest = folder/src.relative_to(tmp)
-                dest.parent.mkdir(exist_ok=True)
-                src.replace(dest)
+        publish_files(tmp,folder)
     print(f'{folder} | {len(m.tiles)} tiles, {len(m.objects)} objects, '
           f'{len(m.overlay)-len(spec.cls.deck)} resources, {len(paths)} scripted waves')
     return folder/spec.filename

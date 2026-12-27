@@ -1,7 +1,7 @@
 """House finances, difficulty transfers, mining rules and engine-driven rebuilding."""
 from typing import NamedTuple
 from ra2map import maplib as ml
-from .settings import GRAY, RED, kv
+from missions.settings import GRAY, RED, kv
 
 
 class DepotGroup(NamedTuple):

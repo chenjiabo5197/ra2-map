@@ -1,13 +1,13 @@
 """Build, check or probe any registered mission. --verify reads existing files only."""
 import argparse
-from .pipeline import publish, verify
-from .probe import add_probe_args, probe
-from .registry import LAB, for_class, lookup, variants
-from .trials import CASES, PADS, configure
+from missions.pipeline import publish, verify_published
+from missions.probe import add_probe_args, probe
+from missions.registry import LAB, for_class, lookup, variants
+from missions.trials import CASES, PADS, configure
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('mission',nargs='?',type=int,help='campaign mission number')
     parser.add_argument('--variant',help='variant key from --list')
     parser.add_argument('--lab',nargs='?',const='base',choices=CASES,
@@ -22,7 +22,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if (args.verify or args.list) and (args.suggest or args.add):
         parser.error('site trials require --probe or no mode')
-    if args.lab and (args.mission is not None or args.variant or args.add or args.suggest):
+    if args.lab and (args.mission is not None or args.variant is not None or args.add or args.suggest):
         parser.error('use --lab with --ai, without campaign or free-placement options')
     if args.ai and not args.lab:
         parser.error('--ai requires --lab')
@@ -39,17 +39,39 @@ def main(argv=None):
             spec = for_class(cls)
             print(f'{spec.out.name} | {CASES[cls.case].title} | AI + {", ".join(cls.equipment) or "none"}')
         else:
-            spec = lookup(args.mission,args.variant or 'default')
+            spec = lookup(args.mission,'default' if args.variant is None else args.variant)
         if args.probe or args.add or args.suggest:
             probe(spec,args,parser)
         elif args.verify:
-            m,paths,_ = verify(spec.out/spec.filename,spec.cls)
+            m,paths,_ = verify_published(spec)
             print(f'PASS {spec.out.name}/{spec.filename} | {len(m.tiles)} tiles, '
                   f'{len(m.objects)} objects, {len(paths)} waves')
+            if spec.playtest:
+                print('PASS 独立试玩/all01t.map matches the published map')
         else:
             publish(spec)
     except (ValueError,OSError) as error:
         parser.error(str(error))
+
+
+def legacy_main(number, *, variant=None, verify_only=False):
+    """Accept only explicitly supported legacy options before dispatching to the main CLI."""
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    if number == 1 and variant is None:
+        parser.add_argument('--large',action='store_true',help='large South Bay (default)')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--verify',action='store_true',help='verify existing files without writing')
+    if not verify_only:
+        modes.add_argument('--probe',action='store_true',help='validate in a temporary directory')
+    args = parser.parse_args()
+    argv = [str(number)]
+    if variant:
+        argv.extend(['--variant',variant])
+    if verify_only or args.verify:
+        argv.append('--verify')
+    elif args.probe:
+        argv.append('--probe')
+    main(argv)
 
 
 if __name__=='__main__':

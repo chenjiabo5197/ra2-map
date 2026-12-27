@@ -1,6 +1,6 @@
 """Timed waves, reserves and counterattacks. These never consume factory orders."""
 from ra2map.triggers import act, team_waypoint
-from .settings import kv, lines
+from missions.settings import kv, lines
 
 
 def reinforcement(mission,n, num, label, seconds, start, force, route, friendly=False):

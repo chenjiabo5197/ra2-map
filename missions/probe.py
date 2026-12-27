@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 
 from ra2map.placement import FOUNDATIONS
 from ra2map.terrain import box
-from .pipeline import checked_generate
-from .registry import for_class
+from missions.pipeline import checked_generate
+from missions.registry import for_class
 
 SUPPORT = {'NACNST','NAREFN','NADEPT','NAHAND','NAWEAP','NARADR','NAFLAK','NALASR','TESLA'}
 
@@ -96,11 +96,11 @@ def probe(spec,args,parser):
 
 
 def legacy_main(number):
-    from .registry import add_modes, select
+    from missions.registry import add_modes, select
     parser = argparse.ArgumentParser(description=__doc__)
     if number==1:
         add_modes(parser)
     add_probe_args(parser)
     args = parser.parse_args()
-    spec = select(defense=args.defense,large=args.large,fronts=args.fronts) if number==1 else select(mission=number)
+    spec = select(large=args.large) if number==1 else select(mission=number)
     probe(spec,args,parser)

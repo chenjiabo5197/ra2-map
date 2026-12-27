@@ -29,14 +29,14 @@
 ### 开局错峰
 
 - **案例**　`140 征服 / all01t.map` 的 `attack army` 在 200 请求步兵，`attack land A/B` 在 250、350 直接增援装甲，`attack air1/2` 在 500 同时发出。两个空袭触发器可能形成同一轮压力。
-- **可配置**　用 [waves、approaches、reserve](../missions/core.py) 分配出生点、路线和友军增援。按实际路程给玩家留下采矿、建防空和维修的时间。带防空履带车护航时看 [reinforcement](../missions/reinforcement.py) 的 `Full=no`。
+- **可配置**　用 [waves、approaches、reserve](../missions/core.py) 分配出生点、路线和友军增援。按实际路程给玩家留下采矿、建防空和维修的时间。带防空履带车护航时看 [reinforcement](../missions/mechanics/reinforcement.py) 的 `Full=no`。
 - **验收**　早期南湾实测护航车不装坦克。新图记录首次接战和下一波抵达的间隔，尤其是多路同刻出发。回归用 `test_simultaneous_waves_on_separate_lanes`。
 - **试验场经验**　[桥头防守](skill/references/editing.md#通用试验场)同队增援两辆犀牛时仅观察到一辆，原因未定。改成两支单车队，错开时间并分开落点后，两辆先后到场，光棱塔切换目标、碉堡开火和供电均通过。要判断哪一批到场，可沿用这种布置。这里用的是直接增援，验证重工生产要另看下节。
 
 ### 持续生产
 
 - **案例**　[征服第 2、6 关](conquest-comparison.md#持续进攻的来源)分别有 13 和 23 条循环调兵触发。第 2 关全是直接增援，第 6 关有 12 条增援和 11 条组队。第 6 关 `CUBA ZEP` 用动作 80，`RUS ZEP` 用动作 4，同是基洛夫，来源不同。
-- **可配置**　开局用动作 80。长期压力用 [Production 和 Assault](../missions/production.py) 的 `first`、`period`、`limit`。首单请求组队并启用循环，工厂要有钱、有科技且出口畅通。动作 4 可能招募现有单位。`AreTeamMembersRecruitable` 是两套参考的主要差异：《征服》18 个组队队型中 16 个允许被其他小队招募，《挑战》31 个全部关闭，南湾也关闭；没有证据表明单改这个开关就能解决出厂停滞。
+- **可配置**　开局用动作 80。长期压力用 [Production 和 Assault](../missions/mechanics/production.py) 的 `first`、`period`、`limit`。首单请求组队并启用循环，工厂要有钱、有科技且出口畅通。动作 4 可能招募现有单位。`AreTeamMembersRecruitable` 是两套参考的主要差异：《征服》18 个组队队型中 16 个允许被其他小队招募，《挑战》31 个全部关闭，南湾也关闭；没有证据表明单改这个开关就能解决出厂停滞。
 - **验收**　南湾早期实测重工持续出装甲。新图拆厂前后分别追两轮，分清发单、招募、出厂与到达。预置的 28 辆作战车辆是 `Area Guard`、招募位 `1,0`，**不能全算成工厂滞留**。用 `test_broken_factory_loop_and_escort` 查断链。直接增援需另设[断援条件](#切断增援)。
 - **试验场经验**　基础版未见苏军自行建兵营和重工。测工厂出兵时预置生产建筑，清空同型预置战斗单位和直接增援。`economy` 按次请求一辆犀牛，实测持续出车并过桥，玩家反馈偏慢。[第三轮](skill/references/editing.md#第三轮补车补防与切断生产)首单参数 360、后续间隔 180，出厂和过桥节奏实测正常，拆掉唯一重工后停止出车。本轮没补出矿车，重工同时生产两种车时的节奏还要另看。
 
@@ -47,19 +47,19 @@
 ### 多据点分工
 
 - **案例**　`140 征服 / all06u.map` 有 6 个持有重工的非友军所属方。`027 北阿拉斯加 / all01t.map` 中 `Africans` 和 `Russians` 各有建造厂、重工、矿厂。`020 特殊使命 / all01t.map` 的三座苏军船厂都属 `Russians`。建筑多不等于经济独立。
-- **可配置**　参考 [Fronts](../missions/fronts.py) 和 [Mission02](../missions/mission02.py)，用 `enemy_countries` 分家，`owner_at` 划地，`command_for` 分配订单，`configure_enemy` 管资金与结盟。多家分摊[总预算](#三档难度)。
-- **验收**　`test_independent_bases` 核对所属方。三线 A/B 实测有坦克与北岭空袭。新图从同一存档先后打不同据点，观察对应兵种是否减少、其他据点是否继续生产。
+- **可配置**　参考 [Mission02](../missions/levels/strait_blockade.py)，用 `enemy_countries` 分家，`owner_at` 划地，`command_for` 分配订单，`configure_enemy` 管资金与结盟。多家分摊[总预算](#三档难度)。
+- **验收**　[第二关校验器](../missions/validators/strait_blockade.py)核对各区建筑、部队和船厂的所属方。新图从同一存档先后打不同据点，观察对应兵种是否减少、其他据点是否继续生产。
 
 ### 两翼夹击
 
-- **案例**　[挑战苏军第十关](challenge-comparison.md#苏军第十关把守点压力分成不同周期)的 `ATK3–6` 由四方按 300、700、1100、1300 循环增援。[三线反击 C](snow-echo.md#集中进攻与攻坚)让两岸同刻下单，再延后 45 刻请求 V3 支援。
-- **可配置**　跨基地同步用 [Assault](../missions/production.py)。一岸越线、另一岸反扑用 [flank_responses](../missions/defense.py)，本地动作 56 写信号，对岸事件 36 读信号。反扑变量与胜利进度分开。
-- **验收**　C 版待实测。`test_later_queue_collision` 检查同一生产线在后续周期撞单，`test_coordinated_responses` 查反扑归属。两岸发单同步仍需量实际合流时间。
+- **案例**　[挑战苏军第十关](challenge-comparison.md#苏军第十关把守点压力分成不同周期)的 `ATK3–6` 由四方按 300、700、1100、1300 循环增援。
+- **可配置**　跨基地同步用 [Assault](../missions/mechanics/production.py)。一岸越线、另一岸反扑用 [flank_responses](../missions/mechanics/defense.py)，本地动作 56 写信号，对岸事件 36 读信号。反扑变量与胜利进度分开。
+- **验收**　核对反扑编队归属。若同一生产线两组订单的首发时间差能被两个周期的最大公约数整除，后续会有同时发单的情况。实测时分别记录两翼出厂和抵达时间。
 
 ### 后期换目标
 
 - **案例**　`055 反登陆战 / all01t.map` 的 `V3LaunchersCome1` 直接增援 3 辆 V3，脚本指向路点 27、28。项目[海峡封锁](strait-blockade.md#进攻节奏)改用按目标类型选择的工厂队，后段分别袭矿车和电厂。
-- **可配置**　[Assault.target](../missions/production.py) 可选防御 7、工厂 6、矿车 3、电厂 9，再接通用攻击。用小队上限和首发时间错开主攻与袭扰。
+- **可配置**　[Assault.target](../missions/mechanics/production.py) 可选防御 7、工厂 6、矿车 3、电厂 9，再接通用攻击。用小队上限和首发时间错开主攻与袭扰。
 - **小队报告进度的案例**　静态复核 `020 特殊使命 / all01t.map`。触发器 `01000307` 派出 `START` 并启用 `01000331`。小队脚本 `01000132` 在移动 `3,1` 后用[脚本动作 39](https://modenc.renegadeprojects.com/ScriptTypes/ScriptActions)设置局部变量 34。`01000331` 以事件 `36,0,34` 读取它，随后用地图动作 4 请求 `STARTB` 小队。原图用于登陆流程，能借鉴的是小队脚本与地图触发器之间的通信方式。
 - **需扩展**　试验场可让指定先遣队在出发和越过防线后分别设置标记。确认出发后才开始计时，越线则请求后续装甲，超时未越线则试用远程攻坚。两个分支互斥，迟到的旧队不能触发下一轮。应区分未出厂、途中受阻和越线，超时本身无法证明全灭。先在小图核对脚本执行时机，再抽成公共模块。
 - **验收**　第二关待实测。分别保留和拆掉首选目标，观察队伍是否持续接战。出现堆车先查[离厂和寻路](skill/references/editing.md#排查滞留占井与补车)，不要直接增加队数。
@@ -69,13 +69,13 @@
 ### 科技引发空袭
 
 - **案例**　[挑战盟军第一关](challenge-comparison.md#盟军第一关让敌人响应科技发展)的 `ATK1–3` 检查玩家兵营、重工和实验室。南湾已有前两种建筑，照用会提前满足条件。
-- **可配置**　[Assault.needs_lab](../missions/production.py) 与 `air_alert` 配合。玩家首次拥有实验室置位，首单还要等计时到达。生产方必须自己具备对应工厂与科技。玩家不升级时，常规地面队继续。
-- **验收**　[三线 A/B](snow-echo.md#三线反击实机结果)实测出现北岭基洛夫。新图测早建、晚建、不建三种情况。`test_conditional_air_order_without_alarms` 检查无需越线也能发单。
+- **可配置**　[Assault.needs_lab](../missions/mechanics/production.py) 与 `air_alert` 配合。玩家首次拥有实验室置位，首单还要等计时到达。生产方必须自己具备对应工厂与科技。玩家不升级时，常规地面队继续。
+- **验收**　新图测早建、晚建、不建三种情况。`test_conditional_air_order_without_alarms` 检查无需越线也能发单。
 
 ### 越线拦截
 
 - **案例**　`066 黄昏城市 / ALL01T.map` 的 `Moving In2` 通过事件 1、动作 7 调出步兵。`028 兵临城下 / all01t.map` 的 `hunt` 一次发出三条动作 4。后者仍是一条触发器。
-- **可配置**　[alarm_lines 和 intercepts](../missions/defense.py) 用警戒格指向单次标签。`direct=False` 请求组队，`True` 直接增援。海面另标 `naval_alarms`，设置 `alarm_origins` 可检查绕行。普通拦截接在 `Production` 下。
+- **可配置**　[alarm_lines 和 intercepts](../missions/mechanics/defense.py) 用警戒格指向单次标签。`direct=False` 请求组队，`True` 直接增援。海面另标 `naval_alarms`，设置 `alarm_origins` 可检查绕行。普通拦截接在 `Production` 下。
 - **验收**　[`intercept` 实测](ROADMAP.md#实机结果与待验证项)中，木桥警戒格共用一个单次标签，盟军坦克首次过桥触发警报和三名动员兵响应，往返未重复触发。大图冰面与水道另用 `test_perimeter_covers_ice_shoulders`、`test_sea_alarm_and_difficulty` 检查，仍需实测沿边缘斜穿、退回再过和先拆工厂。
 
 ### 连环伏击
@@ -87,20 +87,20 @@
 ### 切断增援
 
 - **案例**　`011 垂直打击 / sov01t.map` 的 `RP1-START` 覆盖 99 格，动作 53 启用最初关闭的 `RP1`，每 200 刻用动作 80 增援。`RP1-STOP` 绑在 `CAARMY01`，`RP1-STOP2` 另绑 14 格，两者都用 54 关闭启动器与循环。
-- **部分可用**　[南湾小图](../missions/snow_echo.py)已有关闭指定增援的逻辑。新关若采用这种可拆的前哨，需要单独定义启动和关闭对象，并扩展[订单校验](../missions/order_checks.py)。大图反应堆被毁只记进度，保留生产订单。
+- **需扩展**　新关若采用这种可拆的前哨，需要单独定义启动和关闭对象，并扩展[订单校验](../missions/validators/orders.py)。大图反应堆被毁只记进度，保留生产订单。
 - **验收**　原图链条只做过静态核对。分别测先拆后进、先进后拆和再次经过。只关循环而遗漏启动器，可能让已切断的路线重新生效。
 
 ### 夺取前哨
 
 - **案例**　`029 超时空防卫 / all01t.map` 的 `Capture Barracks` 标签绑在一座 `NAHAND` 上，事件 1 后用动作 14 转给国家 0。`Rescue Prisoned Team` 则绑在碉堡上，启用 `Prisoned Team Rescued` 后续组队、转交和提示。
-- **需扩展**　[经济模块](../missions/economy.py)已有按难度转交指定对象的写法。可参考它做攻下哨站后获得维修点的奖励。先决定触发条件是进入区域、占领建筑还是拆掉守卫。当前框架未提供占点奖励。
+- **需扩展**　[经济模块](../missions/mechanics/economy.py)已有按难度转交指定对象的写法。可参考它做攻下哨站后获得维修点的奖励。先决定触发条件是进入区域、占领建筑还是拆掉守卫。当前框架未提供占点奖励。
 - **草案构想**　早期草案 SOV13「铁幕之下」：占领城北电厂后开启铁幕，再摧毁市政厅；SOV14「核冬天」：占领中央核弹基地获得第二座发射井。都是“占点解锁超级武器”的玩法，且玩家方为苏军，当前框架只支持盟军玩家。
 - **验收**　尚无项目实测。先拆奖励建筑、绕过守卫、转交后又失守都要能继续任务。动作 14 的单对象转交与动作 36 的整方转交要分开检查。
 
 ### 侦察与提示
 
 - **案例**　`099 清除行动 / sov01t.map` 的 `Discovered base` 同时揭示路点 11–18、播放 EVA、请求 6 名动员兵。`055 反登陆战 / all01t.map` 的 `Objective1` 用文字提示并启用下一条 `Objective1a`。想把预警和真正出兵分开，可查[狼的突击](mission-pack-survey.md#五张全图预览怎么看)的 `TEXT3` 与 `V7 → ISLAND-SNIPER`。
-- **部分可用**　[Objectives.reveal_on_loss](../missions/objectives.py) 可在摧毁建筑后揭示路点，`reveal` 控制开局视野。通用导出带 [PNG 简报](../missions/briefing.py)。自定义游戏内文字需要动作 11 和匹配的 [CSF 标签](skill/references/format-notes.md#csf-字符串表)，当前没有自动打包。
+- **部分可用**　[Objectives.reveal_on_loss](../missions/mechanics/objectives.py) 可在摧毁建筑后揭示路点，`reveal` 控制开局视野。通用导出带 [PNG 简报](../missions/rendering/briefing.py)。自定义游戏内文字需要动作 11 和匹配的 [CSF 标签](skill/references/format-notes.md#csf-字符串表)，当前没有自动打包。
 - **验收**　第二关断电揭矿待实测。检查提示发生时目标是否可见、是否只播一次。外部 CSF 的标签应与同包地图动作逐一匹配，不能从一条简报推断实际胜负逻辑。
 
 ## 海战与特殊任务
@@ -108,38 +108,38 @@
 ### 分阶段开放地图
 
 - **案例**　`063 和平使命 / sov02t.map` 开局提示守雷达。`js_mjksrq` 和 `js_zcdmj` 分别把倒计时设为 300、1800，用动作 103 配两条标题。`tzsy` 检查[事件 14](https://modenc.renegadeprojects.com/Maps/Section%3A_Events)，用[动作 40](skill/references/format-notes.md#分阶段改变范围)把开局的 `48×63` 扩至 `49×126`，提示第二目标，并启用 `zy_rqz` 与 `zy_fxb`。两队各自计时 400，分别以动作 80 送 5 架 `ORCA`、6 名 `JUMPJET`。
-- **需扩展**　可先用 [Objectives.protect](../missions/objectives.py) 保护初始目标。分阶段改变范围、全局倒计时及标题还需生成和读回校验。新关应分别标记阶段，避免第一次计时归零就触发后段。普通揭示路点只用于提示目标位置。
+- **需扩展**　可先用 [Objectives.protect](../missions/mechanics/objectives.py) 保护初始目标。分阶段改变范围、全局倒计时及标题还需生成和读回校验。新关应分别标记阶段，避免第一次计时归零就触发后段。普通揭示路点只用于提示目标位置。
 - **验收**　原图两段计时交接和 `tzsy` 实际触发时刻待实测。分别在交接前后失去雷达，检查是否正确判负。扩图前后核对边缘可达性、南侧船厂能否接战、空中增援是否只来一次。
 
 ### 海陆分路
 
 - **案例**　`140 征服 / all08u.map` 的 `RUS DRED` 在 360 请求 5 艘无畏舰与 3 艘潜艇。`RUS HTNK`、`IRAQ HTNK` 用动作 80 增援装甲。`063 和平使命 / sov02t.map` 的 `Alliance` 与 `Americans` 各有船厂和陆地重工。
-- **可配置**　参考 [海峡封锁](../missions/mission02.py) 的西堤、内外航道和 `Assault.via`。用[海军分类](../ra2map/naval.py)区分水陆，船厂要留出港空间。[海峡检查](../missions/verify02.py)会封住另一侧，逐条检查航道。
+- **可配置**　参考 [海峡封锁](../missions/levels/strait_blockade.py) 的西堤、内外航道和 `Assault.via`。用[海军分类](../ra2map/naval.py)区分水陆，船厂要留出港空间。[海峡检查](../missions/validators/strait_blockade.py)会封住另一侧，逐条检查航道。
 - **验收**　第二关待实测。`test_blocked_shipyard_and_land_ship` 检查堵港和船上陆。实机分别观察潜艇、驱逐舰、大型舰船能否出厂、绕岛和接敌，另查拆船厂后陆军能否继续生产。
 
 ### 运输登陆
 
 - **案例**　`054 渡海歼灭战 / all01t.map` 的 `Russia Trans Attempt 1` 以动作 4 请求 1 艘 `SAPC` 和 3 辆犀牛，脚本依次为 `14,0 → 3,50 → 8,2 → 11,15`，`Full=no`。`011 垂直打击 / sov01t.map` 的 `A2` 则以动作 80 增援 `LCRF` 和步兵，`Full=yes`，沿多个路点后执行 `8,2`。船厂所绑的 `Allied naval yard destroyed` 会关闭 `A2` 和 `A2A`。
-- **需扩展**　[海峡封锁](strait-blockade.md#简报)已给玩家登陆艇。敌军自动登陆需要专用混编、装卸脚本与分段寻路检查。现有 [verify_orders](../missions/order_checks.py) 要求同一队的单位适用同一出发地表。护航车防误装的经验不可直接用于登陆艇。
+- **需扩展**　[海峡封锁](strait-blockade.md#简报)已给玩家登陆艇。敌军自动登陆需要专用混编、装卸脚本与分段寻路检查。现有 [verify_orders](../missions/validators/orders.py) 要求同一队的单位适用同一出发地表。护航车防误装的经验不可直接用于登陆艇。
 - **验收**　项目尚无 AI 登陆实测。先用一船一队，依次检查乘员上船、过海、靠岸、卸载、步兵接敌。再堵住滩头或提前拆船厂，确认没有留在海上的死循环。
 
 ### 守到援军
 
 - **案例**　`055 反登陆战 / all01t.map` 的 `MissionIntroEnds` 含动作 27、参数 2100。`MissionTimerExpired1` 实际检查的是事件 13、参数 2160，一次送三队驱逐舰，接着启用 `MissionTimerExpired2`，再启用 `Win`。单凭触发器名不能认定胜利直接读取倒计时。
-- **部分可用**　[reserve](../missions/reinforcement.py) 可送一次友军，[Objectives.protect](../missions/objectives.py) 可保护初始建筑。纯存活计时、分批援军或“援军抵达后才准撤退”需独立胜利条件，当前默认目标要求至少一个摧毁目标。
+- **部分可用**　[reserve](../missions/mechanics/reinforcement.py) 可送一次友军，[Objectives.protect](../missions/mechanics/objectives.py) 可保护初始建筑。纯存活计时、分批援军或“援军抵达后才准撤退”需独立胜利条件，当前默认目标要求至少一个摧毁目标。
 - **草案构想**　早期五关草案的 ALL15「时间裂隙」：玩家守住时间机器到计时结束，期间可用超时空传送把工程师送到敌后占电厂。纯存活计时和超时空传送都尚未实现，只保留玩法思路。
 - **验收**　尚无项目计时胜利实测。在到期前、到期当刻、到期后摧毁防守目标，检查胜负互斥。若目标是等船到港，必须另外核对船的位置，发出增援指令不能证明船已抵达。
 
 ### 撤离与截击
 
 - **案例**　`095 曝光时间 / all01t.map` 的 `Chronosphere destroyed` 启用 `escape car`，动作 80 增援一辆 `DTRUCK`，路线经过 64–72 号路点。`escape car wins` 覆盖 16 格，检查国家 6 进入后对国家 0 发出失败动作。`025 保卫纽约 / all01t.map` 的 `1hostageKilled` 至 `4hostageKilled` 则绑在四名具体平民身上。
-- **需扩展**　截车可沿用[警戒格与标签](../missions/defense.py)的定位方式。护送关要额外核实进入者身份及被护送对象的存活条件。原图的出发路点使用多字母，项目当前的队伍出发点限定在 0–25。
+- **需扩展**　截车可沿用[警戒格与标签](../missions/mechanics/defense.py)的定位方式。护送关要额外核实进入者身份及被护送对象的存活条件。原图的出发路点使用多字母，项目当前的队伍出发点限定在 0–25。
 - **验收**　尚无项目实测。让同方无关车辆先进入、目标在出口外被毁、目标在到达前被拦截，检查普通探路车不会代替任务单位过关。
 
 ### 多目标胜负
 
-- **案例**　[雪原回声](../missions/snow_echo.py)要求三个反应堆曾被毁并取得实验室，实验室损失则失败。[海峡封锁](../missions/mission02.py)要求四处设施被毁并保护原母港，两个揭图事件和科技观察只提供信息。
-- **可配置**　[Objectives](../missions/objectives.py) 的 `destroy`、`protect`、`reveal_on_loss` 分别管必打、必保和可选目标。原建筑的标签识别具体对象。占领实验室仍用第一关专用规则。同类型建筑共用可占领、可出售等规则。
+- **案例**　[雪原回声](../missions/levels/grand_bay.py)要求三个反应堆曾被毁并取得实验室，实验室损失则失败。[海峡封锁](../missions/levels/strait_blockade.py)要求四处设施被毁并保护原母港，两个揭图事件和科技观察只提供信息。
+- **可配置**　[Objectives](../missions/mechanics/objectives.py) 的 `destroy`、`protect`、`reveal_on_loss` 分别管必打、必保和可选目标。原建筑的标签识别具体对象。占领实验室仍用第一关专用规则。同类型建筑共用可占领、可出售等规则。
 - **草案构想**　早期草案 SOV14「核冬天」：摧毁天气控制仪且至少一座核弹井存活，两座井全毁判负。需要“多座中至少存活一座”的判定，现有 `protect` 只保护具体对象。
 - **验收**　`test_port_loss_and_victory` 核对母港与胜利条件。第二关离线检查 7 个变量的 128 种组合，实机待测。分别留不同目标到最后，另造同类建筑后再摧毁原母港，检查替代品不能抵消失败。
 
@@ -148,32 +148,32 @@
 ### 抢占油井
 
 - **案例**　`084 冷战 / all01t.map` 的 `Engineers-capture depots` 在计时 10 一次增援四名单独编队的苏军工程师。脚本 `1,n` 分别指向 35、37、34、36，四个路点与中立 `CAOILD` 坐标相符。
-- **可配置**　[南湾大图](../missions/grand_bay.py) 用 `oil_targets` 填油井坐标，`oil_rallies` 指定集结点，改由动作 4 向本方请求工程师。要给玩家争夺机会，可像三线版一样把油井留在中场，避免敌后无风险收入冲淡截矿效果。
+- **可配置**　[南湾大图](../missions/levels/grand_bay.py) 用 `oil_targets` 填油井坐标，`oil_rallies` 指定集结点，改由动作 4 向本方请求工程师。要给玩家争夺机会，可把油井留在中场，避免敌后无风险收入冲淡截矿效果。
 - **验收**　[`economy` 实测](ROADMAP.md#实机结果与待验证项)中，预置苏军兵营，参数 10 用动作 4 请求一名工程师，脚本 `1,2` 指向中立油井本格。工程师出兵、入井、油井变红均通过。南湾大图三处油井仍需分别核对路线和归属。`test_oil_without_alarm_lines` 只核对脚本。
 
 ### 护矿与补防
 
-- **案例**　`020 特殊使命 / all01t.map` 的 `CD9` 绑在矿车上，事件 48 触发动作 80，增援的是 9 名动员兵。[三线 C](snow-echo.md#截矿与越线)改在矿车受玩家攻击时请求坦克护卫。
-- **可配置**　[mine_posts](../missions/defense.py) 让同矿区的初始矿车共享一次遇袭响应。常驻防线可用 `Garrison` 定时申请补防，`Max=1`。按所属方检查兵营、重工及集结空间。
-- **验收**　`test_mine_guards_without_depots_or_alarms` 查护矿的独立性。三线 A/B 已观察到守军接战，C 版护矿与补员仍待实测。[试验场第三轮](skill/references/editing.md#第三轮补车补防与切断生产)兵营三名动员兵主动迎击、全灭后补员均已实测通过。用动作 4 定时请求，`period=240`、`Max=1`，集结点避开木桥和矿路。矿车遇袭触发护卫另测。
+- **案例**　`020 特殊使命 / all01t.map` 的 `CD9` 绑在矿车上，事件 48 触发动作 80，增援的是 9 名动员兵。
+- **可配置**　[mine_posts](../missions/mechanics/defense.py) 让同矿区的初始矿车共享一次遇袭响应。常驻防线可用 `Garrison` 定时申请补防，`Max=1`。按所属方检查兵营、重工及集结空间。
+- **验收**　`test_mine_guards_without_depots_or_alarms` 查护矿的独立性。[试验场第三轮](skill/references/editing.md#第三轮补车补防与切断生产)兵营三名动员兵主动迎击、全灭后补员均已实测通过。用动作 4 定时请求，`period=240`、`Max=1`，集结点避开木桥和矿路。矿车遇袭触发护卫另测。
 
 ### 矿车补造
 
 - **案例**　[318 张样本复核](mission-pack-survey.md#6-对照占井补车和出击)只找到 8 个由普通调兵动作调用的矿车队型，均为直接增援。`CD9` 也不能当作补车证据。项目另试原生补车和脚本补车。
-- **可配置**　[configure_mining](../missions/economy.py) 写原生补车参数。南湾大图另用 `scripted_miners`、`miner_rally` 在初始矿车损失后请求补车，脚本 `11,10`。新车没有初始标签。[当前实现](../missions/core.py) 同一关不能同时选脚本补车和 `mine_posts`，护矿可配原生补车。
-- **验收**　[三线 A/B 实测](snow-echo.md#三线反击实机结果)和[试验场 `economy`](ROADMAP.md#实机结果与待验证项)首次损失后见补车，第二轮未稳定复现。第三轮 `recovery` 抬高原生补车门槛，改用本地 AI 触发器检查现存矿车数，实测首次损失后也未见补车。先查[自主组队条件](skill/references/editing.md#第四轮矿车补造对照)，再隔离同厂队列。连续打掉两轮时保留矿厂、矿源和资金，记录出厂、采矿、卸矿、再出发，把重建矿厂附带的车辆另计。
+- **可配置**　[configure_mining](../missions/mechanics/economy.py) 写原生补车参数。南湾大图另用 `scripted_miners`、`miner_rally` 在初始矿车损失后请求补车，脚本 `11,10`。新车没有初始标签。[当前实现](../missions/core.py) 同一关不能同时选脚本补车和 `mine_posts`，护矿可配原生补车。
+- **验收**　[试验场 `economy`](ROADMAP.md#实机结果与待验证项)首次损失后见补车，第二轮未稳定复现。第三轮 `recovery` 抬高原生补车门槛，改用本地 AI 触发器检查现存矿车数，实测首次损失后也未见补车。先查[自主组队条件](skill/references/editing.md#第四轮矿车补造对照)，再隔离同厂队列。连续打掉两轮时保留矿厂、矿源和资金，记录出厂、采矿、卸矿、再出发，把重建矿厂附带的车辆另计。
 
 ### 三档难度
 
 - **案例**　`018 排除 / all01t.map` 的 `Captured Derricks` 以事件 32 启用两组各三档循环。犀牛三档分别为 5、6、8 辆，间隔 700、400、320，均为动作 7。这里可借鉴分档方法，直接增援的规模不适合照搬到生产队列。
-- **可配置**　项目按[已确认经济标准](design-principles.md#四经济标准已导出难度分支结算待测)设置玩家 8,000，敌方合计 20,000 / 30,000 / 50,000，同量同矿结算目标 1.5 / 2 / 3 倍。[DepotGroup](../missions/economy.py) 按所属方分摊。按难度另改兵力与周期需扩展订单与校验。
+- **可配置**　项目按[已确认经济标准](design-principles.md#四经济标准已导出难度分支结算待测)设置玩家 8,000，敌方合计 20,000 / 30,000 / 50,000，同量同矿结算目标 1.5 / 2 / 3 倍。[DepotGroup](../missions/mechanics/economy.py) 按所属方分摊。按难度另改兵力与周期需扩展订单与校验。
 - **验收**　`test_damaged_economy` 检查转交、难度位和矿石加成。三档实际结算待测。逐档新开局，记录首笔支出前资金与同矿卸载收益，固定编组测经济，避免同时改动两种难度因素。
 
 ### 重建与任务进度
 
 - **案例**　`140 征服 / all06u.map` 中 `Russians` 的节点 000 是重工，`Africans` 的节点 000 是核电厂。`020 特殊使命 / all01t.map` 中 `Russians` 有 3 座船厂，30 条建设节点里却没有船厂。可据此分别思考重建顺序与重建范围。
-- **可配置**　[rebuild_order 和 rebuild_nodes](../missions/economy.py) 按本方现有建筑原坐标生成节点。防守反击大图优先供电，保留重建前已经完成的任务进度及后续订单。第二关允许敌方船厂重建，第一关任务实验室不重建。
-- **验收**　`test_damaged_rebuild_plan` 和 `test_reactors_cannot_stop_orders` 检查节点与订单。[三线 A/B](snow-echo.md#三线反击实机结果)实测反应堆能重建，该版另有前置覆盖。新图分别拆建造厂、科技建筑与供电设施，观察是否越级重建以及断电后的恢复顺序。
+- **可配置**　[rebuild_order 和 rebuild_nodes](../missions/mechanics/economy.py) 按本方现有建筑原坐标生成节点。防守反击大图优先供电，保留重建前已经完成的任务进度及后续订单。第二关允许敌方船厂重建，第一关任务实验室不重建。
+- **验收**　`test_damaged_rebuild_plan` 和 `test_reactors_cannot_stop_orders` 检查节点与订单。新图分别拆建造厂、科技建筑与供电设施，观察是否越级重建以及断电后的恢复顺序。
 
 ## 特色单位与超级武器
 
@@ -186,7 +186,7 @@
 ### 特色单位
 
 - **案例**　294 张样本中 174 张至少预置或调用一种英雄/特种兵：海豹 `GHOST` 77 张、狙击手 `SNIPE` 71、尤里复制人 `YURI` 69、Secret Service `SSRV` 42、谭雅 `TANY` 41、榴弹炮 `HOWI` 36、恐怖机器人 `DRON` 31、五角大楼将军 `PENTGEN` 24、疯狂伊文 `IVAN` 23、弗拉基米尔 `VLADIMIR` 21、黑鹰运输机 `SHAD` 15、超时空军团兵 `CLEG` 10、超时空突击队 `CCOMAND` 3。同一兵种出现在 AI 调兵队型里的地图少得多，如 `GHOST` 18、`YURI` 16、`IVAN` 13，`SNIPE`、`SHAD`、`TANY` 各 10–11。
-- **可配置**　[reinforcement](../missions/reinforcement.py) 和 [core](../missions/core.py) 的 `waves`/`reserve` 按 `(数量, 兵种代号)` 写兵种，生成器不限制清单；限制在检查：`verify_orders` 要求同一队适用同一出发地表，预置特色单位要补地基与可站立检查。原图里英雄常与占领、营救、护送目标绑定，这类目标逻辑需扩展；玩家方仍只支持盟军。
+- **可配置**　[reinforcement](../missions/mechanics/reinforcement.py) 和 [core](../missions/core.py) 的 `waves`/`reserve` 按 `(数量, 兵种代号)` 写兵种，生成器不限制清单；限制在检查：`verify_orders` 要求同一队适用同一出发地表，预置特色单位要补地基与可站立检查。原图里英雄常与占领、营救、护送目标绑定，这类目标逻辑需扩展；玩家方仍只支持盟军。
 - **验收**　先读回 `[Infantry]`、`[Units]` 核对兵种与坐标。实机看英雄能否控制、会不会被 AI 队型招募、死亡是否影响任务。尚无项目实测。
 
 ### 特色攻击
@@ -194,7 +194,7 @@
 - **案例**　`061 孤军奋战 / ALL01T.MAP` 的 `ZEP go attack` 在计时 500 时以动作 7 增援 4 艘基洛夫，同时用动作 11 引用 `VOX:ms1so18`。`029 超时空防卫 / all01t.map` 的 `Tesla Tank 02` 同时增援 1 辆磁能坦克、揭示两处路点、鸣警并显示 `A01d`。`Tesla Tank Warning 01` 也使用该标签，自身没有调兵动作。按[文字引用](mission-pack-survey.md#按同包核对文字)找到样本后，要逐条回查编组。
   - 294 张去重地图中，各方直接增援动作 7、80 分别有 306、2,412 处，请求组队动作 4 有 434 处，超时空增援动作 107 有 188 处，分布于 46 张图。另按索引的 `调兵兵种` 列找敌方小队，该列只追动作 4、7、80。火箭飞行兵 `JUMPJET` 见于 73 张，基洛夫 `ZEP` 68、光棱坦克 `SREF` 60、磁能坦克 `TTNK` 48、入侵者 `ORCA` 46、驱逐舰 `DEST` 26、无畏舰 `DRED` 25、航母 `CARRIER` 22、V3 20。
   - 地图局部 `[General]` 也能调整空降编组等参数。`015 狼的突击 / sov01t.map` 写了 `SovParaDropInf=E2,SENGINEER`、`SovParaDropNum=8,1`（规则默认 `E2`、`9`）。`006 双控作战 / all01t.map` 把 `LightningDeferment` 从 250 改到 50，缩短闪电风暴预警。`029 超时空防卫 / all01t.map` 改 `ChronoReinfDelay=140`（默认 180）、`PrismSupportDelay=60`（默认 45）、`SpyPowerBlackout=2000`。
-- **部分可用**　[Production/Assault](../missions/production.py) 的 `Assault.force` 能编任意兵种，`via` 可分海陆路线。动作 107 与动作 80 的区别是走超时空传送，到达受 `ChronoReinfDelay` 延迟。空降兵种与数量、闪电预警等属于地图局部规则，当前生成器不写这些键，需扩展。
+- **部分可用**　[Production/Assault](../missions/mechanics/production.py) 的 `Assault.force` 能编任意兵种，`via` 可分海陆路线。动作 107 与动作 80 的区别是走超时空传送，到达受 `ChronoReinfDelay` 延迟。空降兵种与数量、闪电预警等属于地图局部规则，当前生成器不写这些键，需扩展。
 - **验收**　尚无项目实测。空降看落点是否可站立、与地面波次是否错开；超时空增援要测传送延迟后的到达时间；基洛夫与磁能注意防空和路径。
 
 ## AI 与支援
@@ -212,7 +212,7 @@
   - `TotalAITeamCap`（同时存在的 AI 队伍上限，默认 `30,30,30`）：`005 抗日 / sov05u.map` 设 `50,50,50` 并加 `AISafeDistance=32`。
   - 本地 `AITriggerTypes`：14 张图在地图里定义 AI 触发器（`143 中美战争 / sov11s.map` 25 条、`048 沉默杀手 / all03u.map` 19 条、`048 / all07t.map` 8 条、`025`、`066`、`098` 各 6 条），用 `AITriggerTypesEnable` 逐条开关（269 张图有该列表，如 `048 all03u.map` 126 行）。每条含所属方、前置建筑、三档权重和 `0,0,1` 这类难度开关：`025` 的 `Conscript Attack Hard` 只在困难启用，`Conscript Attack Medium` 只在中档启用。
   - `BuildSpeed` 是全局建造时间系数（规则默认 `.7`，含义是生产 1000 资金单位所需分钟数，越小越快），样本没有真正改快它的图，地图局部写它是否生效未实测。
-- **可配置**　[试验场补车](../missions/defense.py)已试用 `TeamDelays` 和一条本地 `AITriggerTypes`，由 `AITriggerTypesEnable` 显式启用，复用[生产启动](../missions/production.py)的动作 74。当前只在单个苏军 AI 的试验场检查矿车数量，三档间隔相同。按难度调整组队上限、按科技条件自主进攻仍需扩展。
+- **可配置**　[试验场补车](../missions/mechanics/defense.py)已试用 `TeamDelays` 和一条本地 `AITriggerTypes`，由 `AITriggerTypesEnable` 显式启用，复用[生产启动](../missions/mechanics/production.py)的动作 74。当前只在单个苏军 AI 的试验场检查矿车数量，三档间隔相同。按难度调整组队上限、按科技条件自主进攻仍需扩展。
 - **验收**　尚无项目实测。同一存档记录三档难度下首次接战时间、AI 同时在场的队伍数、每波间隔；只改 `TeamDelays` 和同时改触发器分开测。AI 还要有钱、有科技、工厂出口畅通，否则提速只会在工厂里堆车。
 
 ### 其他特色机制

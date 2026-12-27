@@ -1,21 +1,38 @@
-"""Large South Bay. The strategic distances double, the gate and firing line stay compact."""
+"""Snow Echo, Allied mission 01: defend South Bay and capture the Soviet lab."""
 import math
-from copy import deepcopy
-from .snow_echo import OUTPUT_ROOT, RED, Mission, box, uv, xy
-from .south_bay import SouthBay
-from .production import Assault, Garrison, Production
+
+from ra2map.terrain import box, uv, xy
+from missions.core import Campaign
+from missions.settings import BLUE, GRAY, LEGACY_HEADER, OUTPUT_ROOT, RED
+from missions.mechanics.production import Assault, Garrison, Production
 
 OUT = OUTPUT_ROOT / '01-雪原回声-大地图防守反击'
 
 
-class GrandBay(Mission):
+class GrandBay(Campaign):
+    number = 1
+    header = LEGACY_HEADER
+    seed = 24001
+    progress = ('WestOffline','EastOffline','NorthOffline')
+    foundation_surfaces = Campaign.foundation_surfaces + ('ice',)
+    auto_harvest = False
     variant = 'large'
     width, height, local = 168, 180, (6,10,156,160)
     expansion_plots = [(59,76,147,157),(103,116,143,151)]
-    credits = SouthBay.credits
-    waves = deepcopy(SouthBay.waves)
-    reserve = deepcopy(SouthBay.reserve)
-    approaches = SouthBay.approaches.copy()
+    reveal = (98,6,7,8,9,10,12)
+    depot_limit = 65
+    credits = 80
+    # Event 13 parameters. Never spawn two lanes together. No siege launchers at the gate.
+    waves = [
+        (165,0,[(6,'E2'),(2,'FLAKT')]),
+        (295,3,[(3,'HTNK'),(1,'HTK')]),
+        (430,0,[(4,'HTNK'),(2,'HTK')]),
+        (570,3,[(5,'HTNK'),(1,'HTK')]),
+        (720,0,[(1,'APOC'),(4,'HTNK')]),
+        (875,3,[(2,'APOC'),(4,'HTNK'),(1,'HTK')]),
+    ]
+    reserve = (960,12,[(2,'SREF'),(2,'MTNK')])
+    approaches = {0:(1,2,11,6), 3:(4,5,11,6), 12:(13,)}
     counter_routes = {16:(11,6),17:(11,6)}
     counterattacks = (
         ('North ridge counterattack',800,16,
@@ -23,9 +40,6 @@ class GrandBay(Mission):
         ('Lab counterattack',1350,17,
          ((1,'APOC'),(2,'HTNK'),(1,'HTK'))),
     )
-    # Reactor losses count toward victory. The economy and engine control production.
-    cut_supply = False
-    reveal = SouthBay.reveal
     air_alert = miner_rally = 16
     oil_rallies = {18:14,19:15,20:16}
     scripted_miners = True
@@ -206,6 +220,19 @@ class GrandBay(Mission):
             x,y = xy(*self.points[k],self.width)
             self.protected.update(box(x-3,y-3,7,7))
 
+    def place_objects(self):
+        for name,u,v in self.base:
+            self.structure(BLUE,name,u,v)
+        for tag,(u,v) in enumerate([self.points[7],self.points[8],self.points[9]]):
+            self.structure(RED,'NANRCT',u,v,f'0200000{tag}')
+        self.structure(RED,'NATECH',*self.points[10],tag='02000003')
+        for name,u,v in self.defenses:
+            self.structure(RED,name,u,v)
+        for name,u,v in self.neutral:
+            self.structure(GRAY,name,u,v)
+
+        self.deploy()
+
     def layout(self):
         masks = super().layout()
         for site in self.rallies.values():
@@ -306,3 +333,32 @@ class GrandBay(Mission):
             u,v = uv(p,self.width)
             if t['index']==0 and 80.5<=u<=83.5 and 110<=v<=136:
                 self.set_tile(p,734)
+
+    def reserve_objectives(self):
+        for num, name in enumerate(('Reactor 1','Reactor 2','Reactor 3',
+                                    'Lab lost','Outpost lost','Recover lab','Begin')):
+            self.ids.claim(num, name)
+
+    def register_objectives(self,trigger,act,wave_start):
+        for j in range(3):
+            # Record progress without cancelling orders if the reactor is rebuilt.
+            trigger(j, f'Reactor {j+1}', [(48,0)], [act(56,j)])
+        trigger(3,'Lab lost',[(48,0)],[act(68)])
+        trigger(4,'Outpost lost',[(11,1)],[act(68)])
+        # Building types use zero-based ordering, not the numeric keys of rules.ini.
+        trigger(5,'Recover lab',[(36,0),(36,1),(36,2),(32,10)],
+                [act(113,1),act(21,'EVA_MissionAccomplished',6),act(67)])
+        trigger(6,'Begin',[(13,0)],[act(112,98,wp='CU'),act(21,'EVA_EstablishBattlefieldControl',6),
+                                     *(act(17,j) for j in self.reveal)])
+
+    @classmethod
+    def validator(cls,m,spec):
+        from missions.validators.grand_bay import inspect_echo
+        return inspect_echo(m,cls)
+
+    @staticmethod
+    def charts(spec,m,preview,paths,times):
+        from missions.rendering.grand_bay import board, defense_detail, enemy_detail
+        yield '作战简报.png',board(m,paths,times)
+        yield '南湾防线.png',defense_detail(m)
+        yield '苏军据点.png',enemy_detail(m)

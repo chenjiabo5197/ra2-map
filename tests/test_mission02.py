@@ -3,13 +3,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from missions.checks import groups
-from missions.mission02 import Mission02
+from missions.validators.common import groups
+from missions.levels.strait_blockade import Mission02
 from missions.registry import for_class, select
 from missions.core import generate
 from ra2map.terrain import xy
 from missions.verify02 import checked_generate, verify_bases, verify_layout
-from missions.order_checks import verify_orders
+from missions.validators.orders import verify_orders
 from ra2map import maplib as ml
 
 
@@ -32,13 +32,13 @@ class StraitTest(unittest.TestCase):
 
     def test_registry(self):
         first,second = select(),select(mission=2)
-        self.assertEqual(first.key,second.key)
+        self.assertEqual((first.key,second.key),('large','default'))
         self.assertIsNot(first.cls,second.cls)
         self.assertIs(for_class(Mission02),second)
         self.assertNotEqual(first.out,second.out)
         self.assertEqual((first.filename,second.filename),('all01t.map','all02s.map'))
         with self.assertRaises(ValueError):
-            select(mission=2,fronts='C')
+            select(mission=2,large=True)
 
     def test_more_waves_and_shifted_objectives(self):
         class LongOpening(Mission02):

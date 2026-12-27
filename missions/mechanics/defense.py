@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from ra2map import maplib as ml
 from ra2map.triggers import act, team_waypoint
-from .settings import kv
+from missions.settings import kv
 
 
 @dataclass(frozen=True)

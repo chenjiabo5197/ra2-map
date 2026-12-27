@@ -13,22 +13,20 @@
 | 雪原湖岸、高地、公路、矿区、树林、建筑落位 | [地形](../ra2map/terrain.py)、[落位](../ra2map/placement.py)、[海军](../ra2map/naval.py) | `test_echo.py` 地形与通路 |
 | 盟军雪地关卡共享目标、波次、生产、经济、补防和拦截，统一试放、导出与只读校验 | [Campaign](../missions/core.py)、[命令](../missions/build.py)、[生成与校验](../missions/pipeline.py) | [模块组合测试](../tests/test_modules.py)，包括临时关卡的简报和命令 |
 | 通用试验场共用一张河道木桥小图，可单测重工重建与复产、补车、占井、过桥拦截或合测 AI 经济与生产 | [trials.py](../missions/trials.py) 和[使用说明](skill/references/editing.md#通用试验场) | `tests.test_modules.ProvingGroundTest` 检查重建节点、定时自毁、桥面、矿路、油井归属、计时与生产订单、配置隔离和单一输出。实测状态见下文 |
-| 试验场可写地图局部 `[General]`、本地 AI 补车触发器和启用表 | [MinerRestock](../missions/defense.py) 和[第四轮对照](skill/references/editing.md#第四轮矿车补造对照) | `test_restock_changes_only_minimum_defense_rule` 检查对照条件。第三轮未补车，第四轮待实测 |
-| 两关按编号注册，第一关六个版本，第二关独立默认版，目录和地图名分别解析 | [missions/registry.py](../missions/registry.py) | `tests/test_golden.py` 和 `tests/test_mission02.py` |
-| 第二关「海峡封锁」的海陆通路、母港保护、四目标、六波开局、双基地生产、海陆拦截和三档经济 | [mission02.py](../missions/mission02.py)、[build02.py](../missions/build02.py) | [verify02.py](../missions/verify02.py) 和 [test_mission02.py](../tests/test_mission02.py)，含 20 波扩容和航道阻塞 |
-| 两关七个版本的成品字节数和 SHA-256 回归 | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |
-| 开局波次按版本时间表与路线读回校验，检查小防守图的断援、大图保留订单及胜负判定 | [snow_echo.py](../missions/snow_echo.py)、[south_bay.py](../missions/south_bay.py) | `test_echo.py` 与 `test_triggers.py`，含 10、11、20 波扩容测试 |
+| 试验场可写地图局部 `[General]`、本地 AI 补车触发器和启用表 | [MinerRestock](../missions/mechanics/defense.py) 和[第四轮对照](skill/references/editing.md#第四轮矿车补造对照) | `test_restock_changes_only_minimum_defense_rule` 检查对照条件。第三轮未补车，第四轮待实测 |
+| 两关三个版本统一注册。第一关默认南湾防线，另有 [AI 富资金版](snow-echo.md#ai-富资金版)。第二关为海峡封锁 | [missions/registry.py](../missions/registry.py) | [成品回归](../tests/test_golden.py)和[命令与导出检查](../tests/test_export.py)，含错误关卡名、结束标志、波次人数及独立试玩副本 |
+| 第二关「海峡封锁」的海陆通路、母港保护、四目标、六波开局、双基地生产、海陆拦截和三档经济 | [海峡封锁配置](../missions/levels/strait_blockade.py)、[海峡封锁绘图](../missions/rendering/strait_blockade.py) | [海峡封锁校验](../missions/validators/strait_blockade.py) 和 [test_mission02.py](../tests/test_mission02.py)，含 20 波扩容和航道阻塞 |
+| 三个大图版本的成品字节数和 SHA-256 回归 | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |
+| 读回南湾开局波次与路线，检查反应堆被毁后保留订单及胜负判定 | [grand_bay.py](../missions/levels/grand_bay.py)、[南湾校验](../missions/validators/grand_bay.py) | `test_echo.py` 与 `test_triggers.py`，含 10、11、20 波扩容测试 |
 | 三档经济配置与目标值静态核对，实际结算待测 | [三档经济标准](challenge-comparison.md#后续关卡的经济标准) | `verify_economy` 和 `test_damaged_economy` 检查转交、一次性收益和精炼加成 |
-| 十组地面订单和一组北岭条件空袭。反应堆损毁后订单继续，后期增加袭矿和袭电 | [missions/production.py](../missions/production.py) | `verify_echo.py` 的 `verify_production`、`test_triggers.py` |
-| 四处补防（任务触发器 + 动作 4 定时补员，`Max=1`） | [missions/production.py](../missions/production.py) | `verify_echo.py` 的 `verify_production`、`test_triggers.py` |
-| 苏军基地重建计划，按优先顺序写入 `NodeCount` 和建筑原坐标 | [rebuild_nodes](../missions/economy.py) 与 [GrandBay](../missions/grand_bay.py) | `verify_industry` 对照实际建筑检查节点缺失、重复、错位和顺序 |
-| 两支计时反扑，800 刻从北岭出发，1350 刻从实验室方向出发 | [missions/grand_bay.py](../missions/grand_bay.py) 的 `counterattacks` | `verify_echo` 检查计时、路线、编组和 `Full=no` |
-| 三线反击 C，13 组循环攻势、两岸同轮出击、V3 攻坚、6 处护矿和 2 路反扑 | [CoordinatedFronts](../missions/fronts.py) 和 [改图手册](skill/references/editing.md#三线反击-c-版的联动) | `test_coordinated_assaults`、`test_later_queue_collision`、`test_coordinated_responses` 和 `test_damaged_coordinated_orders` |
-| 三线反击 A/B，三处结盟基地独立资金、生产、重建和补防，取消脚本补车与敌后油井，北岭双艇空袭，中路一次直接增援 | [missions/fronts.py](../missions/fronts.py) 和 [改图手册](skill/references/editing.md#三线反击对照实验) | `test_global_ai_pair`、`test_independent_bases`、`test_damaged_fronts` |
-| 原 `--large` 八辆初始矿车损失后请求补造，三名苏军工程师分别瞄准一座油井，三段越线拦截 | [register_support](../missions/defense.py) 和 `GrandBay.alarm_lines` | `verify_support`、`test_damaged_support_orders` 及冰面绕行测试 |
+| 南湾默认版有十组地面订单和一组北岭条件空袭。反应堆损毁后订单继续，后期增加袭矿和袭电 | [missions/mechanics/production.py](../missions/mechanics/production.py) | [生产校验](../missions/validators/orders.py) 的 `verify_factories`、`test_triggers.py` |
+| 四处补防（任务触发器 + 动作 4 定时补员，`Max=1`） | [missions/mechanics/production.py](../missions/mechanics/production.py) | [生产校验](../missions/validators/orders.py) 的 `verify_factories`、`test_triggers.py` |
+| 苏军基地重建计划，按优先顺序写入 `NodeCount` 和建筑原坐标 | [rebuild_nodes](../missions/mechanics/economy.py) 与 [GrandBay](../missions/levels/grand_bay.py) | `verify_industry` 对照实际建筑检查节点缺失、重复、错位和顺序 |
+| 两支计时反扑，800 刻从北岭出发，1350 刻从实验室方向出发 | [missions/levels/grand_bay.py](../missions/levels/grand_bay.py) 的 `counterattacks` | `verify_orders` 检查计时、路线、编组和 `Full=no` |
+| 南湾默认版八辆初始矿车损失后请求补造，三名苏军工程师分别瞄准一座油井，三段越线拦截 | [register_support](../missions/mechanics/defense.py) 和 `GrandBay.alarm_lines` | `verify_support`、`test_damaged_support_orders` 及冰面绕行测试 |
 | 触发器 ID 分配与冲突检测，写盘前段键一致性和 53/54 引用校验 | [ra2map/triggers.py](../ra2map/triggers.py)、`TriggerWriter.check_sections` | `tests/test_triggers.py` |
 | 建筑试放与空位搜索（`--suggest` / `--add`），不覆盖成品 | [missions/probe.py](../missions/probe.py) | 命令输出 |
-| 简报、据点图、预览图绘制 | [通用简报](../missions/briefing.py)、[第一关](../missions/build_echo.py)、[第二关](../missions/build02.py) | 导出目录 PNG |
+| 简报、据点图、预览图绘制 | [通用简报](../missions/rendering/briefing.py)、[第一关](../missions/rendering/grand_bay.py)、[第二关](../missions/rendering/strait_blockade.py) | 导出目录 PNG |
 | 任务包批量分析（增援 / 组队 / 难度位统计） | [ra2map/campaign_stats.py](../ra2map/campaign_stats.py) | `tests/test_campaign_stats.py` |
 | 任务包索引、CSF 解码与同包动作 11、103 的文字引用核对 | [pack_survey.py](../ra2map/pack_survey.py) 和[调查结果](mission-pack-survey.md#按同包核对文字) | [test_pack_survey.py](../tests/test_pack_survey.py) 检查同图不同译文、大小写、缺表及缺项 |
 
@@ -50,7 +48,7 @@
 
 ### 当前实测顺序
 
-本阶段只用[通用试验场](skill/references/editing.md#通用试验场)验证小功能。三线反击 C 和海峡封锁暂缓试玩，保留下方的整关验收清单。各组独立推进，先实测每一项，相关单项通过后再做小图组合。表中未注明现有配置的项目均为后续试验计划。
+本阶段只用[通用试验场](skill/references/editing.md#通用试验场)验证小功能。海峡封锁暂缓试玩，保留下方的整关验收清单。各组独立推进，先实测每一项，相关单项通过后再做小图组合。表中未注明现有配置的项目均为后续试验计划。
 
 | 方向 | 小图先分别验证 | 单项通过后在小图组合验证 |
 |---|---|---|
@@ -117,11 +115,7 @@
 
 **上轮强化生产版（`bb04b0a`）**　玩家实测基础功能、日常经济、生产、持续进攻和建筑重建正常。前几波难度、地图大小合适。矿车全灭后未见补车，无人占井。部分坦克和基洛夫滞留，反攻时部分守军不接战，后期难度停滞。胜负条件未测。此前曾实测 `Full=no` 的防空车护航队不装车。
 
-**三线反击 C 加强版**　[复测清单](snow-echo.md#c-版实机复测)覆盖两岸合流、V3 接战、三艘基洛夫出击、护矿和跨岸反扑。每矿厂目标调整为 2 辆，连续补车和实际出兵强度仍待玩家验证。
-
-**三线反击 A/B（`37f45f5`）**　[玩家实测](snow-echo.md#三线反击实机结果)两版均有坦克进攻、北岭基洛夫出击、守军接战和反应堆重建。西岸首次全灭会补车，第二次均未立即观察到补车。B 版另在拆矿厂后看到重工出两辆矿车。两轮损失后稳定恢复采矿与卸矿仍未通过，尚不能归因于全局 AI 或生产优先级。两岸无实验室也能重建核电厂，核电厂前置覆盖与基地节点的影响未分离。
-
-**原机动反击版（`--large`）**　详见[复测步骤](snow-echo.md#大图实机复测)。静态读回和触发时间推演无法确认引擎实际生产、卸矿和寻路。待测项目如下。
+**机动反击版（`--large`）**　详见[复测步骤](snow-echo.md#大图实机复测)。静态读回和触发时间推演无法确认引擎实际生产、卸矿和寻路。待测项目如下。
 
 - 工程师能否占领三处油井。打光初始和补造的矿车后，分别观察新车出厂、采矿和卸矿。
 - 坦克、基洛夫能否离厂和接战。越线后的拦截与四处守军补员是否有效。持久战中矿车、电厂是否遭到袭击。

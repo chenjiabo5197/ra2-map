@@ -41,10 +41,11 @@
 ```powershell
 $packs = '<任务包根目录>'
 & .\.venv\Scripts\python.exe -B -X utf8 -m ra2map.pack_survey --packs $packs --out 新关卡\分析
-Copy-Item .\新关卡\分析\maps.csv .\data\pack-survey\maps.csv -Force
+if ($LASTEXITCODE -ne 0) { throw '任务包扫描失败，保留原索引' }
+Copy-Item -LiteralPath .\新关卡\分析\maps.csv .\data\pack-survey\maps.csv -Force
 ```
 
-`maps.csv` 是入库索引，刷新后必须同步复制；`csf_labels.csv`、`summary.json` 留在本地。CSV 列含义和查询示例见[任务包调查](mission-pack-survey.md#按机制查原图)。
+扫描到空目录、地图或 CSF 解析失败时，命令以非零状态退出，旧表保持不变。成功后再同步 `maps.csv`，先检查地图数量和差异是否符合预期。`csf_labels.csv`、`summary.json` 留在本地。CSV 列含义和查询示例见[任务包调查](mission-pack-survey.md#按机制查原图)。
 
 ## 提交前检查
 

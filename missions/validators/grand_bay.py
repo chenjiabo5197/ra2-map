@@ -1,0 +1,224 @@
+"""Static checks against the actual exported mission, independent of the generator's in-memory state."""
+from collections import Counter
+from itertools import product
+from ra2map import maplib as ml
+from missions.validators.common import (around, flood, inspect_layout, nearby, require, sections,
+                                        verify_rebuild, wide_track)
+from missions.validators.orders import verify_orders
+from missions.settings import BLUE, RED
+from ra2map.placement import FOUNDATIONS
+from ra2map.terrain import box, xy
+
+
+def verify_gate(m, land, buildings, enemies):
+    # Give a hypothetical flanking unit every advantage: it can move diagonally and
+    # ignore buildings, cliffs, shores, trees and LocalSize. Only deep water stops it.
+    start = m.wp[98]
+    gx,gy = ml.project(*m.wp[6],m.w)
+    def pos(p):
+        u,v = ml.project(*p,m.w)
+        return u-gx,v-gy
+    outside_gate = {p for p in m.tiles if m.kind(p)!='water' and
+                    not (-5<=pos(p)[0]<=6 and -1.5<=pos(p)[1]<=.5)}
+    home = flood(outside_gate,start,diagonal=True)
+    require(all(m.wp[i] not in home for i in (0,3,11)), 'land detour around the gate')
+    require(all(m.wp[i] in home for i in (12,13)), 'reserve arrives outside base')
+    # In the real layout, keep a central column clear even with both pillboxes standing.
+    width = Counter(v for u,v in map(pos,land) if abs(u)<=1.5)
+    for v in range(-12,19):
+        require(width[v/2]>=3, f'narrow or obstructed gate at {gy+v/2}')
+    safe = flood({p for p in land if pos(p)[1]>=2}, start)
+    clear = land - {p for kind,_,_,p,_ in m.objects if kind!='Structures'}
+    reserve_path = flood(clear,m.wp[12])
+    require(all(m.wp[i] in reserve_path for i in (13,6,11)), 'reserve blocked by initial units')
+    for i in (0,3,12):
+        x,y = m.wp[i]
+        require(set(box(x-2,y-2,5,5))<=clear, f'spawn zone blocked at waypoint {i}')
+    for name,cells,_ in buildings:
+        if name in {'GACNST','GAREFN','GAWEAP','GAPILE','GAPOWR','GAAIRC'}:
+            require(cells<=home and any(q in safe for p in cells for q in around(p)),
+                    f'{name} is outside the defended area')
+    rear_ore = [idx for p,(idx,_) in m.overlay.items() if p in safe]
+    require(rear_ore.count(30)>=20 and len(rear_ore)-rear_ore.count(30)>=110, 'rear resources')
+    defenders = Counter(n for kind,house,n,p,_ in m.objects if house=='Alliance House')
+    for name,count in {'ATESLA':2,'GAPILL':2,'CMIN':2,'GAREFN':2,'GAWEAP':1,'GAPOWR':3}.items():
+        require(defenders[name]>=count, f'missing base support {name}')
+    for kind,house,n,p,_ in m.objects:
+        if house in enemies:
+            require(p not in home,'enemy behind defensive line')
+        if n=='CMIN':
+            require(p in safe,'miner outside gate')
+        if n in ('ATESLA','GAPILL') and house=='Alliance House':
+            require(abs(pos(p)[0])<=3 and 0<=pos(p)[1]<=5,'defense away from gate')
+    return safe
+
+
+def verify_industry(m, sec, land, variant, country):
+    house = country+' House'
+    red = [(k,n,p,f) for k,h,n,p,f in m.objects if h==house]
+    houses = sec(house)
+    require(houses['IQ']=='5' and houses['Credits']==str(variant.production.credits) and houses['Country']==country and
+            houses['TechLevel']=='10' and houses['PlayerControl']=='no','inactive Soviet economy')
+    require(set(houses['Allies'].split(','))=={c+' House' for c in variant.enemy_countries},
+            'incorrect Soviet alliance')
+    buildings = Counter(n for k,n,_,_ in red if k=='Structures')
+    expected = Counter(n for n,u,_ in (*variant.defenses,*variant.outposts)
+                       if variant.owner_at(RED,u)==country)
+    minimum = {n:expected[n] for n in ('NAREFN','NAWEAP','NAHAND','NACNST','NARADR')}
+    require(all(buildings[n]>=count for n,count in minimum.items()),'missing Soviet production buildings')
+    order = ('NANRCT','NACNST','NAWEAP','NAHAND','NAREFN','NADEPT','NARADR')
+    verify_rebuild(m,sec,country,order)
+    miners = {p for k,n,p,_ in red if k=='Units' and n=='HARV'}
+    drills = {p for p,n in m.terrain.items() if n=='TIBTRE01'}
+    expected_miners = {xy(u,v,m.w) for u,v in variant.miners if variant.owner_at(RED,u)==country}
+    require(miners==expected_miners and all(f[6]=='Harvest' for _,n,_,f in red if n=='HARV'),
+            'inactive Soviet miner')
+    require(len(drills)>=6 and sec('Basic')['TiberiumGrowthEnabled']=='yes' and
+            sec('SpecialFlags')['TiberiumGrows']=='yes','ore regeneration disabled')
+
+    serviced = set()
+    for _,n,p,_ in red:
+        if n=='NAREFN':
+            area = nearby(box(*p,*FOUNDATIONS[n]),land,16)
+            require(area & miners and len(area & m.overlay.keys())>=20,f'isolated refinery {p}')
+            require(any(q in area for d in drills for q in around(d)),f'no ore drill near {p}')
+            serviced.update(area & miners)
+    require(serviced==miners and all(nearby([p],land,14) & m.overlay.keys() for p in miners),
+            'no short mining route')
+
+
+def check_capture(m,cls,bound,ev,ac,check):
+    """The lab must survive. Destroying each original reactor records permanent progress."""
+    buildings = [(h,n,p,f[6]) for k,h,n,p,f in m.objects if k=='Structures']
+    require(Counter(n for _,n,_,_ in buildings if n in ('NANRCT','NATECH'))==
+            Counter(NANRCT=3,NATECH=1),'objectives')
+    depots = {g[1] for g in cls.production.depot_groups()}
+    require(all(tag=='None' or n in depots|{'NANRCT','NATECH'} for _,n,_,tag in buildings),
+            'unexpected building tag')
+    for i,wp in enumerate((7,8,9,10)):
+        name = 'NATECH' if wp==10 else 'NANRCT'
+        owner = cls.owner_at(RED,cls.points[wp][0])+' House'
+        tags = [tag for h,n,p,tag in buildings if n==name and h==owner
+                and m.wp[wp] in box(*p,*FOUNDATIONS[n])]
+        require(len(tags)==1 and tags[0] in bound,f'missing objective tag on {name}')
+        ops = [(68,0,0,0,0,0,0,'A')] if wp==10 else [(56,0,i,0,0,0,0,'A')]
+        check(bound[tags[0]],BLUE,[(48,0)],ops)
+    winners = [k for k,actions in ac.items() if any(a[0]=='67' for a in actions)]
+    require(len(winners)==1,'wrong winner')
+    win = winners[0]
+    events = [(36,i) for i in range(3)]+[(32,10)]
+    check(win,BLUE,events,[(113,0,1,0,0,0,0,'A'),(21,6,'EVA_MissionAccomplished',0,0,0,0,'A'),
+                           (67,0,0,0,0,0,0,'A')])
+    for state in product((False,True),repeat=4):
+        won = all(state[3] if test=='32' else state[int(arg)] for test,_,arg in ev[win])
+        require(won==all(state),'bad victory combination')
+
+
+def verify_support(m,sec,reachable,occupied,cls):
+    require(sec('IQ').get('Harvester')=='1' and
+            sec('General').get('HarvestersPerRefinery')==str(cls.production.miners_per_refinery),
+            'missing native miner replacement')
+    require(sec('ZEP').get('CanPassiveAquire')==sec('ZEP').get('OpportunityFire')=='yes',
+            'inactive Kirov engagement')
+    oil = {p for _,h,n,p,_ in m.objects if h=='Neutral House' and n=='CAOILD'}
+    require(all(m.wp[wp] in oil for wp in cls.oil_targets),'wrong oil derrick target')
+    alarms = {ml.cell(cell) for cell in sec('CellTags')}
+    require(alarms<=reachable-occupied,'invalid perimeter cell')
+    bypass = flood(reachable-alarms,m.wp[6],diagonal=True)
+    require(all(m.wp[i] not in bypass for i in cls.rallies),'uncovered perimeter route')
+    require({g.rally for g in cls.production.guards}==set(cls.rallies),'missing garrison rally')
+    for rally in cls.rallies:
+        x,y = m.wp[rally]
+        require(set(box(x-1,y-1,3,3))<=reachable-occupied and ml.project(x,y,m.w)[1]<65,
+                'blocked garrison rally')
+    for order in cls.production.assaults:
+        unit = order.force[0][1]
+        require(order.lane in (0,3,16) and order.needs_lab==(unit=='ZEP'),'unknown attack lane')
+        owner = cls.command_for(order.lane)
+        require(owner==RED or not any(u in ('APOC','TTNK','ZEP') for _,u in order.force),
+                'advanced unit assigned outside northern command')
+        if any(u=='V3' for _,u in order.force):
+            require(order.force==((2,'V3'),) and owner!=RED and order.limit==1,
+                    'invalid coastal siege order')
+        require(1<=order.limit<=2 and sum(n for n,_ in order.force)<=5,'wrong assault composition')
+        allowed = {'TTNK':(7,9),'V3':(7,9),'APOC':(6,),'ZEP':(2,),'HTNK':(1,3,6,7,9)}
+        require(order.target in allowed.get(unit,(1,)),'invalid assault target')
+    if cls.scripted_miners:
+        orders = cls.production.assaults
+        require(len(orders)==len({o.first for o in orders})==11,'expected eleven distinct opening orders')
+        require(sorted((o.target,o.first,o.limit) for o in orders if o.target in (3,9))
+                ==[(3,2770,1),(9,3140,1)],'missing late economy raids')
+
+
+def inspect_echo(m, variant):
+    """Read the export against the selected layout and the declared wave schedule."""
+    sec = sections(m)
+    size = (168,180,(6,10,156,160))
+    require((m.w,m.h,m.local,m.theater)==(*size,'SNOW'),'unexpected map properties')
+    layout = inspect_layout(m,sec,variant)
+    points = {**variant.points,**variant.rallies,**variant.oil_targets}
+    points.update({wp:site for wp,(site,_) in variant.mine_posts.items()})
+    require(m.wp=={wp:xy(*site,m.w) for wp,site in points.items()},'waypoint positions')
+    require(sec('Alliance House').get('Allies')=='Alliance House','wrong player alliance')
+    require(sec('NANRCT')['Capturable']=='no' and sec('NATECH')['Capturable']=='yes','objective rules')
+    require('CellTags' in m.sec and 'Digest' not in m.sec,'unexpected map sections')
+    enemies = {c+' House' for c in variant.enemy_countries}
+    for house in sec('Houses').values():
+        if house in enemies:
+            continue  # Soviet base plan is checked in verify_industry.
+        require(sec(house)['NodeCount']=='0','stale AI base plan')
+    land,occupied = layout.land,layout.occupied
+    buildings,units = layout.buildings,layout.units
+    start = next(p for name,p in units if name=='ENGINEER')
+    reachable = flood(land,start)
+    for name,footprint,_ in buildings:
+        require(any(n in reachable for p in footprint for n in around(p)),f'unreachable {name}')
+    require(all(p in reachable for _,p in units),'isolated unit')
+    require(all(p in reachable for p in m.overlay),'isolated ore')
+    safe = verify_gate(m, land, buildings, enemies)
+    for country in variant.enemy_countries:
+        verify_industry(m,sec,land,variant,country)
+    for left,right,top,bottom in variant.expansion_plots:
+        plot = {p for p in m.tiles if left<=ml.project(*p,m.w)[0]<=right
+                and top<=ml.project(*p,m.w)[1]<=bottom}
+        require(plot<=safe and plot.isdisjoint(occupied) and plot.isdisjoint(m.overlay)
+                and all(m.kind(p) in ('snow','grass') for p in plot),
+                'rear expansion plot obstructed')
+    # The two roads and central causeway are checked independently, no edge bypass.
+    top,bottom = (66,102)
+    lanes = [(28,57,52),(78,90,84),(102,144,139)]
+    coords = {p:ml.project(*p,m.w) for p in wide_track(land)}
+    for origin,lo,hi in [(0,6,85),(3,79,161)]:
+        side = {p for p,(u,v) in coords.items() if lo<=u<=hi and v<=114}
+        route = flood(side,m.wp[origin])
+        require(all(m.wp[i] in route for i in (origin+1,origin+2,11)),
+                f'convoy route too narrow from {origin}')
+    for lo,hi,a in lanes:
+        strip = {p for p,(u,v) in coords.items() if lo<=u<=hi and top<=v<=bottom}
+        require(strip, f'missing crossing {a}')
+        entry = min(strip,key=lambda p:abs(coords[p][0]-a)+abs(coords[p][1]-top-1))
+        require(coords[entry][1]<top+3 and any(coords[p][1]>=bottom-2 for p in flood(strip,entry)),
+                f'blocked crossing {a}')
+
+    production = variant.production
+    expected = (7 + len(variant.waves) + int(variant.reserve is not None) + len(variant.counterattacks)
+                + len(enemies) + 2*len(production.assaults) + len(production.guards)
+                + int(production.watch_lab) + sum(3*g[3] for g in production.depot_groups())
+                + (len(variant.miners) if variant.scripted_miners else len(variant.mine_posts))
+                + len(variant.oil_targets) + len(variant.alarm_lines) + len(variant.flank_responses))
+    require(len(sec('Triggers'))==expected,'trigger count')
+    verify_support(m,sec,reachable,occupied,variant)
+    verify_orders(m,sec,reachable,set(),variant,objective_check=check_capture)
+    schedule = sorted(variant.waves)
+    times = [t for t,_,_ in schedule]
+    require(variant.reserve and variant.reserve[0]>max(times),'reserve timing')
+    require(variant.reserve[1]==12 and sorted(variant.reserve[2])==[(2,'MTNK'),(2,'SREF')],
+            'wrong Allied reserve')
+    require(len(set(times))==len(times) and all(wp==(0,3)[i%2] for i,(_,wp,_) in enumerate(schedule)),
+            'wave sides must alternate')
+    require(all(unit in ('E2','FLAKT','HTNK','HTK','APOC') for _,_,force in schedule for _,unit in force),
+            'invalid opening force')
+    require(variant.approaches=={0:(1,2,11,6),3:(4,5,11,6),12:(13,)}
+            and variant.counter_routes=={16:(11,6),17:(11,6)},'wrong route')
+    require(all(m.wp[wp] not in occupied for wp in (*variant.approaches,*variant.counter_routes,
+                1,2,4,5,6,11,13)),'blocked waypoint')

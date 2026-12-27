@@ -18,11 +18,12 @@ import csv
 import hashlib
 import json
 import struct
-import sys
 from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from . import maplib as ml
+from .publication import publish_files
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / '新关卡' / '分析'
 TEXT_ACTIONS = ('11', '103')
@@ -92,6 +93,8 @@ def parse_csf(path):
     if data[:4] != b' FSC':
         raise ValueError(f'not a CSF file: {path}')
     _, version, n_labels, _ = struct.unpack_from('<4sIII', data, 0)
+    if len(data) < 24:
+        raise ValueError('truncated CSF header')
     off = 24
     labels = []
     for _ in range(n_labels):
@@ -105,6 +108,8 @@ def parse_csf(path):
         off += 4
         name = data[off:off + ln].decode('latin1')
         off += ln
+        if off > len(data):
+            raise ValueError('truncated CSF label')
         for _ in range(n):
             tag = data[off:off + 4]
             off += 4
@@ -117,6 +122,8 @@ def parse_csf(path):
             if tag in (b'ERT', b'WRTS'):
                 xl = struct.unpack_from('<I', data, off)[0]
                 off += 4 + xl
+            if off > len(data):
+                raise ValueError('truncated CSF string')
             labels.append((name, text))
     return version, labels
 
@@ -303,7 +310,6 @@ def survey(packs, out):
     packs, out = Path(packs), Path(out)
     if not packs.is_dir():
         raise ValueError(f'packs directory not found: {packs}')
-    out.mkdir(parents=True, exist_ok=True)
     rows, csf_rows, csf_files, failures = [], [], [], []
     coverage = {op: dict(exact=0, case_only=0, unmatched=0, no_csf=0) for op in TEXT_ACTIONS}
     for pack in sorted(packs.iterdir()):
@@ -332,22 +338,28 @@ def survey(packs, out):
         # A CSF can sort before its map. Identical maps may ship with different translations.
         csf_rows.extend(_pack_text(pack.name, tables, refs, coverage))
 
-    maps_csv = out / 'maps.csv'
-    with maps_csv.open('w', encoding='utf-8-sig', newline='') as f:
-        if rows:
-            w = csv.DictWriter(f, fieldnames=list(rows[0]))
-            w.writeheader()
-            w.writerows(rows)
-    csf_csv = out / 'csf_labels.csv'
-    with csf_csv.open('w', encoding='utf-8-sig', newline='') as f:
-        w = csv.DictWriter(f, fieldnames=['包', '文件', 'MD5', '标签', '文本'])
-        w.writeheader()
-        w.writerows(csf_rows)
-    summary = out / 'summary.json'
-    summary.write_text(json.dumps({
-        'maps': len(rows), 'csf': csf_files,
-        'csf_labels': len(csf_rows), 'text_actions': coverage, 'failures': failures,
-    }, ensure_ascii=False, indent=2), encoding='utf-8')
+    if failures:
+        details = '\n'.join(f'{path}: {kind}: {why}' for path, kind, why in failures[:30])
+        raise ValueError(f'{len(failures)} file(s) failed, outputs unchanged:\n{details}')
+    if not rows:
+        raise ValueError(f'no maps found in pack subfolders of {packs}, outputs unchanged')
+
+    out.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out) as temp:
+        staged = Path(temp)
+        for name, fields, records in (
+            ('maps.csv', list(rows[0]), rows),
+            ('csf_labels.csv', ['包', '文件', 'MD5', '标签', '文本'], csf_rows),
+        ):
+            with (staged / name).open('w', encoding='utf-8-sig', newline='') as f:
+                writer = csv.DictWriter(f, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(records)
+        (staged / 'summary.json').write_text(json.dumps({
+            'maps': len(rows), 'csf': csf_files,
+            'csf_labels': len(csf_rows), 'text_actions': coverage, 'failures': failures,
+        }, ensure_ascii=False, indent=2), encoding='utf-8')
+        publish_files(staged, out)
     return {'maps': len(rows), 'csf': len(csf_files),
             'csf_labels': len(csf_rows), 'failures': failures,
             'out': str(out)}
@@ -362,13 +374,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         result = survey(args.packs, args.out)
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(f"maps={result['maps']} csf={result['csf']} "
           f"mission_labels={result['csf_labels']} failures={len(result['failures'])}")
     print(f"output: {result['out']}")
-    for failure in result['failures'][:30]:
-        print('FAIL', failure)
 
 
 if __name__ == '__main__':

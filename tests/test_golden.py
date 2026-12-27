@@ -8,23 +8,16 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from missions.registry import MISSIONS, VARIANTS, for_class, lookup, select, variants
+from missions.registry import MISSIONS, for_class, lookup, select, variants
 from missions.pipeline import checked_generate
-from missions.grand_bay import GrandBay
-from missions.south_bay import SouthBay
-
-ECHO = {
-    'default': ('f86547489e7b1ce7a1e3f04c45817532105e30fde3b18dfa78074a792033a5c4', 130779),
-    'defense': ('1daabce19de47dc0bee3625ff878b8b8c025da463af76e29e2d4fbe559de87d5', 132617),
-    'fronts': ('160f59e5a94b87f36058ae754b1118a5cc1ad27ecb3f381ce1eab0e9917b7147', 503480),
-    'fronts-global': ('df852037cc808166be39b6a3374385be66758070b3ff941ac52e98c35c392f47', 503479),
-    'fronts-coordinated': ('825203a98949f7be48a52450fb6e71671dfc038958e3afded8965cdd71860806', 509559),
-    'large': ('4a642f24e921a37fa8eae0ad2d1c54a8e26795d41b7857a78567c74d8e4ff430', 505016),
-}
-
+from missions.levels.grand_bay import GrandBay
+from missions.levels.rich_start import RichStart
 
 GOLDEN = {
-    1: ECHO,
+    1: {
+        'rich-start': ('83a543ed0a9b02da22ad8f571425eb6f3ccb1e810b7287da522827796d547114',509562),
+        'large': ('4a642f24e921a37fa8eae0ad2d1c54a8e26795d41b7857a78567c74d8e4ff430', 505016),
+    },
     2: {
         'default': ('a2541d2ed160c34b547dd2f250da184c86621d7749555b59dc3c2b29024a5358',563425),
     },
@@ -32,19 +25,16 @@ GOLDEN = {
 
 
 class GoldenTest(unittest.TestCase):
-    def test_variant_selection(self):
-        self.assertEqual([select().key, select(defense=True).key, select(large=True).key],
-                         ['default','defense','large'])
-        self.assertEqual([select(fronts=x).key for x in 'ABC'],
-                         ['fronts','fronts-global','fronts-coordinated'])
+    def test_first_mission_defaults_to_south_bay(self):
+        self.assertEqual(set(MISSIONS[1]),{'large','rich-start'})
+        self.assertIs(lookup(1,'rich-start').cls,RichStart)
+        spec = lookup(1,'large')
+        self.assertIs(spec.cls,GrandBay)
+        self.assertIs(lookup(1),spec)
+        self.assertIs(select(),spec)
+        self.assertIs(select(large=True),spec)
         with self.assertRaises(ValueError):
-            select(fronts='A',large=True)
-        self.assertEqual(len({spec.out for spec in VARIANTS.values()}), len(VARIANTS))
-        for key,spec in VARIANTS.items():
-            self.assertEqual(key, spec.key)
-            self.assertIs(for_class(spec.cls), spec)
-        self.assertIsNot(GrandBay.waves, SouthBay.waves)
-        self.assertIsNot(GrandBay.waves[0][2], SouthBay.waves[0][2])
+            lookup(1,'defense')
 
     def test_unknown_variant_is_rejected(self):
         class Typo(GrandBay):
