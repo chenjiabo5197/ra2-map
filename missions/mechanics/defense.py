@@ -28,6 +28,7 @@ class Support:
     name: str
     force: tuple[tuple[int, str], ...]
     limit: int = 1
+    only_target_house_enemy: bool = True
 
 
 @dataclass(frozen=True)
@@ -142,7 +143,8 @@ def register_intercepts(mission,offset,team,player):
             signal = len(mission.variables)
             mission.variables.append(f'Breach{rally},0')
             alarm.append(act(56,signal))
-            raid = Support(f'Counter raid {rally}',((4,'HTNK'),))
+            raid = Support(f'Counter raid {rally}',((4,'HTNK'),),
+                           only_target_house_enemy=mission.flank_only_target_house_enemy)
             response = team(offset,raid,lane,[f'0,{target}','0,1'],priority=8)
             offset += 1
             response_id = mission.ids.claim_block(1,raid.name,100)

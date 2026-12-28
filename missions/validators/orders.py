@@ -396,7 +396,8 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
             ops.append(act(56,signal))
             response = single_event(36,signal)
             other = cls.command_for(lane)
-            build = team(response,other,lane,((4,'HTNK'),),[f'0,{target}','0,1'],priority=8)
+            build = team(response,other,lane,((4,'HTNK'),),[f'0,{target}','0,1'],priority=8,
+                         only_target_house_enemy=cls.flank_only_target_house_enemy)
             check(response,other,[(36,signal)],[build])
         check(k,owner,[(1,owners[BLUE])],ops)
     require(not alarm and used==triggers.keys(),'unexpected alarms or triggers')

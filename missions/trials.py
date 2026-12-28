@@ -23,10 +23,11 @@ PADS = {
 }
 AI = Production(iq=5,credits=400,miners_per_refinery=None)
 CROSSING = (1,22,26,26)
+BRIDGE_SENTRY = ('HTNK',21,22)  # XY (44,65), beside the three approach lanes.
 WELL = (13,21)
 MINERS = ((32,15),(35,15))
 MINE_RALLY = (30,16)
-MINE_RAIDS = ('mineguard','minesentry')
+MINE_RAIDS = ('mineguard','minesentry','minecombo','minezero','mineshared')
 MINING_BUILDINGS = ('NAHAND','NAWEAP','NAREFN')
 ORANGE = 'Arabs'
 MIXED_FORCE = ((3,'HTNK'),(1,'HTK'))
@@ -50,8 +51,9 @@ HEAVY_REPORT = GROUP_OBSERVATION + '开局满三分半也可结束，无需存�
 RHINO_ORDER = Assault('Rhino assault',lane=1,first=60,period=None,force=((4,'HTNK'),))
 RHINO_OPEN_ORDER = replace(RHINO_ORDER,only_target_house_enemy=False)
 RHINO_LOOP_ORDER = replace(RHINO_OPEN_ORDER,force=((5,'HTNK'),),period=360,recruitable=True)
+FLANK_CASES = ('flank','flankloop')
 SHARED_CASES = ('shared','sharedguard')
-RHINO_CASES = ('rhino4','rhino4open','rhino5','split5','split5guard',*SHARED_CASES)
+RHINO_CASES = ('rhino4','rhino4open','rhino5','split5','split5guard','mineshared',*SHARED_CASES)
 SPLIT_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                 '第二轮两队都接战后再看五秒即可退出。\n战役结束或开局满四分钟也可停止。')
 RHINO_STEPS = ('北岸重工只生产一队四辆犀牛。','看四辆车到齐后是否主动驶向木桥。',
@@ -122,10 +124,24 @@ def mining(loss_time, assaults=(), restock=None, guards=()):
                                    miner_restock=restock,assaults=assaults,guards=guards))
 
 
-def mine_raid():
-    """Same raider and mining economy for the factory and local sentry trials."""
-    return dict(goals=replace(GOALS,focus=4),miners=MINERS,production=replace(AI,miners_per_refinery=2),
-                reserve=(60,23,((1,'MTNK'),)),approaches={23:()},reserve_target=3)
+def mine_raid(*,sentry,relief):
+    """Vary the two defenses independently without changing the raider or economy."""
+    setup = dict(goals=replace(GOALS,focus=4),miners=MINERS,production=replace(AI,miners_per_refinery=2),
+                 reserve=(60,23,((1,'MTNK'),)),approaches={23:()},reserve_target=3)
+    if sentry:
+        setup['armor'] = (('HTNK',*MINE_RALLY),)
+    if relief:
+        # Only the raider is timed. The same mine_posts as South Bay control the factory.
+        setup.update(mine_posts={4:(MINE_RALLY,MINERS)},alarm_sound='WarningAlarm')
+    return setup
+
+
+def guarded_mine(*assaults):
+    """Keep minezero's post and alarm independent of any regular factory orders."""
+    setup = mine_raid(sentry=True,relief=True)
+    setup['armor_recruitment'] = {('HTNK',*MINE_RALLY):(0,0)}
+    setup['production'] = replace(setup['production'],assaults=assaults)
+    return setup
 
 
 def bridge_attack(first,period,*,force=((1,'HTNK'),)):
@@ -150,17 +166,38 @@ def kirov_trio_loop(*,needs_lab=False,with_tanks=False):
     return dict(factory_setup(order),bridge_guards=BRIDGE_AA+FLANK_AA+TRIO_LOOP_AA)
 
 
+def split_bases(*orders,focus=8):
+    """The same two allies, each with a factory, refinery and one starting miner."""
+    return dict(enemy_countries=(RED,ORANGE),goals=replace(GOALS,focus=focus),
+                miners=MINERS[1:],partner_miners=MINERS[:1],rebuild_order=('NAWEAP',),
+                partner_sites=(('NACNST',11,17),('NANRCT',15,14),('NAHAND',18,17),
+                               ('NAWEAP',25,17),('NAREFN',29,15)),
+                production=replace(AI,credits=500,assaults=orders))
+
+
 def split_orders(red):
     """Give both houses the same order, preserving direct attacks without a rally."""
-    settings = factory_setup(red)
     orange = replace(red,name='Orange '+red.name.lower(),lane=23,
                      via=tuple(23 if wp==red.lane else wp for wp in red.via))
-    settings.update(enemy_countries=(RED,ORANGE), miners=MINERS[1:],
-                    partner_miners=MINERS[:1],
-                    partner_sites=(('NACNST',11,17),('NANRCT',15,14),('NAHAND',18,17),
-                                   ('NAWEAP',25,17),('NAREFN',29,15)),
-                    production=replace(settings['production'],credits=500,assaults=(red,orange)))
-    return settings
+    return split_bases(red,orange)
+
+
+def bridge_crossing(*drops):
+    """Send the Allied tank back and forth even when the bridge has no alarm."""
+    approaches = {20:(3,1,3,1,3)}
+    approaches.update({wp:(3,) for _,wp,_ in drops})
+    return dict(reserve=(15,20,((1,'MTNK'),)),waves=drops,approaches=approaches)
+
+
+def bridge_alarm(*drops):
+    return dict(**bridge_crossing(*drops),alarm_lines=(CROSSING,),alarm_origins={1:3},
+                alarm_sound='WarningAlarm',intercepts={1:(((3,'E2'),),False)})
+
+
+def flank_setup(*orders):
+    """Keep the crossing and Orange response independent of Red's regular orders."""
+    return dict(**split_bases(*orders,focus=98),**bridge_alarm(),
+                flank_responses={1:(23,9)},flank_only_target_house_enemy=False)
 
 
 # Keep the tested factory schedule and all other orders identical in the pair.
@@ -286,13 +323,27 @@ CASES = {
         ('一辆灰熊将从北岸蓝圈出发。','灰熊攻击矿车时，留意警报声。',
          '苏军重工会造出三辆犀牛吗？','护卫能赶上交火，保住矿车吗？'),
         '灰熊若先被击毁，继续观察重工。\n三辆犀牛到矿区后再看十秒即可退出。\n开局满两分钟也可结束，无需存档。',
-        # Only the raider is timed. The same mine_posts as South Bay control the factory.
-        dict(mine_raid(),mine_posts={4:(MINE_RALLY,MINERS)},alarm_sound='WarningAlarm')),
+        mine_raid(sentry=False,relief=True)),
     'minesentry': Experiment('矿区驻防 · 单车拦截', MINING_BUILDINGS,
         ('金框处已有一辆犀牛驻守。','灰熊仍从蓝圈出发，自动寻找矿车。',
          '犀牛能否及时拦截，保住两辆矿车？','战后看犀牛去向和矿车回厂情况。'),
         '保持上局速度，不用调兵。\n灰熊消失后再看十五秒即可退出。\n开局满一分钟也可结束，无需存档。',
-        dict(mine_raid(),armor=(('HTNK',*MINE_RALLY),))),
+        mine_raid(sentry=True,relief=False)),
+    'minecombo': Experiment('矿区留守 · 过桥反扑', MINING_BUILDINGS,
+        ('蓝圈出发的灰熊会自动袭矿。','看金框里的犀牛能否保住两辆矿车。',
+         '矿车受击后，重工会新造几辆犀牛？','反攻队上桥时，矿区还有犀牛吗？'),
+        '保持上局速度，不建造、不调兵、不维修。\n苏军上桥后再看十秒即可退出。\n开局满两分钟或战役结束也可停止。',
+        mine_raid(sentry=True,relief=True)),
+    'minezero': Experiment('护矿反扑 · 第三辆犀牛', MINING_BUILDINGS,
+        ('蓝圈出发的灰熊仍会自动袭矿。','上局重工只造了两辆犀牛。',
+         '这次能造出第三辆，凑齐反攻队吗？','三辆新车上桥时，原驻军还在吗？'),
+        '保持上局速度，不建造、不调兵、不维修。\n苏军上桥后再看十秒即可退出。\n开局满两分钟或战役结束也可停止。',
+        guarded_mine()),
+    'mineshared': Experiment('进攻与护矿共用重工', MINING_BUILDINGS,
+        ('常规进攻每轮请求五辆犀牛。','灰熊袭矿，矿车受击再请求三辆。',
+         '两队能否分别凑齐、上桥接战？','反扑后，下一轮进攻还能继续吗？'),
+        '保持上局速度，不建造、不调兵、不维修。\n灰熊出发后旁观三十秒即可退出。\n战役提前结束也可停止，无需存档。',
+        guarded_mine(RHINO_LOOP_ORDER)),
     'miners': Experiment('矿车连续补造', MINING_BUILDINGS,
         ('首批两辆矿车将自动销毁。','观察重工出车、采矿和回厂卸矿。',
          '新车卸矿后，手动击毁新车并撤回。'), '第二轮有没有出车、卸矿并再次出发？',
@@ -325,11 +376,23 @@ CASES = {
     'intercept': Experiment('桥头防守 · 分批增援', ('NAHAND','NAWEAP'),
         ('蓝方自动过桥，拦截流程保持不变。','先看南桥头，第一辆犀牛从这里出现。',
          '再看右侧雪地，第二辆犀牛向左行进。'), '两处各出现一辆吗？光棱塔分别开火了吗？',
-        dict(alarm_lines=(CROSSING,),alarm_origins={1:3},alarm_sound='WarningAlarm',
-             intercepts={1:(((3,'E2'),),False)},reserve=(15,20,((1,'MTNK'),)),
-             # Separate one-tank teams. Keep the first drop at the original time and site.
-             waves=((180,19,((1,'HTNK'),)),(270,22,((1,'HTNK'),))),
-             approaches={20:(3,1,3,1,3),19:(3,),22:(3,)})),
+        bridge_alarm((180,19,((1,'HTNK'),)),(270,22,((1,'HTNK'),)))),
+    'flank': Experiment('双基地联防 · 越线反扑', MINING_BUILDINGS,
+        ('盟军灰熊会自动往返木桥。','首次越线，红方兵营请求三名动员兵。',
+         '橙方重工能否响应，造齐四辆犀牛？','看犀牛是否过桥，向盟军电厂进攻。'),
+        '保持上局速度，不建造、不调兵、不维修。\n灰熊上桥后旁观十五秒即可退出。\n没上桥时，开局满一分钟也可停止。',
+        flank_setup()),
+    'flankloop': Experiment('双基地联防 · 持续进攻', MINING_BUILDINGS,
+        ('灰熊自动过桥，红方动员兵前往拦截。','橙方接报后派四辆犀牛袭击电厂。',
+         '红方每批五辆犀牛，观察两队过桥。','看红方第二批能否出厂、过桥接战。'),
+        '保持上局速度，不建造、不调兵、不维修。\n从灰熊上桥起旁观三十秒即可退出。\n战役提前结束或开局满一分钟也可停止。',
+        flank_setup(RHINO_LOOP_ORDER)),
+    'bridgesentry': Experiment('北桥头 · 单车驻防', MINING_BUILDINGS,
+        ('灰熊自动过桥，红方犀牛在北岸警戒。','看灰熊第一次北上时，犀牛能否迎击。',
+         '灰熊若折返，犀牛会追到南岸吗？','交火后，观察犀牛是否留守北桥头。'),
+        '保持上局速度，不建造、不调兵、不维修。\n灰熊首次上桥后旁观十五秒即可退出。\n没上桥时，开局满一分钟也可停止。',
+        dict(**split_bases(focus=98),**bridge_crossing(),armor=(BRIDGE_SENTRY,),
+             armor_recruitment={BRIDGE_SENTRY:(0,0)})),
     'economy': Experiment('AI 经济与自主生产', MINING_BUILDINGS,
         ('工程师进入左侧油井，油井变红。','两辆矿车采矿，回到矿厂卸矿。',
          '首批车自动销毁后，新矿车能否卸矿？','重工能否先后造出至少两辆犀牛？',
@@ -450,13 +513,16 @@ class ProvingGround(Campaign):
         require(m.wp[1] in flood(layout.land-layout.occupied,m.wp[20]),'bridge approach is blocked')
         water = flood({p for p in layout.flat if m.kind(p)=='water'},m.wp[12])
         require(any(uv(p,m.w)[0]<6 for p in water),'missing river or blocked river mouth')
-        if cls.alarm_lines:
-            require({cell(k) for k in sec('CellTags')}<=cls.deck.keys(),'alarm outside bridge')
+        bridge_sentry = cls.case=='bridgesentry'
+        if cls.alarm_lines or bridge_sentry:
             south = flood(layout.land-layout.occupied-cls.deck.keys(),m.wp[3])
             require(m.wp[20] in south and all(m.wp[start] in south for _,start,_ in cls.waves),
                     'blocked south bank deployment')
-            x,y = m.wp[22]
-            require(set(box(x-2,y-2,5,5))<=south-m.overlay.keys(),'blocked second tank deployment')
+        if cls.alarm_lines:
+            require({cell(k) for k in sec('CellTags')}<=cls.deck.keys(),'alarm outside bridge')
+            if cls.waves:
+                x,y = m.wp[22]
+                require(set(box(x-2,y-2,5,5))<=south-m.overlay.keys(),'blocked second tank deployment')
         allies = {(n,p) for k,h,n,p,_ in m.objects if k=='Structures' and h==cls.player+' House'}
         require(all((n,xy(u,v,m.w)) in allies for n,u,v in BRIDGE_GUARD) and
                 sum(n=='GAPOWR' for n,p in allies)==4,'missing bridge defense or power')
@@ -477,7 +543,7 @@ class ProvingGround(Campaign):
             require(guards==expected,f'wrong Allied {label} defense')
         x,y = m.wp[19]
         require(set(box(x,y-1,5,3))<=layout.land-layout.occupied,'blocked south bridge exit')
-        oil_points = (2,) if cls.case in KIROV_CASES + RHINO_CASES else cls.oil_targets
+        oil_points = (2,) if cls.case in KIROV_CASES + RHINO_CASES + FLANK_CASES else cls.oil_targets
         if oil_points:
             wells = {p for _,h,n,p,_ in m.objects if n=='CAOILD' and h==GRAY+' House'}
             require(all(m.wp[wp] in wells for wp in oil_points),'oil well must start neutral')
@@ -490,6 +556,8 @@ class ProvingGround(Campaign):
                 require(house['Country']==country and house['Color']==color and
                         set(house['Allies'].split(','))==set(setups),'wrong trial alliance or color')
             require(sec(cls.player+' House')['Allies']==cls.player+' House','wrong player alliance')
+        sentry = bridge_sentry or (cls.case in MINE_RAIDS and bool(cls.armor))
+        station = xy(*BRIDGE_SENTRY[1:],m.w) if bridge_sentry else m.wp[4]
         for house,(sites,starts) in setups.items():
             expected = set()
             for name,u,v in sites:
@@ -501,7 +569,7 @@ class ProvingGround(Campaign):
             if starts:
                 # The bridge is also an overlay, but never counts as nearby ore.
                 # Treat the sentry as a fixed obstruction when checking the mining route.
-                post = {m.wp[4]} if cls.case=='minesentry' else set()
+                post = {station} if sentry else set()
                 north = flood(layout.land-cls.deck.keys()-post,m.wp[1])
                 refinery, = [cells for n,_,cells,_,h in layout.objects if n=='NAREFN' and h==house]
                 area = nearby(refinery,north,16)
@@ -521,23 +589,33 @@ class ProvingGround(Campaign):
                 require(all(f[7]=='None' for _,_,n,_,f in m.objects if n=='HARV'),
                         'unexpected manual miner tag')
         moves = layout.land-layout.occupied
-        if cls.case in MINE_RAIDS:
-            north = flood(moves-cls.deck.keys(),m.wp[1])
-            clear = north-m.overlay.keys()
-            sentry = cls.case=='minesentry'
+        if cls.case in MINE_RAIDS or bridge_sentry:
             defenders = [f for k,h,n,_,f in m.objects
                          if k!='Structures' and n!='HARV' and (h in setups or n=='HTNK')]
             if sentry:
-                x,y = m.wp[4]
+                x,y = station
+                flags = ['0','0'] if bridge_sentry or cls.case in ('minezero','mineshared') else ['1','0']
                 require(defenders==[[RED+' House','HTNK','256',str(x),str(y),'144','Area Guard',
-                                     'None','0','-1','0','-1','1','0']],
-                        'expected one area guard at the mine')
+                                     'None','0','-1','0','-1',*flags]],
+                        f'expected one area guard at {station} with recruitment '+','.join(flags))
+            else:
+                require(not defenders,'mine relief must come from the factory')
+            if cls.mine_posts:
+                require(len(sec('TeamTypes'))==2+len(cls.production.assaults) and 'CellTags' not in m.sec,
+                        'expected the raider, mine relief and configured assaults only')
+            else:
                 require(all(f[7]=='None' for _,_,n,_,f in m.objects if n=='HARV'),
                         'unexpected miner tag in sentry trial')
                 require(len(sec('TeamTypes'))==1 and 'CellTags' not in m.sec,
                         'only the Allied raider may have a team in the sentry trial')
-            else:
-                require(not defenders,'mine relief must come from the factory')
+        if bridge_sentry:
+            # Leave a clear apron from the north turn to the full width of the bridge.
+            x,y = m.wp[18]
+            require(set(box(x-3,y-1,3,3))<=flood(moves-cls.deck.keys(),m.wp[1])-m.overlay.keys(),
+                    'blocked north bridge entrance')
+        if cls.case in MINE_RAIDS:
+            north = flood(moves-cls.deck.keys(),m.wp[1])
+            clear = north-m.overlay.keys()
             for wp,radius in ((cls.reserve[1],2),(4,1)):
                 x,y = m.wp[wp]
                 site = set(box(x-radius,y-radius,2*radius+1,2*radius+1))
@@ -557,16 +635,36 @@ class ProvingGround(Campaign):
         if cls.production.miner_restock:
             require(all(sec(key).get('IsBaseDefense','no')=='no' for key in sec('TeamTypes').values()),
                     'unexpected base defense team in miner comparison')
-        if cls.production.assaults:
-            require(all(n=='HARV' for k,h,n,_,_ in m.objects if h in setups and k!='Structures'),
-                    'only miners may be preplaced for the production trial')
+        if cls.production.assaults or cls.case in FLANK_CASES:
+            if cls.case=='mineshared':
+                # The single preplaced sentry was checked above. Both orders use this same factory.
+                require(cls.production.assaults==(RHINO_LOOP_ORDER,) and
+                        sum(n=='NAWEAP' and h in setups for _,h,n,_,_ in m.objects)==1,
+                    'expected one factory shared by mine relief and the five-tank loop')
+                for key in sec('TeamTypes').values():
+                    team = sec(key)
+                    if team['House']==RED:
+                        require(team.get('Group')==sec(team['TaskForce']).get('Group')=='-1'
+                                and team.get('Recruiter')=='no' and team.get('Prebuild')=='no',
+                                'wrong recruitment settings for shared mine factory')
+            else:
+                require(all(n=='HARV' for k,h,n,_,_ in m.objects if h in setups and k!='Structures'),
+                        'only miners may be preplaced for the production trial')
             if cls.case in KIROV_CASES:
                 require(sec('ZEP').get('CanPassiveAquire')==sec('ZEP').get('OpportunityFire')=='yes',
                         'wrong Kirov attack settings')
-            if any(unit!='ZEP' for order in cls.production.assaults for _,unit in order.force):
+            if cls.case in FLANK_CASES or any(unit!='ZEP' for order in cls.production.assaults for _,unit in order.force):
                 require(m.wp[19] in flood(moves,m.wp[1]),
                         'blocked tank route to the south bank')
-        if cls.case in TANK_GROUPS or cls.case in RHINO_CASES:
+        if cls.case in FLANK_CASES:
+            orders = (RHINO_LOOP_ORDER,) if cls.case=='flankloop' else ()
+            require(not cls.waves and cls.production.assaults==orders and len(sec('TeamTypes'))==3+len(orders),
+                    'unexpected order in bridge response trial')
+            north = flood(moves-cls.deck.keys(),m.wp[1])
+            barracks, = [cells for n,_,cells,_,h in layout.objects if n=='NAHAND' and h==RED+' House']
+            require(nearby(barracks,north,1) & north and m.wp[23] in north,
+                    'blocked bridge response route')
+        if cls.case in TANK_GROUPS or cls.case in RHINO_CASES + FLANK_CASES:
             clear = flood(moves-cls.deck.keys(),m.wp[1])-m.overlay.keys()
             for order in cls.production.assaults:
                 if not order.via:
@@ -614,13 +712,15 @@ def field_chart(m,cls,preview):
     recovery = cls.case=='recovery'
     restock = cls.case=='restock'
     mine_raid_trial = cls.case in MINE_RAIDS
-    sentry = cls.case=='minesentry'
+    flank = cls.case in FLANK_CASES
+    bridge_sentry = cls.case=='bridgesentry'
+    sentry = mine_raid_trial and bool(cls.armor)
     split = bool(cls.partner_sites)
     tempo = cls.case in ('tempo','tempo40')
     group = TANK_GROUPS.get(cls.case)
     kirov = cls.case in KIROV_CASES
     rhino = cls.case in RHINO_CASES
-    watch_factory = cls.case in ('rebuild','mineguard') or kirov or rhino or tempo or group is not None
+    watch_factory = cls.case=='rebuild' or bool(cls.mine_posts) or kirov or rhino or tempo or group is not None
     mark_miners = recovery or cls.scripted_miners or cls.case in ('staggered','manual')
     factory_trial = bool(cls.production.assaults) or mark_miners or mine_raid_trial
     w,h = preview.size
@@ -667,6 +767,12 @@ def field_chart(m,cls,preview):
                   'sharedguard':'布防对照 · 仅调整站位',
                   'mineguard':'自动袭矿 · 一次警报',
                   'minesentry':'自动袭矿 · 一辆犀牛驻防',
+                  'minecombo':'一辆驻防 · 受击请求三辆犀牛',
+                  'minezero':'驻军招募标志 1,0 → 0,0',
+                  'mineshared':'常规进攻 5 辆 · 护矿反扑 3 辆',
+                  'flank':'红方拦截 · 橙方袭电',
+                  'flankloop':'红方每批 5 辆 · 橙方反扑 4 辆',
+                  'bridgesentry':'单车警戒 · 无增援',
                   'single':'原车保留 · 定时请求'}.get(cls.case,'试验配置')
     if group:
         round_name = ('每家 ' if split else '') + group[0]
@@ -675,7 +781,7 @@ def field_chart(m,cls,preview):
     structures = {n:p for k,_,n,p,_ in m.objects if k=='Structures'}
     factories = [(h,p) for k,h,n,p,_ in m.objects if k=='Structures' and n=='NAWEAP']
     sides = {RED+' House':('红方',red), ORANGE+' House':('橙方','#a95005')}
-    for name,(label,*site) in PADS.items():
+    for name,(label,*site) in ({} if flank or bridge_sentry else PADS).items():
         x,y = pos(xy(*site,m.w))
         if name in structures:
             if watch_factory and name=='NAWEAP':
@@ -714,7 +820,47 @@ def field_chart(m,cls,preview):
         tag(x-55,y,'中立油井','#815627')
     else:
         tag(x-48 if economy else x-37,y,'01 油井' if economy else '油井','#815627')
-    if mine_raid_trial:
+    if flank:
+        sources = {(RED+' House','NAHAND'):'红方兵营',(ORANGE+' House','NAWEAP'):'橙方重工'}
+        if cls.case=='flankloop':
+            sources[RED+' House','NAWEAP'] = '红方重工'
+        for kind,owner,name,p,_ in m.objects:
+            if kind!='Structures':
+                continue
+            x,y = pos(center(p,name))
+            if name=='GAPOWR':
+                draw.ellipse((x-14,y-14,x+14,y+14),outline=INK,width=4)
+                draw.ellipse((x-13,y-13,x+13,y+13),outline=GOLD,width=2)
+            elif (owner,name) in sources:
+                label,bg = sources[owner,name],sides[owner][1]
+                draw.ellipse((x-21,y-21,x+21,y+21),outline=WHITE,width=5)
+                draw.ellipse((x-20,y-20,x+20,y+20),outline=bg,width=3)
+                if owner==RED+' House':
+                    tag(x,132,label,bg)
+                else:
+                    draw.line((x+18,y+10,x+38,y+30,x+62,y+30),bg,2)
+                    tag(x+91,y+30,label,bg)
+        for key in sections(m)('CellTags'):
+            x,y = pos(cell(key))
+            draw.polygon(((x,y-6),(x+6,y),(x,y+6),(x-6,y)),outline=GOLD,width=2)
+    if bridge_sentry:
+        guard, = [p for _,h,n,p,_ in m.objects if h==RED+' House' and n=='HTNK']
+        x,y = pos(guard)
+        draw.rectangle((x-8,y-8,x+8,y+8),outline=INK,width=4)
+        draw.rectangle((x-7,y-7,x+7,y+7),outline=GOLD,width=2)
+        draw.line((x+8,y,x+51,y),red,2)
+        tag(x+82,y,'常驻犀牛',red)
+        for wp,caption,sign,dy in ((1,'北岸折返',-1,29),(3,'南岸折返',1,-10)):
+            x,y = pos(m.wp[wp])
+            draw.ellipse((x-5,y-5,x+5,y+5),blue,WHITE,2)
+            draw.line((x+5*sign,y,x+34*sign,y+dy,x+62*sign,y+dy),blue,2)
+            tag(x+94*sign,y+dy,caption,blue)
+    if flank or bridge_sentry:
+        x,y = pos(m.wp[cls.reserve[1]])
+        draw.ellipse((x-9,y-9,x+9,y+9),outline=blue,width=3)
+        draw.line((x+7,y-7,x+28,y-28,x+52,y-28),blue,2)
+        tag(x+82,y-28,'灰熊出发',blue)
+    elif mine_raid_trial:
         x,y = pos(m.wp[cls.reserve[1]])
         draw.ellipse((x-10,y-10,x+10,y+10),outline=blue,width=3)
         draw.line((x-10,y,x-33,y,x-46,y-13),blue,2)
@@ -725,7 +871,7 @@ def field_chart(m,cls,preview):
                 draw.ellipse((x-10,y-10,x+10,y+10),outline=red,width=3)
         x,y = pos(m.wp[17])
         draw.line((x+10,y,x+40,y),red,2)
-        tag(x+91,y,'两辆矿车' if sentry else '矿车共用警报',red)
+        tag(x+91,y,'矿车共用警报' if cls.mine_posts else '两辆矿车',red)
         x,y = pos(m.wp[4])
         draw.rectangle((x-8,y-8,x+8,y+8),outline=INK,width=4)
         draw.rectangle((x-7,y-7,x+7,y+7),outline=GOLD,width=2)
@@ -763,7 +909,7 @@ def field_chart(m,cls,preview):
         else:
             draw.line((x+11,y-11,x+30,y-32,x+40,y-32),'#875616',2)
             tag(x+81,y-32,'北岸集结点','#875616')
-    if factory_trial and not watch_factory and not sentry:
+    if factory_trial and not watch_factory and not sentry and not flank:
         x,y = pos(m.wp[17])
         draw.line((x+9,y,x+18,y-11,x+30,y-11),red,2)
         tag(x+68,y-11,'02 矿车' if cls.case=='single' or not mark_miners else '01 / 03 矿车',red)
@@ -826,7 +972,7 @@ def field_chart(m,cls,preview):
             x,y = pos(xy(u,v,m.w))
             draw.line((x+9*sign,y,x+35*sign,y+dy,x+54*sign,y+dy),blue,2)
             tag(x+96*sign,y+dy,f'{caption} × {count}',blue)
-    else:
+    elif not bridge_sentry:
         x,y = pos(xy(30,32,m.w))
         draw.line((x+11,y,x+25,y+14,x+42,y+14),blue,2)
         tag(x+85,y+14,'桥头防线',blue)
@@ -841,6 +987,8 @@ def field_chart(m,cls,preview):
              for n in PADS if n in structures]
     if split:
         extra = [PADS[n][0] for n in PADS if n in structures and n not in MINING_BUILDINGS]
+        if bridge_sentry:
+            extra.append('驻防犀牛 × 1')
         added = ['建造厂','核电厂','兵营','重工','矿厂','武装采矿车 × 1']
         if extra:
             added.append('红方另加'+'、'.join(extra))
@@ -857,7 +1005,7 @@ def field_chart(m,cls,preview):
     draw.rectangle((side,y0+389,page.width-36,y0+h),fill='#153447')
     note = {'base':'对照说明','rebuild':'从自毁开始计时','economy':'实测提示','recovery':'操作顺序 · 只需过桥一次',
             'restock':'操作顺序 · 只看北岸重工和矿厂'}.get(cls.case,'何时结束' if tempo else '观察结果')
-    if group or kirov or rhino or mine_raid_trial:
+    if group or kirov or rhino or mine_raid_trial or flank or bridge_sentry:
         note = '全程旁观'
     if cls.case=='kirovlab':
         note = '只需建一座作战实验室'
@@ -876,7 +1024,19 @@ def field_chart(m,cls,preview):
     if not split:
         text(x0+414,y0+h+41,'从盟军新战役开始' if factory_trial else '灰色空位供测试加装',16,muted)
     footer = '每轮请求一辆犀牛，全部由北岸重工生产。' if tempo else '测试结束可直接退出，或摧毁右上方核电厂。'
-    if sentry:
+    if bridge_sentry:
+        footer = '金框标出红方驻军。桥上没有警报，两家均无进攻订单。'
+    elif cls.case=='flankloop':
+        footer = '金圈标出盟军电厂。红方循环进攻，橙方只接报一次。'
+    elif flank:
+        footer = '金圈标出盟军电厂。两家苏军均无定时进攻。'
+    elif cls.case=='mineshared':
+        footer = '金框内的犀牛仍独立守矿。两队均向北岸重工要车。'
+    elif cls.case=='minezero':
+        footer = '只改金框内犀牛的招募标志。受击仍请求三辆犀牛。'
+    elif cls.case=='minecombo':
+        footer = '金框也是反攻队集结点。两辆矿车共用一次警报。'
+    elif sentry:
         footer = '本轮关闭遇袭警报和重工增援，保留正常采矿与补车。'
     elif mine_raid_trial:
         footer = '只有灰熊定时出现。苏军护卫由矿车遇袭触发。'

@@ -32,12 +32,14 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     counter_routes = {}
     base = defenses = neutral = outposts = ()
     vehicles = infantry = armor = patrols = dogs = ()
+    armor_recruitment = {}  # Optional (name, u, v) -> recruitment flags for that vehicle only.
     deck = {}
     miners = drills = alarm_lines = naval_alarms = ()
     mine_posts = {}
     oil_targets = {}
     oil_first = 240
     flank_responses = {}
+    flank_only_target_house_enemy = True
     intercepts = {}
     miner_rally = None
     oil_rallies = {}
@@ -124,8 +126,10 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             self.unit(BLUE,name,u,v,task='Harvest' if self.auto_harvest and name=='CMIN' else 'Guard')
         for troop in self.infantry:
             self.unit(BLUE,*troop,foot=True)
+        if any(site not in self.armor for site in self.armor_recruitment):
+            raise ValueError('recruitment override needs a preplaced armor unit')
         for vehicle in self.armor:
-            self.unit(RED,*vehicle)
+            self.unit(RED,*vehicle,recruitment=self.armor_recruitment.get(tuple(vehicle),(1,0)))
         for u,v in self.patrols:
             self.unit(RED,'E2',u,v,True)
             self.unit(RED,'FLAKT',u+1,v,True)

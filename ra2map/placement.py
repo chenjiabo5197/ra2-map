@@ -59,7 +59,12 @@ class Placement:
             return p not in self.busy and open_water(self.tiles,p)
         return self.available(p)
 
-    def unit(self,side,name,u,v,foot=False,task=None,tag='None'):
+    def unit(self,side,name,u,v,foot=False,task=None,tag='None',*,recruitment=(1,0)):
+        # The two trailing map fields correspond to teams with Autocreate=no/yes.
+        if (not isinstance(recruitment,tuple) or len(recruitment)!=2
+                or any(type(bit) is not int or bit not in (0,1) for bit in recruitment)):
+            raise ValueError('expected two binary recruitment flags')
+        flags = f'{recruitment[0]},{recruitment[1]}'
         p = xy(u,v,self.width)
         if not self.unit_cell(name,p) or p in self.trees or p in self.ore:
             raise ValueError(f'unit {name} at {u,v} blocked {self.tiles.get(p)}')
@@ -70,6 +75,6 @@ class Placement:
         task = task or ('Guard' if side==self.player else 'Area Guard')
         head = f'{side} House,{name},256,{x},{y}'
         if foot:
-            self.troops.append(f'{head},1,{task},{facing},None,0,-1,0,1,0')
+            self.troops.append(f'{head},1,{task},{facing},None,0,-1,0,{flags}')
         else:
-            self.units.append(f'{head},{facing},{task},{tag},0,-1,0,-1,1,0')
+            self.units.append(f'{head},{facing},{task},{tag},0,-1,0,-1,{flags}')

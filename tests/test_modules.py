@@ -48,6 +48,18 @@ class ModulesTest(unittest.TestCase):
         m,_,_ = checked_generate(self.folder/'test.map',cls)
         return m,sections(m)
 
+    def test_armor_recruitment_only_overrides_the_named_vehicle_at_its_site(self):
+        class Posts(Outpost):
+            armor = (('HTNK',13,18),('HTNK',17,18))
+            armor_recruitment = {armor[0]:(0,0)}
+        m,_ = self.export(Posts)
+        self.assertEqual([row[-2:] for _,_,n,_,row in m.objects if n=='HTNK'],[['0','0'],['1','0']])
+        for site,flags in [(('APOC',13,18),(0,0)),(Posts.armor[0],(2,0)),(Posts.armor[0],(0,))]:
+            with self.subTest(site=site,flags=flags), self.assertRaisesRegex(ValueError,'recruitment'):
+                class InvalidPost(Posts):
+                    armor_recruitment = {site:flags}
+                self.export(InvalidPost)
+
     def test_one_file_level_and_commands(self):
         with redirect_stdout(StringIO()):
             main(['90','--probe'])
@@ -230,6 +242,7 @@ class ModulesTest(unittest.TestCase):
 
 
 class ProvingGroundTest(unittest.TestCase):
+    bridge_cases = ('flank','flankloop','bridgesentry')
     factory_cases = ('rebuild','tempo','tempo40','trio','six','mixed','mixed6','heavy6','dual6','split4',
                      'rhino4','rhino4open','rhino5','split5','split5guard',
                      'kirov','kirovwp','kirovopen','kirovdirect','kirovloop','kirov3','kirov3loop','kirovlab',
@@ -265,7 +278,7 @@ class ProvingGroundTest(unittest.TestCase):
                     self.assertEqual((routes,times),([[19,3],[22,3]],[180,270]))
                 else:
                     self.assertFalse(routes or times)
-                nodes = 2 if case=='dual6' else int(case in self.factory_cases)
+                nodes = 2 if case=='dual6' else int(case in self.factory_cases + self.bridge_cases)
                 self.assertEqual(sections(m)('Russians House')['NodeCount'],str(nodes))
                 buildings = {n for k,h,n,_,_ in m.objects if k=='Structures' and h=='Russians House'}
                 self.assertEqual(buildings,{'NACNST','NANRCT',*CASES[case].buildings,*extra})
@@ -402,6 +415,115 @@ class ProvingGroundTest(unittest.TestCase):
         self.path.write_bytes(raw.replace(b'144,Harvest,None',b'144,Harvest,02000070',1))
         with self.assertRaisesRegex(ValueError,'unexpected miner tag'):
             verify(self.path,trial)
+
+    def test_minecombo_adds_only_the_original_sentry_to_the_factory_trial(self):
+        relief,_,_ = checked_generate(self.path,configure('mineguard'))
+        post,_,_ = checked_generate(self.path,configure('minesentry'))
+        both,_,_ = checked_generate(self.path,configure('minecombo'))
+        changed = {k for k in relief.sec.keys() | both.sec.keys() if relief.sec.get(k)!=both.sec.get(k)}
+        self.assertEqual(changed,{'Units'})
+        sentinel, = [v for v in sections(post)('Units').values() if ',HTNK,' in v]
+        units = sections(both)('Units')
+        self.assertCountEqual(units.values(),[*sections(relief)('Units').values(),sentinel])
+        # Preserve the deployment order and all vehicle fields except the original miners' alarm.
+        tag, = {row[7] for _,_,n,_,row in both.objects if n=='HARV'}
+        self.assertNotEqual(tag,'None')
+        self.assertEqual({k:v.replace(tag,'None') for k,v in units.items()},sections(post)('Units'))
+
+    def test_minecombo_requires_both_an_independent_sentry_and_a_shared_alarm(self):
+        trial = configure('minecombo')
+        for case,reason in [('mineguard','one area guard'),('minesentry','unbound miner')]:
+            with self.subTest(missing_from=case):
+                checked_generate(self.path,configure(case))
+                with self.assertRaisesRegex(ValueError,reason):
+                    verify(self.path,trial)
+        m,_,_ = checked_generate(self.path,trial)
+        tag, = {row[7] for _,_,n,_,row in m.objects if n=='HARV'}
+        raw = self.path.read_bytes()
+        self.path.write_bytes(raw.replace(b'Area Guard,None',b'Area Guard,'+tag.encode(),1))
+        with self.assertRaisesRegex(ValueError,'wrong mine alarm attachments'):
+            verify(self.path,trial)
+
+    def test_minezero_changes_only_the_first_sentry_recruitment_flag(self):
+        base,trial = configure('minecombo'),configure('minezero')
+        checked_generate(self.path,base)
+        old = self.path.read_bytes()
+        with self.assertRaisesRegex(ValueError,'recruitment 0,0'):
+            verify(self.path,trial)
+        checked_generate(self.path,trial)
+        new = self.path.read_bytes()
+        before = b'Russians House,HTNK,256,47,50,144,Area Guard,None,0,-1,0,-1,1,0'
+        after = before[:-3]+b'0,0'
+        self.assertEqual(old.count(before),1)
+        self.assertEqual(new,old.replace(b'| minecombo |',b'| minezero |',1).replace(before,after,1))
+        with self.assertRaisesRegex(ValueError,'recruitment 1,0'):
+            verify(self.path,base)
+        self.path.write_bytes(new.replace(after,after[:-1]+b'1',1))
+        with self.assertRaisesRegex(ValueError,'recruitment 0,0'):
+            verify(self.path,trial)
+
+    def check_added_rhino_loop(self,baseline,combined):
+        old,_,_ = checked_generate(self.path,configure(baseline))
+        loop,_,_ = checked_generate(self.path,configure('rhino5'))
+        trial = configure(combined)
+        m,paths,_ = checked_generate(self.path,trial)
+        self.assertFalse(paths)
+        self.assertEqual(trial.production,replace(configure(baseline).production,
+                                                  assaults=configure('rhino5').production.assaults))
+        for key in ('Units','Infantry','Structures','Waypoints','General','Russians House','Alliance House'):
+            self.assertEqual(m.sec[key],old.sec[key])
+        self.assertEqual(m.sec.get('IQ'),old.sec.get('IQ'))
+
+        # Team numbers shift when a new order is inserted. Compare the referenced definitions.
+        def teams(scene):
+            sec = sections(scene)
+            result = {}
+            for key in sec('TeamTypes').values():
+                data = dict(sec(key))
+                result[data['Name']] = dict(data,Script=sec(data['Script']),TaskForce=sec(data['TaskForce']))
+            return result
+
+        self.assertEqual(teams(m),{**teams(old),**teams(loop)})
+        return old,m
+
+    def test_mineshared_combines_the_rhino5_order_with_minezero_on_one_factory(self):
+        _,m = self.check_added_rhino_loop('minezero','mineshared')
+        self.assertEqual([h for _,h,n,_,_ in m.objects if n=='NAWEAP'],['Russians House'])
+        sec = sections(m)
+        triggers,_,events,actions,bound,modes = trigger_tables(sec)
+        tag, = {row[7] for _,_,n,_,row in m.objects if n=='HARV'}
+        alarm = bound[tag]
+        first, = [k for k,ops in actions.items() if any(op[0]=='53' for op in ops)]
+        repeat = actions[first][1][2]
+        raid, = [k for k,ops in actions.items() if ops[0][0]=='80']
+        self.assertEqual(events[raid],events[first])
+        self.assertEqual(events[first],[('13','0','60')])
+        self.assertEqual(events[repeat],[('13','0','360')])
+        self.assertEqual(events[alarm],[('44','0','1')])
+        self.assertEqual((modes[first],modes[repeat],modes[alarm]),('0','2','0'))
+        self.assertEqual(actions[repeat],actions[first][:1])
+        self.assertEqual({k for k,ops in actions.items() if ops[0][0]=='4'},{first,repeat,alarm})
+        for k,force in ((first,'5,HTNK'),(alarm,'3,HTNK')):
+            team = sec(actions[k][0][2])
+            self.assertEqual((triggers[k].split(',')[0],team['House']),('Russians','Russians'))
+            self.assertEqual(sec(team['TaskForce'])['0'],force)
+
+    def test_mineshared_rejects_mixed_up_orders_and_recruitment_changes(self):
+        trial = configure('mineshared')
+        m,_,_ = checked_generate(self.path,trial)
+        sec = sections(m)
+        by_force = {sec(sec(t)['TaskForce'])['0']:t for t in sec('TeamTypes').values()}
+        attack,relief = by_force['5,HTNK'],by_force['3,HTNK']
+        for section,old,new,error in [
+                ('Actions',f'2,4,1,{relief},',f'2,4,1,{attack},','reused team'),
+                ('Actions',f'1,4,1,{attack},',f'1,4,1,{relief},','broken recurring'),
+                (attack,'Recruiter=no','Recruiter=yes','shared mine factory'),
+                (relief,'Priority=9','Priority=5','team recruitment'),
+                (relief,'AreTeamMembersRecruitable=no','AreTeamMembersRecruitable=yes','team recruitment')]:
+            self.assertIn(old,m.sec[section])
+            with self.subTest(change=old), patch.dict(m.sec,{section:m.sec[section].replace(old,new)}):
+                with self.assertRaisesRegex(ValueError,error):
+                    trial.validator(m,LAB)
 
     def test_staggered_changes_only_second_initial_miner_timer(self):
         baseline,trial = configure('miners'),configure('staggered')
@@ -1277,6 +1399,135 @@ class ProvingGroundTest(unittest.TestCase):
         self.assertEqual(len(tank_teams),2)
         self.assertNotEqual(m.wp[19],m.wp[22])
 
+    def test_flank_uses_one_bridge_alarm_for_two_houses_without_timed_attacks(self):
+        trial = configure('flank')
+        m,_,_ = checked_generate(self.path,trial)
+        sec = sections(m)
+        split,_,_ = checked_generate(self.path,configure('split5'))
+        for key in ('Units','Structures','Infantry','Waypoints','Russians House','Arabs House','Alliance House','General'):
+            self.assertEqual(m.sec.get(key),split.sec.get(key),key)
+        bridge,_,_ = checked_generate(self.path,configure('intercept'))
+        self.assertEqual(sec('CellTags'),sections(bridge)('CellTags'))
+        self.assertEqual(len(sec('CellTags')),12)
+        triggers,_,events,actions,bound,modes = trigger_tables(sec)
+        alarm, = {bound[tag] for tag in sec('CellTags').values()}
+        self.assertEqual(events[alarm],[('1','0','1')])
+        request,sound,signal = actions[alarm]
+        self.assertEqual(sound[:3],('19','7','WarningAlarm'))
+        self.assertEqual(signal[:2],('56','0'))
+        self.assertEqual(sec('VariableNames')[signal[2]],'Breach1,0')
+        counter, = [k for k,v in events.items() if v==[('36','0',signal[2])]]
+        raid, = actions[counter]
+        self.assertEqual({k for k,ops in actions.items() for op in ops if op[0]=='4'},{alarm,counter})
+        for k,op,house,force,script,target in (
+                (alarm,request,'Russians','3,E2',['3,1','0,1'],'yes'),
+                (counter,raid,'Arabs','4,HTNK',['0,9','0,1'],'no')):
+            self.assertEqual((modes[k],triggers[k].split(',')[0],op[0]),('0',house,'4'))
+            team = sec(op[2])
+            self.assertEqual((team['House'],team['OnlyTargetHouseEnemy']),(house,target))
+            self.assertEqual(sec(team['TaskForce'])['0'],force)
+            self.assertEqual([v for i,v in sec(team['Script']).items() if i.isdigit()],script)
+        (timer,reserve), = [(k,op) for k,ops in actions.items() for op in ops if op[0]=='80']
+        self.assertEqual(events[timer],[('13','0','15')])
+        allied = sec(reserve[2])
+        self.assertEqual((allied['House'],sec(allied['TaskForce'])['0']),('Alliance','1,MTNK'))
+        self.assertEqual([v for i,v in sec(allied['Script']).items() if i.isdigit()],
+                         ['3,3','3,1','3,3','3,1','3,3','5,1'])
+
+    def test_flank_rejects_broken_signal_wrong_owner_and_target(self):
+        trial = configure('flank')
+        m,_,_ = checked_generate(self.path,trial)
+        sec = sections(m)
+        _,_,events,actions,_,_ = trigger_tables(sec)
+        counter, = [k for k,v in events.items() if v==[('36','0','1')]]
+        raid = actions[counter][0][2]
+        for key,old,new,reason in (
+                ('Events',f'{counter}=1,36,0,1',f'{counter}=1,36,0,2','event 36'),
+                ('Triggers',f'{counter}=Arabs',f'{counter}=Russians','trigger owner or state'),
+                (raid,'OnlyTargetHouseEnemy=no','OnlyTargetHouseEnemy=yes','team recruitment'),
+                (sec(raid)['Script'],'0=0,9','0=0,1','force or script mismatch')):
+            with self.subTest(key=key), patch.dict(m.sec,{key:m.sec[key].replace(old,new)}):
+                with self.assertRaisesRegex(ValueError,reason):
+                    trial.validator(m,LAB)
+
+    def test_flankloop_adds_only_red_recurring_orders_to_the_bridge_alarm(self):
+        old,m = self.check_added_rhino_loop('flank','flankloop')
+        for key in ('Arabs House','CellTags','VariableNames'):
+            self.assertEqual(m.sec[key],old.sec[key])
+        sec = sections(m)
+        triggers,_,events,actions,bound,modes = trigger_tables(sec)
+        alarm, = {bound[tag] for tag in sec('CellTags').values()}
+        _,sound,signal = actions[alarm]
+        self.assertEqual((events[alarm],signal[0]),([('1','0','1')],'56'))
+        self.assertEqual(sound[:3],('19','7','WarningAlarm'))
+        counter, = [k for k,v in events.items() if v==[('36','0',signal[2])]]
+        first, = [k for k,ops in actions.items() if any(op[0]=='53' for op in ops)]
+        build,enable = actions[first]
+        repeat = enable[2]
+        self.assertEqual((events[first],events[repeat]),([('13','0','60')],[('13','0','360')]))
+        self.assertEqual((actions[repeat],modes[repeat]),([build],'2'))
+        self.assertEqual({k for k,ops in actions.items() if ops[0][0]=='4'},{first,repeat,alarm,counter})
+        for k,owner,force in ((first,'Russians','5,HTNK'),(alarm,'Russians','3,E2'),(counter,'Arabs','4,HTNK')):
+            team = sec(actions[k][0][2])
+            self.assertEqual((modes[k],triggers[k].split(',')[0],team['House']),('0',owner,owner))
+            self.assertEqual(sec(team['TaskForce'])['0'],force)
+        drop, = [op for ops in actions.values() for op in ops if op[0]=='80']
+        self.assertEqual(sec(drop[2])['House'],'Alliance')
+
+    def test_flankloop_rejects_swapped_teams_and_wrong_factory_owner(self):
+        trial = configure('flankloop')
+        m,_,_ = checked_generate(self.path,trial)
+        sec = sections(m)
+        _,_,events,actions,_,_ = trigger_tables(sec)
+        repeat, = [k for k,v in events.items() if v==[('13','0','360')]]
+        counter, = [k for k,v in events.items() if v==[('36','0','1')]]
+        red,orange = actions[repeat][0][2],actions[counter][0][2]
+        for key,old,new,error in (
+                ('Actions',f'{repeat}=1,4,1,{red},',f'{repeat}=1,4,1,{orange},','broken recurring'),
+                ('Actions',f'{counter}=1,4,1,{orange},',f'{counter}=1,4,1,{red},','reused team'),
+                ('Triggers',f'{repeat}=Russians',f'{repeat}=Arabs','wrong production owner'),
+                (orange,'AreTeamMembersRecruitable=no','AreTeamMembersRecruitable=yes','team recruitment')):
+            with self.subTest(change=old), patch.dict(m.sec,{key:m.sec[key].replace(old,new)}):
+                with self.assertRaisesRegex(ValueError,error):
+                    trial.validator(m,LAB)
+
+    def test_bridgesentry_keeps_the_crossing_and_only_one_independent_guard(self):
+        old,_,_ = checked_generate(self.path,configure('flankloop'))
+        trial = configure('bridgesentry')
+        m,paths,times = checked_generate(self.path,trial)
+        self.assertFalse(paths or times)
+        before,sec = sections(old),sections(m)
+        for key in ('Structures','Infantry','Waypoints','General','Russians House','Arabs House','Alliance House'):
+            self.assertEqual(old.sec[key],m.sec[key],key)
+        tank = 'Russians House,HTNK,256,44,65,144,Area Guard,None,0,-1,0,-1,0,0'
+        self.assertCountEqual(sec('Units').values(),[*before('Units').values(),tank])
+        self.assertNotIn('CellTags',m.sec)
+        self.assertEqual(sec('VariableNames'),{'0':'End exercise,0'})
+        team, = sec('TeamTypes').values()
+        self.assertEqual(sec(team)['House'],'Alliance')
+        for key in (team,sec(team)['Script'],sec(team)['TaskForce']):
+            self.assertEqual(sec(key),before(key))
+        _,_,events,actions,_,_ = trigger_tables(sec)
+        self.assertFalse(any(op[0] in ('4','7','53') for ops in actions.values() for op in ops))
+        timer, = [k for k,ops in actions.items() if ops[0][:3]==('80','1',team)]
+        self.assertEqual(events[timer],[('13','0','15')])
+        layout = inspect_layout(m,sec,trial)
+        moves = layout.land-layout.occupied
+        self.assertIn(m.wp[1],flood(moves,m.wp[20]))
+        self.assertTrue(all((x,y) in moves for x in range(43,61) for y in (66,67,68)))
+
+    def test_bridgesentry_rejects_a_missing_moved_reassigned_or_recruitable_guard(self):
+        trial = configure('bridgesentry')
+        checked_generate(self.path,trial)
+        raw = self.path.read_bytes()
+        row, = [line for line in raw.splitlines() if b'=Russians House,HTNK,' in line]
+        for change in (b'',row.replace(b'44,65',b'44,66'),row.replace(b'Russians',b'Arabs'),
+                       row.replace(b'Area Guard',b'Guard'),row[:-3]+b'1,0',row[:-1]+b'1'):
+            with self.subTest(change=change):
+                self.path.write_bytes(raw.replace(row,change))
+                with self.assertRaisesRegex(ValueError,'one area guard'):
+                    verify(self.path,trial)
+
     def test_only_crossing_is_a_three_lane_wood_bridge(self):
         cls = configure('miners',PADS)
         m,_,_ = checked_generate(self.path,cls)
@@ -1295,14 +1546,16 @@ class ProvingGroundTest(unittest.TestCase):
             wood_bridge((1,2),(4,6))
 
     def test_ready_to_observe_without_base_building(self):
-        for case,wp in [('base',98),('oil',21),('mineguard',4),('minesentry',4),
+        for case,wp in [('base',98),('oil',21),('mineguard',4),('minesentry',4),('minecombo',4),('minezero',4),
+                        ('mineshared',4),*((name,98) for name in self.bridge_cases),
                         ('miners',4),('staggered',4),('manual',4),('orders',4),('intercept',98),
                         ('economy',1),('recovery',4),('restock',4),*((name,8) for name in self.factory_cases)]:
             with self.subTest(case=case):
                 m,_,_ = checked_generate(self.path,configure(case))
                 sec = sections(m)
                 self.assertEqual(sec('Alliance House')['Credits'],'160')
-                funds = '500' if case in ('split4','split5','split5guard') else '1000' if case in self.factory_cases else '400'
+                split = case in ('split4','split5','split5guard') + self.bridge_cases
+                funds = '500' if split else '1000' if case in self.factory_cases else '400'
                 self.assertEqual(sec('Russians House')['Credits'],funds)
                 for diff in ('Easy','Hard'):
                     self.assertEqual(sec('General')['CampaignMoneyDelta'+diff],'0')

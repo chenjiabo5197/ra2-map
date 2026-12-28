@@ -74,6 +74,8 @@ def probe(spec,args,parser):
             return
         counts,waves = trial(variant,additions)
         print(f'PASS {variant.__name__}: {counts.total()} Soviet buildings, {waves} scripted waves')
+        for (name,u,v),(manual,auto) in variant.armor_recruitment.items():
+            print(f'{name} at UV=({u},{v}) recruitment flags: {manual},{auto}')
         if variant.production:
             loops = variant.production.loop_count
             singles = len(variant.production.assaults)-loops
@@ -92,6 +94,9 @@ def probe(spec,args,parser):
                 miners = sum(len(sites) for _,sites in variant.mine_posts.values())
                 print(f'Mine defense: {miners} starting HARV, one-shot alarms: {len(variant.mine_posts)}, '
                       'each requests 3 HTNK on attack')
+            for wp,(lane,target) in variant.flank_responses.items():
+                print(f'Breach{wp}: {variant.command_for(wp)} intercept, '
+                      f'{variant.command_for(lane)} counter raid, attack 0,{target}')
             if variant.reserve_target is not None:
                 print(f'Allied reserve: waypoint {variant.reserve[1]}, attack 0,{variant.reserve_target} after route')
             if variant.production.miners_per_refinery is not None:
