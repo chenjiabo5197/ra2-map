@@ -13,8 +13,28 @@ class Garrison:
     factory: str
     force: tuple[tuple[int, str], ...]
     period: int | None = None
+    on_loss: tuple[str, int, int] | None = None  # One original vehicle (name, u, v).
+    attack_base_threats: bool = True
+    once_at: int | None = None  # A single timed order, independent of combat losses.
+
+    def patrol(self):
+        # In bridgeloss the attack step selected another target after combat.
+        steps = [f'3,{self.rally}']
+        if self.attack_base_threats:
+            steps.append('0,8')
+        return [*steps,'5,2','6,1']
 
     def relief_period(self,index):
+        if self.once_at is not None:
+            if self.on_loss is not None or self.period is not None:
+                raise ValueError('a one-shot garrison cannot also repeat or wait for a loss')
+            if type(self.once_at) is not int or self.once_at<=0:
+                raise ValueError('a one-shot garrison needs a positive delay')
+            return None
+        if self.on_loss is not None:
+            if self.period is not None:
+                raise ValueError('a loss-triggered garrison cannot also have a timer')
+            return None
         # Existing missions stagger the requests for multiple posts.
         if self.period is None:
             return 600+60*index
@@ -70,14 +90,17 @@ class MinerRestock:
 def register_guards(mission,offset,team):
     ids = mission.production_ids
     for i,order in enumerate(mission.production.guards):
-        script = [f'3,{order.rally}','0,8','5,2','6,1']
-        key = team(offset,order,order.rally,script,True)
+        key = team(offset,order,order.rally,order.patrol(),True)
         offset += 1
-        # Mission triggers replace local AI rules: Action 4 requests the team on a timer.
-        # Map action 4 does not enforce TeamType.Max. Check overlap in the live log.
+        # Action 4 can create another team while the previous one is still alive.
+        # A loss tag belongs only to the original vehicle and fires once.
         guard = ids.guards[i]
-        mission.trigger(guard,order.name+' relief',[(13,order.relief_period(i))],
-                [act(4,key,1,team_waypoint(order.rally))],repeat=True,owner=mission.command_for(order.rally))
+        period = order.relief_period(i)
+        delay = order.once_at if order.once_at is not None else period
+        event = (48,0) if delay is None else (13,delay)
+        mission.trigger(guard,order.name+' relief',[event],
+                [act(4,key,1,team_waypoint(order.rally))],repeat=period is not None,
+                owner=mission.command_for(order.rally))
 
     return offset
 

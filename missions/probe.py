@@ -82,6 +82,16 @@ def probe(spec,args,parser):
             print(f'{singles} one-shot factory orders, {loops} recurring factory orders, '
                   f'{len(variant.production.guards)} garrison requests, '
                   f'timed counterattacks: {len(variant.counterattacks)}')
+            for index,guard in enumerate(variant.production.guards):
+                period = guard.relief_period(index)
+                if guard.once_at is not None:
+                    when = f'once at {guard.once_at}'
+                elif guard.on_loss is not None:
+                    when = f'once on loss of {guard.on_loss}'
+                else:
+                    when = f'period {period}'
+                print(f'Garrison: {variant.command_for(guard.rally)} {guard.factory} requests {guard.force} '
+                      f'at waypoint {guard.rally}, {when}, script {" -> ".join(guard.patrol())}')
             if variant.scripted_miners:
                 if variant.first_miner_order_delay is not None:
                     print(f'1 timed HARV request (event 13, {variant.first_miner_order_delay}), '
@@ -97,10 +107,13 @@ def probe(spec,args,parser):
             for wp,(lane,target) in variant.flank_responses.items():
                 print(f'Breach{wp}: {variant.command_for(wp)} intercept, '
                       f'{variant.command_for(lane)} counter raid, attack 0,{target}')
-            if variant.reserve_target is not None:
-                print(f'Allied reserve: waypoint {variant.reserve[1]}, attack 0,{variant.reserve_target} after route')
             if variant.production.miners_per_refinery is not None:
                 print(f'Native miner target per refinery: {variant.production.miners_per_refinery}')
+        for timer,start,force,route in variant.reserve_orders():
+            print(f'Allied reserve at {timer}: {force} from {start} via {route}')
+        if variant.reserve_target is not None:
+            for _,start,_,_ in variant.reserve_orders():
+                print(f'Allied reserve: waypoint {start}, attack 0,{variant.reserve_target} after route')
         print('  '.join(f'{n}={c}' for n,c in sorted(counts.items())))
         if additions:
             print('Trial only. To keep these, append to outposts:',additions)

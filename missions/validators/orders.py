@@ -30,7 +30,8 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab):
     production = variant.production
     owners = {name:k for k,name in sec('Countries').items()}
     used = set()
-    modes = {row.split(',')[2]:row.split(',')[0] for row in sec('Tags').values()}
+    trigger_tags = {row.split(',')[2]:tag for tag,row in sec('Tags').items()}
+    modes = {k:sec('Tags')[tag].split(',')[0] for k,tag in trigger_tags.items()}
 
     def consume(k,owner,repeat=False,disabled=False):
         require(k not in used and triggers[k].split(',')[0]==owner,'wrong production owner')
@@ -148,12 +149,28 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab):
         require(len(hits)==1,'garrison relief trigger count')
         k = hits[0]
         owner = variant.command_for(g.rally)
-        require(ev[k]==[('13','0',str(g.relief_period(i)))] and len(ac[k])==1,'wrong garrison relief timing')
-        consume(k,owner,True)
+        period = g.relief_period(i)
+        if g.on_loss is None:
+            delay = period if period is not None else g.once_at
+            require(ev[k]==[('13','0',str(delay))],'wrong garrison relief timing')
+        else:
+            require(g.period is None and ev[k]==[('48','0','0')],'wrong garrison loss event')
+            name,u,v = g.on_loss
+            tag = trigger_tags[k]
+            tag_field = {'Structures':6,'Units':7,'Infantry':8}
+            attached = [(kind,h,n,p) for kind,h,n,p,f in m.objects
+                        if f[tag_field[kind]]==tag]
+            require(attached==[('Units',owner+' House',name,xy(u,v,m.w))],
+                    'garrison loss tag must be exclusive to the original vehicle')
+        consume(k,owner,period is not None)
         key = ac[k][0][2]
+        require(ac[k]==[('4','1',key,'0','0','0','0',chr(65+g.rally))],'wrong garrison request')
         force,script = orders(key,True,owner)
         require(force==g.force,'wrong garrison force')
-        require(script==[f'3,{g.rally}','0,8','5,2','6,1'],'bad garrison patrol')
+        patrol = [f'3,{g.rally}','5,2','6,1']
+        if g.attack_base_threats:
+            patrol.insert(1,'0,8')
+        require(script==patrol,'bad garrison patrol')
         require(g.rally in m.wp and chr(65+g.rally)==ac[k][0][7]==sec(key)['Waypoint'] and
                 all((u in SHIPS)==(m.kind(m.wp[g.rally])=='water') for _,u in force),
                 'garrison rally waypoint mismatch')
@@ -314,8 +331,8 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
 
     for t,wp,force in cls.waves:
         reinforcement(t,wp,force,cls.approaches[wp])
-    if cls.reserve:
-        reinforcement(*cls.reserve,cls.approaches[cls.reserve[1]],'reserve')
+    for t,wp,force,via in cls.reserve_orders():
+        reinforcement(t,wp,force,via,'reserve')
     for _,t,wp,force in cls.counterattacks:
         reinforcement(t,wp,force,cls.counter_routes[wp],'counterattack')
 

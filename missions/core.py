@@ -24,7 +24,8 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     scattered = 0
     header = '; Allied campaign mission\n\n'
     goals = production = reserve = None
-    reserve_target = None  # Optional attack target after the Allied reserve's route.
+    extra_reserves = ()  # (timer, start, force, route) for independent Allied teams.
+    reserve_target = None  # Optional attack target after each Allied reserve's route.
     reveal = (98,)
     progress = ()
     waves = counterattacks = ()
@@ -33,6 +34,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     base = defenses = neutral = outposts = ()
     vehicles = infantry = armor = patrols = dogs = ()
     armor_recruitment = {}  # Optional (name, u, v) -> recruitment flags for that vehicle only.
+    armor_on_guard = ()  # Armor sites (name, u, v) assigned Guard instead of Area Guard.
     deck = {}
     miners = drills = alarm_lines = naval_alarms = ()
     mine_posts = {}
@@ -71,7 +73,8 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             raise ValueError('factory support requires a production configuration')
         if self.scripted_miners and self.mine_posts:
             raise ValueError('a starting miner has only one tag for either loss or attack')
-        if self.reserve_target is not None and (not self.reserve or type(self.reserve_target) is not int
+        if self.reserve_target is not None and (not (self.reserve or self.extra_reserves)
+                                                or type(self.reserve_target) is not int
                                                 or self.reserve_target not in range(1,12)):
             raise ValueError('reserve target needs an Allied reserve and a valid attack category')
         self.rng = random.Random(self.seed)
@@ -83,6 +86,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
         self.ore = {}
         self.sections = {}
         self.ids = TriggerIds()
+        self.production_ids = None
         flags = (name for _,_,name in self.goals.targets) if self.goals else self.progress
         self.variables = [f'{name},0' for name in flags]
         if self.production and self.production.watch_lab:
@@ -121,6 +125,12 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
         self.place_miners()
         self.place_drills()
 
+    def reserve_production(self):
+        # A vehicle loss tag needs its trigger ID before the unit is placed.
+        if self.production_ids is None:
+            self.production_ids = self.production.allocate(self.ids)
+        return self.production_ids
+
     def deploy(self):
         for name,u,v in self.vehicles:
             self.unit(BLUE,name,u,v,task='Harvest' if self.auto_harvest and name=='CMIN' else 'Guard')
@@ -128,8 +138,24 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             self.unit(BLUE,*troop,foot=True)
         if any(site not in self.armor for site in self.armor_recruitment):
             raise ValueError('recruitment override needs a preplaced armor unit')
+        if any(site not in self.armor for site in self.armor_on_guard):
+            raise ValueError('Guard assignment needs a preplaced armor unit')
+        loss_tags = {}
+        if self.production:
+            for index,guard in enumerate(self.production.guards):
+                site = guard.on_loss
+                if site is None:
+                    continue
+                if site not in self.armor or site in loss_tags:
+                    raise ValueError('garrison loss needs a distinct preplaced armor unit')
+                if self.owner_at(RED,site[1])!=self.command_for(guard.rally):
+                    raise ValueError('garrison loss must belong to the responding house')
+                loss_tags[site] = f'0200{self.reserve_production().guards[index]:04d}'
         for vehicle in self.armor:
-            self.unit(RED,*vehicle,recruitment=self.armor_recruitment.get(tuple(vehicle),(1,0)))
+            site = tuple(vehicle)
+            self.unit(RED,*vehicle,task='Guard' if site in self.armor_on_guard else None,
+                      tag=loss_tags.get(site,'None'),
+                      recruitment=self.armor_recruitment.get(site,(1,0)))
         for u,v in self.patrols:
             self.unit(RED,'E2',u,v,True)
             self.unit(RED,'FLAKT',u+1,v,True)
@@ -216,25 +242,33 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     def register_objectives(self,trigger,act,wave_start):
         self.goals.register(self,trigger,act)
 
+    @classmethod
+    def reserve_orders(cls):
+        """Allow separate routes for Allied teams arriving at the same waypoint."""
+        if cls.reserve:
+            timer,start,force = cls.reserve
+            yield timer,start,force,cls.approaches[start]
+        yield from cls.extra_reserves
+
     def triggers_for_mission(self):
         self.reserve_objectives()
-        waves = list(self.waves)
-        if self.reserve:
-            waves.append(self.reserve)
+        reserves = tuple(self.reserve_orders())
+        count = len(self.waves)+len(reserves)
         # These are preferred starts, not fixed slots. Each group can move
-        # when the preceding one grows, including the allied reserve.
-        wave_start = self.ids.claim_block(len(waves), 'Waves and reserve', 10) if waves else None
-        self.production_ids = self.production.allocate(self.ids) if self.production else None
+        # when the preceding one grows, including the Allied reserves.
+        wave_start = self.ids.claim_block(count, 'Waves and reserve', 10) if count else None
+        if self.production:
+            self.reserve_production()
         if self.counterattacks:
             counter_start = self.ids.claim_block(len(self.counterattacks), 'Counterattacks', 30)
 
         self.register_objectives(self.trigger,act,wave_start)
-        for n,(seconds,start,force) in enumerate(waves):
-            friendly = n == len(self.waves)
-            label = 'Allied reserve' if friendly else f'Wave {n+1}'
-            reinforcement(self,n, wave_start+n, label, seconds, start, force,
-                          self.approaches[start], friendly)
-        count = len(waves)
+        for n,(seconds,start,force) in enumerate(self.waves):
+            reinforcement(self,n,wave_start+n,f'Wave {n+1}',seconds,start,force,self.approaches[start])
+        for i,(seconds,start,force,route) in enumerate(reserves):
+            n = len(self.waves)+i
+            label = 'Allied reserve' if i==0 else f'Allied reserve {i+1}'
+            reinforcement(self,n,wave_start+n,label,seconds,start,force,route,friendly=True)
         for i,(name,seconds,start,force) in enumerate(self.counterattacks):
             reinforcement(self,count+i, counter_start+i, name, seconds, start, force,
                           self.counter_routes[start])
