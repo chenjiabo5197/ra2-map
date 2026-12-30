@@ -1,0 +1,66 @@
+# 通用试验场索引
+
+[操作与回放](../skill/references/editing.md#通用试验场) · [当前进度](../ROADMAP.md#当前实测顺序)
+
+以配置名查操作、停止条件和实测记录。每个配置只在一处维护详细证据。各轮使用同一张底图，只有试验装置和订单不同。组合实测与正式关卡验收分开记录。
+
+## 按主题查
+
+| 主题 | 配置 |
+|---|---|
+| [基础与过桥](#试验配置) | [`base`](#base)、[`intercept`](#intercept) |
+| [经济与补车](economy.md#试验配置) | [`oil`](economy.md#oil)、[`economy`](economy.md#economy)、[`miners`](economy.md#miners)、[`staggered`](economy.md#staggered)、[`manual`](economy.md#manual)、[`orders`](economy.md#orders)、[`unload`](economy.md#unload)、[`single`](economy.md#single)、[`recovery`](economy.md#recovery)、[`restock`](economy.md#restock) |
+| [重建、复产与编队](production.md#试验配置) | [`power`](production.md#power)、[`rebuild`](production.md#rebuild)、[`powercombo`](production.md#powercombo)、[`tempo`](production.md#tempo)、[`tempo40`](production.md#tempo40)、[`trio`](production.md#trio)、[`six`](production.md#six)、[`mixed`](production.md#mixed)、[`mixed6`](production.md#mixed6)、[`heavy6`](production.md#heavy6)、[`dual6`](production.md#dual6)、[`split4`](production.md#split4) |
+| [地面进攻与 V3](assault.md#试验配置) | [`rhino4`](assault.md#rhino4)、[`rhino4open`](assault.md#rhino4open)、[`rhino5`](assault.md#rhino5)、[`split5`](assault.md#split5)、[`split5guard`](assault.md#split5guard)、[`v3`](assault.md#v3)、[`v3pair`](assault.md#v3pair)、[`v3strict`](assault.md#v3strict)、[`v3escort`](assault.md#v3escort)、[`v3follow`](assault.md#v3follow) |
+| [空袭与地空协同](air.md#试验配置) | [`kirov`](air.md#kirov)、[`kirovwp`](air.md#kirovwp)、[`kirovopen`](air.md#kirovopen)、[`kirovdirect`](air.md#kirovdirect)、[`kirovloop`](air.md#kirovloop)、[`kirov3`](air.md#kirov3)、[`kirov3loop`](air.md#kirov3loop)、[`kirovlab`](air.md#kirovlab)、[`shared`](air.md#shared)、[`sharedguard`](air.md#sharedguard)、[`splitair`](air.md#splitair) |
+| [护矿与反扑](mines.md#试验配置) | [`mineguard`](mines.md#mineguard)、[`minesentry`](mines.md#minesentry)、[`minecombo`](mines.md#minecombo)、[`minezero`](mines.md#minezero)、[`mineshared`](mines.md#mineshared) |
+| [桥头拦截与联防](bridge.md#试验配置) | [`flank`](bridge.md#flank)、[`flankloop`](bridge.md#flankloop)、[`bridgesentry`](bridge.md#bridgesentry)、[`flankguard`](bridge.md#flankguard)、[`bridgefeint`](bridge.md#bridgefeint)、[`bridgehold`](bridge.md#bridgehold)、[`bridgefront`](bridge.md#bridgefront)、[`bridgepair`](bridge.md#bridgepair) |
+| [驻防与补位](garrison.md#试验配置) | [`bridgepost`](garrison.md#bridgepost)、[`bridgeloss`](garrison.md#bridgeloss)、[`bridgestay`](garrison.md#bridgestay)、[`bridgewatch`](garrison.md#bridgewatch)、[`bridgerelief`](garrison.md#bridgerelief)、[`bridgeshared`](garrison.md#bridgeshared)、[`bridgepriority`](garrison.md#bridgepriority)、[`bridgefirst`](garrison.md#bridgefirst)、[`bridgeequal`](garrison.md#bridgeequal) |
+
+## 运行方法
+
+在仓库根目录执行。`--list` 列出全部选项。下面用 `powercombo` 演示，换配置只需替换名称。
+
+~~~powershell
+python -m missions.build --list
+python -m missions.build --lab powercombo --probe
+python -m missions.build --lab powercombo
+python -m missions.build --lab powercombo --verify
+~~~
+
+`--probe` 仅临时生成。去掉该参数会更新本地 `新关卡/通用试验场/` 的地图和配图。`--verify` 只读回成品。准备下一局时按[实机前核对](../skill/references/editing.md#实机前核对游戏和地图版本)自动换图，重新开始盟军新战役。旧存档保留原配置。
+
+## 开局资金
+
+玩家开局 16,000，苏军在 `power`、`rebuild`、`powercombo`、`tempo`、`tempo40`、`trio`、`six`、`mixed`、`mixed6`、`heavy6`、`dual6`、`rhino4`、`rhino4open`、`rhino5`、`v3`、`v3pair`、`v3strict`、`v3escort`、`v3follow` 和单基地基洛夫试验中为 100,000。`split4`、`split5`、`split5guard`、`splitair`、`flank`、`flankloop`、`bridgesentry`、`flankguard`、`bridgefeint`、`bridgehold`、`bridgefront`、`bridgepair`、`bridgepost`、`bridgeloss`、`bridgestay`、`bridgewatch`、`bridgerelief`、`bridgeshared`、`bridgepriority`、`bridgefirst` 和 `bridgeequal` 由两家苏军各持 50,000，其余配置保留 40,000。关闭难度资金差额。
+
+## 新增或复测
+
+沿用[验证流程](../skill/references/editing.md#功能验证与排错流程)。每个配置以命令行名称为三级标题，写清目的、对照、操作、停止条件和适用范围。在对应的“配置名 记录”下按轮次追加证据，保留未通过的对照、日志标识、采样缺口和无法判断的环节。无实测时写明待验证。更新上表和受影响的[路线图](../ROADMAP.md)，不用复制逐帧记录。
+
+## 试验配置
+
+### base
+
+**基础布置**
+
+单独运行 `python -m missions.build --lab` 恢复无订单底图。开局检查视野、矿车和桥面。可用 `--lab --ai NAHAND NAWEAP` 试放兵营和重工。
+
+#### base 记录
+
+- `base` 基础布置中，玩家过桥和矿车运行正常。苏军没有自行建设兵营和重工，未设置拦截和进攻订单。
+
+### intercept
+
+**桥头防守 · 分批增援**　预置兵营和重工，测一次过桥警报和桥头防守。
+
+优先让玩家直接观察。开局用[动作 16 和 112](https://modenc.renegadeprojects.com/Actions_%28maps%29/RA2YR)显示全图并定位观察区。占井看兵营和油井。交付过桥测试前，执行 `python -m missions.build --lab intercept`，再加 `--verify` 读回同一文件。简报应标有 `INTERCEPT`，开局北岸同时可见兵营和重工。只执行 `--lab` 会恢复无订单的基础布置，见[基础版实测](#base-记录)。
+
+- **观察过桥。** 事件 13 参数 15 派一辆盟军坦克从南岸出发，按南、北、南、北、南往返。若车辆未过桥，先查增援和移动脚本。桥上 12 格共用一个单次触发器，盟军首次进入时请求三名动员兵并播放 `WarningAlarm`。记录警报与兵营出兵各几次。听到警报但兵营无响应时，先查动作 4 的生产和组队。
+- **观察防线。** [分批增援版实机通过](#intercept-记录)。要给桥头防线提供两个可区分的目标，可用两个独立的事件 13 和两个单车小队，每队用动作 80 直接增援 `1,HTNK`。参数 180 从南桥头路点 19 出发，参数 270 从右侧雪地路点 22 出发，都向路点 3 移动。玩家确认两车先后到场、第二辆主动进攻、光棱塔切换目标、碉堡开火和供电正常。这两次增援不依赖过桥警报或重工生产。原来同队 `2,HTNK` 只看到一辆的原因仍未确定。
+
+#### intercept 记录
+
+- `intercept` 首轮实机通过四项。北岸兵营和重工预置正常，盟军坦克自动往返，首次过桥警报和三名动员兵响应正常，重复过桥未再次触发。
+- 首轮第五项在南桥头一次增援两辆犀牛，实机只观察到一辆。原因未定，同队双车同时到场仍未验证。
+- `intercept` 分批增援版复测 **5 项全部通过**。① 两辆犀牛先后从南桥头和右侧雪地出现。② 第二辆主动向玩家基地进攻。③ 光棱塔自动切换目标并连续开火。④ 机枪碉堡在敌人进入射程后开火。⑤ 玩家基地供电正常。两辆犀牛来自独立的直接增援。
