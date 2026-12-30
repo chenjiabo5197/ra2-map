@@ -42,7 +42,7 @@ python -m missions.build --lab powercombo --verify
 
 末尾加 `--probe` 临时生成，已导出的图保持原样。用相同配置加 `--verify` 只读校验。换配置后需从盟军新战役重新开始，旧存档沿用原布置。测试结束可直接退出。除 `power` 和 `powercombo` 外，也可摧毁右上方核电厂结束试验。
 
-扩展时先看 [trials.py](../../../missions/trials.py) 的 `PADS` 和 `CASES`，复用正式关卡的机制，每次只开启待测行为。用 `python -m unittest tests.test_modules.ProvingGroundTest -v` 检查桥面与通路、开局资金、底图一致、订单隔离和单一输出。实机通过后再进正式关卡检查联动。
+扩展时先看 [trials.py](../../../missions/trials.py) 的 `PADS` 和 `CASES`，复用正式关卡的机制，每次只开启待测行为。用 `python -m unittest discover -s tests -p "test_trials_*.py" -v` 检查桥面与通路、开局资金、底图一致、订单隔离和单一输出。实机通过后再进正式关卡检查联动。
 
 ### 实机前核对游戏和地图版本
 

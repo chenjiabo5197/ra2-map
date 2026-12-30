@@ -20,5 +20,5 @@
 - **经济与节奏**　后续大图默认采用[富资金方案](docs/design-principles.md#四经济标准已导出难度分支结算待测)，保留正常采矿和原生补车。**暂缓连续补造矿车，不作为开发或验收前提。** 只有实机确认高额启动金仍因矿车损失而过早耗尽、进攻无法维持时，才重新评估补车优先级。
 - **交付**　给用户展示本次导出的 PNG，附同目录的地图链接，标明静态检查与实机结果。准备下一局实测时，助手按[实机准备流程](docs/skill/references/editing.md#实机前核对游戏和地图版本)核验成品和游戏版本，自动替换游戏入口地图，**不备份旧图**，读回核对并开启或复用记录器。无需等待看图确认。用户只负责进游戏测试，告知结束后由助手停止记录并复核本局日志。仅生成、预览或离线检查时不改游戏目录。
 - **版本管理**　参见 [README](README.md)。`新关卡/` 整个目录只保留在本地，生成所需的文本参数在 `missions/allied.ini`。修改可复用代码请直接编辑 `ra2map/`、`missions/` 和 `tests/`。不要把本地样图、个人记忆或游戏目录作为构建的必需输入。
-- **后续积累**　各配置的步骤、停止条件和实测证据集中写在[对应主题](docs/experiments/README.md)，共用流程和故障定位写入[改图手册](docs/skill/references/editing.md)，格式结论放入[格式记录](docs/skill/references/format-notes.md)。成品基线统一记在 `tests/test_golden.py`。公共机制的组合测试放在 `tests/test_modules.py`，特有问题放在对应关卡测试。玩法、成品和试玩情况记在各关说明，区分已测试和待验证。
+- **后续积累**　各配置的步骤、停止条件和实测证据集中写在[对应主题](docs/experiments/README.md)，共用流程和故障定位写入[改图手册](docs/skill/references/editing.md)，格式结论放入[格式记录](docs/skill/references/format-notes.md)。成品基线统一记在 `tests/test_golden.py`。公共机制的组合测试放在 `tests/test_modules.py`，试验场专项测试按主题放在 `tests/test_trials_*.py`，特有问题放在对应关卡测试。玩法、成品和试玩情况记在各关说明，区分已测试和待验证。
 - **Skill 文档位置**　`.workbuddy-ai/` 整目录不进 Git，本地只保留一个 Skill 发现入口（指向 `docs/skill/SKILL.md`）。要改 Skill 内容直接改 `docs/skill/`，不要再往 `.workbuddy-ai/` 写文档。

@@ -34,6 +34,12 @@ python -m missions.build --lab powercombo --verify
 
 玩家开局 16,000，苏军在 `power`、`rebuild`、`powercombo`、`tempo`、`tempo40`、`trio`、`six`、`mixed`、`mixed6`、`heavy6`、`dual6`、`rhino4`、`rhino4open`、`rhino5`、`v3`、`v3pair`、`v3strict`、`v3escort`、`v3follow` 和单基地基洛夫试验中为 100,000。`split4`、`split5`、`split5guard`、`splitair`、`flank`、`flankloop`、`bridgesentry`、`flankguard`、`bridgefeint`、`bridgehold`、`bridgefront`、`bridgepair`、`bridgepost`、`bridgeloss`、`bridgestay`、`bridgewatch`、`bridgerelief`、`bridgeshared`、`bridgepriority`、`bridgefirst` 和 `bridgeequal` 由两家苏军各持 50,000，其余配置保留 40,000。关闭难度资金差额。
 
+## 离线检查
+
+完整试验场用 `python -m unittest discover -s tests -p "test_trials_*.py" -v`。单独复查某个主题时，在下方选择测试模块，例如 `python -m unittest tests.test_trials_production -v`。临时输出与跨主题断言由 [trial_support.py](../../tests/trial_support.py) 提供。改动配置名或链接后运行 `python -m unittest tests.test_documentation`。
+
+[基础与过桥](../../tests/test_trials_common.py) · [经济与补车](../../tests/test_trials_economy.py) · [重建、复产与编队](../../tests/test_trials_production.py) · [地面进攻与 V3](../../tests/test_trials_assault.py) · [空袭与地空协同](../../tests/test_trials_air.py) · [护矿与反扑](../../tests/test_trials_mines.py) · [桥头拦截与联防](../../tests/test_trials_bridge.py) · [驻防与补位](../../tests/test_trials_garrison.py)
+
 ## 新增或复测
 
 沿用[验证流程](../skill/references/editing.md#功能验证与排错流程)。每个配置以命令行名称为三级标题，写清目的、对照、操作、停止条件和适用范围。在对应的“配置名 记录”下按轮次追加证据，保留未通过的对照、日志标识、采样缺口和无法判断的环节。无实测时写明待验证。更新上表和受影响的[路线图](../ROADMAP.md)，不用复制逐帧记录。

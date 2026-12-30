@@ -51,7 +51,7 @@ class HillPost(Campaign):
 | 开局波次、友军增援、定时反扑 | `waves`、`reserve` 共用 `approaches`。`counterattacks` 用 `counter_routes` | [直接增援](../missions/mechanics/reinforcement.py) |
 | 单次或循环攻势、补防、条件空袭 | `production = Production(assaults=(...), guards=(...))`。设 `Assault.period=None` 仅发一次订单，正数表示循环间隔。需要玩家首次拥有实验室后才发单时用 `needs_lab=True`，可配 `air_alert` | [生产订单](../missions/mechanics/production.py)、[补防和支援](../missions/mechanics/defense.py) |
 | 三档经济与重建 | 参考[富资金版](../missions/levels/rich_start.py)设置 `Production.credits`（单位为百）。在 `economy_targets` 写入含补贴的三档总额。多基地用 `depot_plan`、`enemy_countries`、`owner_at`、`command_for`、`configure_enemy`。重建顺序用 `rebuild_order` | [经济](../missions/mechanics/economy.py)、[多据点](../missions/levels/strait_blockade.py) |
-| 采矿与应援 | 初始矿车用 `miners`，原生补车用 `miners_per_refinery`。`mine_posts` 绑定矿车遇袭，`scripted_miners` 和 `miner_rally` 绑定矿车损失。两种标签不能同时挂在同一辆车上 | [组合测试](../tests/test_modules.py) |
+| 采矿与应援 | 初始矿车用 `miners`，原生补车用 `miners_per_refinery`。`mine_posts` 绑定矿车遇袭，`scripted_miners` 和 `miner_rally` 绑定矿车损失。两种标签不能同时挂在同一辆车上 | [矿车订单](../tests/test_trials_economy.py) · [护矿](../tests/test_trials_mines.py) |
 | 占井、越线拦截、跨区反扑 | 占井用 `oil_targets`、`oil_rallies`。拦截用 `alarm_lines`、`intercepts`，可加 `naval_alarms`、`alarm_origins`、`flank_responses` | [南湾](../missions/levels/grand_bay.py)、[支援指令](../missions/mechanics/defense.py) |
 
 工厂支援需要 `Production`。护矿、补车、占井可分别启用，无需配置警戒线。`Production()` 默认启用原生补车，设 `miners_per_refinery=None` 可关闭本图的补车规则。新关按[经济标准](design-principles.md#四经济标准已导出难度分支结算待测)优先给 AI 充足启动金，保留采矿和原生补车。连续补车不作为新关验收前提。
@@ -73,7 +73,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 1. 新增触发器统一通过 `self.ids.claim` 或 `claim_block` 分配，测试按事件、对象标签和动作查找。扩波见 [test_triggers.py](../tests/test_triggers.py)。不要原地修改父类配置或无意改变随机调用顺序。
 2. 核对 PNG 和地图后，在 `tests/test_golden.py` 的 `GOLDEN` 加入 `3: {'default': ('小写 SHA-256', 字节数)}`。用下面两条命令取得实值。注册表和基线必须一一对应。只在确认有意改图后更新已有基线。
-3. 运行全部测试。公共机制的正反例放到 `tests/test_modules.py`，独有玩法才补关卡专用测试。记录本关玩法、输出目录和待试玩项，展示同一次导出的 PNG 和地图链接。
+3. 运行全部测试。公共机制的正反例放到 `tests/test_modules.py`，试验场用例按主题放到 `tests/test_trials_*.py`，独有玩法才补关卡专用测试。记录本关玩法、输出目录和待试玩项，展示同一次导出的 PNG 和地图链接。
 
 ~~~powershell
 $map = '.\新关卡\03-山口哨站\all03u.map'
