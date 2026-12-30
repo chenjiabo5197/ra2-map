@@ -207,6 +207,10 @@ def inspect_layout(m,sec,cls):
             area -= cells
             buildings.append((name,cells,row[6]))
         else:
+            if kind=='Units':
+                site = (name,*coords[p])
+                if site in cls.armor:
+                    require(row[2]==str(cls.armor_health.get(site,256)),f'wrong initial health for {name} at {p}')
             units.append((name,p))
         occupied.update(cells)
         objects.append((name,p,cells,building,house))

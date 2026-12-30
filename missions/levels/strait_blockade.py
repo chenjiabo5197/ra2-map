@@ -88,7 +88,7 @@ class Mission02(Campaign):
             Assault('Wolfpack',3,1050,480,((2,'SUB'),),via=(4,5)),
             Assault('Motor rifles',0,1120,480,((4,'E2'),(2,'FLAKT')),recruitable=True),
             Assault('Screen',11,1290,480,((3,'HYD'),),via=(12,13)),
-            Assault('Siege',0,1420,720,((2,'V3'),),target=7,limit=1),
+            Assault('Siege',0,1420,720,((2,'V3'),),target=7,limit=1,only_target_house_enemy=False),
             Assault('Bombardment',11,1670,960,((1,'DRED'),),target=6,limit=1,via=(12,13)),
             Assault('Heavy armor',0,1820,720,((2,'APOC'),),target=6,limit=1),
             Assault('Air raid',16,2010,1200,((1,'ZEP'),),target=2,limit=1,needs_lab=True),

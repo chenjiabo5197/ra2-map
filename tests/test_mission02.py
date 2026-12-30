@@ -80,6 +80,18 @@ class StraitTest(unittest.TestCase):
                     self.orders()
                 actions[k] = old
 
+    def test_v3_siege_relaxes_targeting_but_power_raid_stays_restricted(self):
+        teams = [self.sec(k) for k in self.sec('TeamTypes').values()]
+        launchers = {t['Name']:t for t in teams if self.sec(t['TaskForce'])['0']=='2,V3'}
+        self.assertEqual({name:(self.sec(t['Script'])['0'],t['OnlyTargetHouseEnemy'])
+                          for name,t in launchers.items()},
+                         {'Siege':('0,7','no'),'Cut power':('0,9','yes')})
+        self.assertEqual({o.name for o in Mission02.production.assaults if not o.only_target_house_enemy},
+                         {'Siege'})
+        launchers['Siege']['OnlyTargetHouseEnemy'] = 'yes'
+        with self.assertRaisesRegex(ValueError,'OnlyTargetHouseEnemy'):
+            self.orders()
+
     def test_broken_factory_loop_and_escort(self):
         actions = self.sec('Actions')
         key = next(k for k,a in actions.items() if ',53,2,' in a)

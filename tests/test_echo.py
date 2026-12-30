@@ -7,7 +7,10 @@ import unittest
 from missions.snow_echo import generate
 from ra2map.terrain import xy
 from missions.levels.grand_bay import GrandBay
+from missions.levels.rich_start import RichStart
+from missions.pipeline import checked_generate
 from missions.probe_echo import candidates, trial
+from missions.validators.common import sections
 from missions.verify_echo import verify, groups
 from ra2map import maplib as ml, render_minimap as rm
 
@@ -163,6 +166,20 @@ class EchoTest(unittest.TestCase):
         self.assertEqual(counts['NAHAND'],1+sum(n=='NAHAND' for n,_,_ in
                                                  [*base.defenses,*base.outposts]))
         self.assertNotIn(site,GrandBay.outposts)
+
+    def test_rich_start_relaxes_targeting_only_for_the_two_v3_siege_teams(self):
+        m,_,_ = checked_generate(self.path,RichStart)
+        sec = sections(m)
+        teams = [sec(k) for k in sec('TeamTypes').values()]
+        launchers = {t['Name']:(t['House'],sec(t['Script'])['0'],t['OnlyTargetHouseEnemy'])
+                     for t in teams if sec(t['TaskForce'])['0']=='2,V3'}
+        self.assertEqual(launchers,{
+            'West siege':('Arabs','0,7','no'),
+            'East siege':('Confederation','0,7','no'),
+            'East power raid':('Confederation','0,9','yes'),
+        })
+        self.assertEqual({o.name for o in RichStart.production.assaults if not o.only_target_house_enemy},
+                         {'West siege','East siege'})
 
     def test_production_and_reactor_timing(self):
         """Trace exported orders, not engine travel or factory completion times."""

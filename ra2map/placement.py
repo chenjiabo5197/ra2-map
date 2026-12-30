@@ -59,7 +59,10 @@ class Placement:
             return p not in self.busy and open_water(self.tiles,p)
         return self.available(p)
 
-    def unit(self,side,name,u,v,foot=False,task=None,tag='None',*,recruitment=(1,0)):
+    def unit(self,side,name,u,v,foot=False,task=None,tag='None',*,recruitment=(1,0),health=256):
+        # Maps store the fraction of full strength in 256ths, not hit points.
+        if type(health) is not int or not 1<=health<=256:
+            raise ValueError('initial health must be an integer from 1 to 256')
         # The two trailing map fields correspond to teams with Autocreate=no/yes.
         if (not isinstance(recruitment,tuple) or len(recruitment)!=2
                 or any(type(bit) is not int or bit not in (0,1) for bit in recruitment)):
@@ -73,7 +76,7 @@ class Placement:
         side = self.owner_at(side,u)
         facing = 32 if side==self.player else 144
         task = task or ('Guard' if side==self.player else 'Area Guard')
-        head = f'{side} House,{name},256,{x},{y}'
+        head = f'{side} House,{name},{health},{x},{y}'
         if foot:
             self.troops.append(f'{head},1,{task},{facing},None,0,-1,0,{flags}')
         else:

@@ -34,6 +34,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     base = defenses = neutral = outposts = ()
     vehicles = infantry = armor = patrols = dogs = ()
     armor_recruitment = {}  # Optional (name, u, v) -> recruitment flags for that vehicle only.
+    armor_health = {}  # (name, u, v) -> initial health in 256ths of full strength.
     armor_on_guard = ()  # Armor sites (name, u, v) assigned Guard instead of Area Guard.
     deck = {}
     miners = drills = alarm_lines = naval_alarms = ()
@@ -138,6 +139,8 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             self.unit(BLUE,*troop,foot=True)
         if any(site not in self.armor for site in self.armor_recruitment):
             raise ValueError('recruitment override needs a preplaced armor unit')
+        if any(site not in self.armor for site in self.armor_health):
+            raise ValueError('initial health override needs a preplaced armor unit')
         if any(site not in self.armor for site in self.armor_on_guard):
             raise ValueError('Guard assignment needs a preplaced armor unit')
         loss_tags = {}
@@ -155,6 +158,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             site = tuple(vehicle)
             self.unit(RED,*vehicle,task='Guard' if site in self.armor_on_guard else None,
                       tag=loss_tags.get(site,'None'),
+                      health=self.armor_health.get(site,256),
                       recruitment=self.armor_recruitment.get(site,(1,0)))
         for u,v in self.patrols:
             self.unit(RED,'E2',u,v,True)

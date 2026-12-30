@@ -15,11 +15,11 @@ from missions.levels.rich_start import RichStart
 
 GOLDEN = {
     1: {
-        'rich-start': ('83a543ed0a9b02da22ad8f571425eb6f3ccb1e810b7287da522827796d547114',509562),
+        'rich-start': ('16400196acac1886ebc24e5bc0a816ef0d3079ac598c5947760c006cda160824',509560),
         'large': ('4a642f24e921a37fa8eae0ad2d1c54a8e26795d41b7857a78567c74d8e4ff430', 505016),
     },
     2: {
-        'default': ('a2541d2ed160c34b547dd2f250da184c86621d7749555b59dc3c2b29024a5358',563425),
+        'default': ('6695b5398053b7283c0f716270adfa5f24eee2897bc5b2c842329ded44ce1a45',563424),
     },
 }
 

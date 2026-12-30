@@ -71,6 +71,8 @@
 
 该版有 13 组循环进攻订单，另有六处护矿和两路越线后的跨区反击。取消默认版的工程师占井和矿车损失后脚本补车，保留引擎补车配置。静态校验覆盖资金、订单、目标和路线。补贴到账、出兵效果以及截矿后能维持多久仍待实机验证。
 
+**双 V3 攻坚。** 西岸和东岸各一队，每队两辆，首单计时 1455，循环 720，优先级 6。根据[试验场选敌对照](skill/references/editing.md#双-v3-选敌对照)，两队均已放宽选敌限制（`OnlyTargetHouseEnemy=no`），优先攻击防御建筑。东岸计时 2640 的 V3 袭电队保持 `yes`。正式大图待查两岸能否独立出厂、抵达射程并连续转火。
+
 ~~~powershell
 python -m missions.build 1 --variant rich-start --probe
 python -m missions.build 1 --variant rich-start

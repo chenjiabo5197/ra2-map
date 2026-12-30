@@ -165,7 +165,7 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab):
         consume(k,owner,period is not None)
         key = ac[k][0][2]
         require(ac[k]==[('4','1',key,'0','0','0','0',chr(65+g.rally))],'wrong garrison request')
-        force,script = orders(key,True,owner)
+        force,script = orders(key,True,owner,priority=g.priority)
         require(force==g.force,'wrong garrison force')
         patrol = [f'3,{g.rally}','5,2','6,1']
         if g.attack_base_threats:

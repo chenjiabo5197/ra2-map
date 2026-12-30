@@ -16,6 +16,11 @@ class Garrison:
     on_loss: tuple[str, int, int] | None = None  # One original vehicle (name, u, v).
     attack_base_threats: bool = True
     once_at: int | None = None  # A single timed order, independent of combat losses.
+    priority: int = 5
+
+    def __post_init__(self):
+        if type(self.priority) is not int or self.priority<0:
+            raise ValueError('garrison priority must be a non-negative integer')
 
     def patrol(self):
         # In bridgeloss the attack step selected another target after combat.
@@ -90,7 +95,7 @@ class MinerRestock:
 def register_guards(mission,offset,team):
     ids = mission.production_ids
     for i,order in enumerate(mission.production.guards):
-        key = team(offset,order,order.rally,order.patrol(),True)
+        key = team(offset,order,order.rally,order.patrol(),defense=True,priority=order.priority)
         offset += 1
         # Action 4 can create another team while the previous one is still alive.
         # A loss tag belongs only to the original vehicle and fires once.

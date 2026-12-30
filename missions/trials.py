@@ -28,7 +28,15 @@ BRIDGE_POST = Garrison('North bridge post',25,'NAWEAP',((1,'HTNK'),),period=90)
 BRIDGE_LOSS = replace(BRIDGE_POST,period=None,on_loss=BRIDGE_SENTRY)
 BRIDGE_STAY = replace(BRIDGE_LOSS,attack_base_threats=False)
 BRIDGE_WATCH = replace(BRIDGE_STAY,on_loss=None,once_at=90)
-BRIDGE_LOSS_CASES = {'bridgeloss':BRIDGE_LOSS,'bridgestay':BRIDGE_STAY}
+# The first duel cost 195 HP in both full-strength trials. Aim for about 230/400.
+BRIDGE_RELIEF_HEALTH = 147
+BRIDGE_PRIORITY = replace(BRIDGE_STAY,priority=9)
+BRIDGE_FIRST_CASES = ('bridgefirst','bridgeequal')
+BRIDGE_SHARED_CASES = ('bridgeshared','bridgepriority',*BRIDGE_FIRST_CASES)
+BRIDGE_RELIEF_CASES = ('bridgerelief',*BRIDGE_SHARED_CASES)
+BRIDGE_LOSS_CASES = {'bridgeloss':BRIDGE_LOSS,'bridgestay':BRIDGE_STAY,
+                     'bridgerelief':BRIDGE_STAY,'bridgeshared':BRIDGE_STAY,
+                     'bridgepriority':BRIDGE_PRIORITY,'bridgefirst':BRIDGE_PRIORITY,'bridgeequal':BRIDGE_STAY}
 BRIDGE_POST_CASES = {'bridgepost':BRIDGE_POST,'bridgewatch':BRIDGE_WATCH,**BRIDGE_LOSS_CASES}
 WELL = (13,21)
 MINERS = ((32,15),(35,15))
@@ -64,6 +72,10 @@ HEAVY_REPORT = GROUP_OBSERVATION + '开局满三分半也可结束，无需存�
 RHINO_ORDER = Assault('Rhino assault',lane=1,first=60,period=None,force=((4,'HTNK'),))
 RHINO_OPEN_ORDER = replace(RHINO_ORDER,only_target_house_enemy=False)
 RHINO_LOOP_ORDER = replace(RHINO_OPEN_ORDER,force=((5,'HTNK'),),period=360,recruitable=True)
+# Start around frame 1950 so the sentry loss (~2230) falls during the first build (~540 frames).
+BRIDGE_FIRST_ORDER = replace(RHINO_LOOP_ORDER,first=130)
+BRIDGE_FIRST_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
+                       '首批五辆犀牛上桥后再看五秒即可退出。\n战役提前结束或开局满一分钟也可停止。')
 FLANK_CASES = ('flank','flankloop','flankguard')
 BRIDGE_FEINT_CASES = ('bridgefeint','bridgehold')
 BRIDGE_FRONT_CASES = ('bridgesentry','bridgefront')
@@ -80,20 +92,31 @@ FEINT_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                 '灰熊上桥后旁观十五秒即可退出。\n没上桥时，开局满一分钟也可停止。')
 FLANK_LOOP_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                      '从灰熊上桥起旁观三十秒即可退出。\n战役提前结束或开局满一分钟也可停止。')
-SHARED_CASES = ('shared','sharedguard')
-RHINO_CASES = ('rhino4','rhino4open','rhino5','split5','split5guard','mineshared',*SHARED_CASES)
+AIR_GROUND_CASES = ('shared','sharedguard','splitair')
+RHINO_CASES = ('rhino4','rhino4open','rhino5','split5','split5guard','mineshared',*BRIDGE_SHARED_CASES,*AIR_GROUND_CASES)
+V3_CASES = ('v3','v3pair','v3strict','v3escort','v3follow')
+GROUND_ATTACK_CASES = (*RHINO_CASES,*V3_CASES)
 SPLIT_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                 '第二轮两队都接战后再看五秒即可退出。\n战役结束或开局满四分钟也可停止。')
 RHINO_STEPS = ('北岸重工只生产一队四辆犀牛。','看四辆车到齐后是否主动驶向木桥。',
                '留意厂门附近是否有车一直不动。','看它们是攻击盟军，还是转向中立油井。')
 RHINO_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                 '与盟军交火十秒或四辆车全灭即可退出。\n若一直没交火，开局满两分钟即可结束。')
+V3_ORDER = Assault('V3 siege',lane=1,first=60,period=None,force=((1,'V3'),),
+                   target=7,limit=1,only_target_house_enemy=False)
+V3_PAIR_ORDER = replace(V3_ORDER,force=((2,'V3'),))
+V3_PAIR_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
+                  '首枚导弹落地后再看十五秒即可退出。\n两车全损或开局满一分钟也可停止。')
+V3_ESCORT_ORDER = replace(V3_ORDER,force=(*V3_ORDER.force,(3,'HTNK')))
+# In v3escort the third Rhino was in production around frame 2250 (timer 150).
+V3_FOLLOW_ORDERS = (replace(V3_ORDER,name='Rhino vanguard',force=((3,'HTNK'),)),
+                    replace(V3_ORDER,first=150))
 KIROV_ORDER = Assault('Kirov sortie',lane=1,first=60,period=None,
                       force=((1,'ZEP'),),target=2,limit=1)
 KIROV_WP_ORDER = replace(KIROV_ORDER,via=(1,))
 KIROV_DIRECT_ORDER = replace(KIROV_ORDER,only_target_house_enemy=False)
 KIROV_TRIO_ORDER = replace(KIROV_DIRECT_ORDER,force=((3,'ZEP'),))
-KIROV_CASES = ('kirov','kirovwp','kirovopen','kirovdirect','kirovloop','kirov3','kirov3loop','kirovlab',*SHARED_CASES)
+KIROV_CASES = ('kirov','kirovwp','kirovopen','kirovdirect','kirovloop','kirov3','kirov3loop','kirovlab',*AIR_GROUND_CASES)
 KIROV_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                 '首次投弹后再看十秒，飞艇被击落也可退出。\n开局满两分钟即可结束，无需存档。')
 KIROV_OPEN_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
@@ -101,6 +124,9 @@ KIROV_OPEN_REPORT = ('保持上局速度，不建造、不调兵、不维修。\
 MANUAL_STEPS = ('坦克过桥，只击毁一辆开局矿车。','撤回南岸，观察重工是否出车。',
                 '再击毁另一辆开局矿车并撤回。','看重工能否再出车，新车能否卸矿。')
 GOALS = Objectives(destroy=(('NANRCT',7,'End exercise'),),reveal_all=True)
+POWER_GOALS = replace(GOALS,destroy=(('NACNST',6,'End exercise'),),focus=7)
+REACTOR = ('NANRCT',*FIELD_POINTS[7])
+FACTORY = ('NAWEAP',*PADS['NAWEAP'][1:])
 ORDER_SETTINGS = dict(miners=MINERS,scripted_miners=True,miner_rally=4,goals=replace(GOALS,focus=4))
 BRIDGE_GUARD = (('GAPILL',24,31),('GAPILL',29,30),('ATESLA',23,33),('ATESLA',30,32))
 # Four vehicles on each flank. Leave all three lanes clear beyond the south exit.
@@ -194,13 +220,23 @@ def kirov_trio_loop(*,needs_lab=False,with_tanks=False):
     return dict(factory_setup(order),bridge_guards=BRIDGE_AA+FLANK_AA+TRIO_LOOP_AA)
 
 
-def split_bases(*orders,focus=8,guards=()):
+def split_bases(*orders,focus=8,guards=(),barracks_pad='NATECH'):
     """The same two allies, each with a factory, refinery and one starting miner."""
     return dict(enemy_countries=(RED,ORANGE),goals=replace(GOALS,focus=focus),
                 miners=MINERS[1:],partner_miners=MINERS[:1],rebuild_order=('NAWEAP',),
-                partner_sites=(('NACNST',11,17),('NANRCT',15,14),('NAHAND',18,17),
+                partner_sites=(('NACNST',11,17),('NANRCT',15,14),('NAHAND',*PADS[barracks_pad][1:]),
                                ('NAWEAP',25,17),('NAREFN',29,15)),
                 production=replace(AI,credits=500,assaults=orders,guards=guards))
+
+
+def split_air_ground():
+    """Keep the sharedguard teams and screen, but let the two factories work in parallel."""
+    air = replace(KIROV_TRIO_ORDER,period=900)
+    # First damage after ~5000 frames for three airships vs ~3000 for five tanks.
+    # Offset the tank orders by 140 timer units (2100 frames) on every cycle.
+    ground = replace(RHINO_LOOP_ORDER,lane=23,first=air.first+140,period=air.period)
+    # Red needs the lab pad that normally hosts Orange's barracks.
+    return dict(split_bases(air,ground,barracks_pad='NAFLAK'),bridge_guards=SCREENED_GUARDS)
 
 
 def split_orders(red):
@@ -261,6 +297,13 @@ def bridge_loss(guard=BRIDGE_LOSS):
                 production=replace(pair['production'],guards=(guard,)))
 
 
+def bridge_relief(*assaults,guard=BRIDGE_STAY):
+    """Keep the same damaged sentry and three raids when adding regular attacks."""
+    setup = bridge_loss(guard)
+    return dict(setup,armor_health={BRIDGE_SENTRY:BRIDGE_RELIEF_HEALTH},
+                production=replace(setup['production'],assaults=assaults))
+
+
 # Keep the tested factory schedule and all other orders identical in the pair.
 RECOVERY_SETTINGS = dict(**oil_order(),goals=replace(GOALS,focus=4),
     **mining(120,assaults=(bridge_attack(360,180),),restock=MinerRestock(rally=4),
@@ -271,11 +314,24 @@ CASES = {
     'base': Experiment('基础布置', (),
         ('开局全图可见，矿车自动采矿。','两座机枪碉堡守住南岸桥头。',
          '两座光棱塔在后方提供火力。'), '当前没有测试订单，无需等待进攻。'),
+    'power': Experiment('断电与供电恢复', ('NATECH',),
+        ('开局看北岸金圈内的核电厂。','核电厂定时自毁，建造厂和实验室留守。',
+         '观察原址能否出现新的核电厂。','记录器会核对苏军断电和恢复供电的时刻。'),
+        '保持上局速度，不建造、不调兵、不开火。\n新核电厂建成后再看十秒即可退出。\n未重建时，开局满一分钟也可停止。',
+        dict(goals=POWER_GOALS,
+             defense_loss_times={REACTOR:180},rebuild_order=('NANRCT',),
+             production=replace(AI,credits=1000))),
     'rebuild': Experiment('重工重建与复产', MINING_BUILDINGS,
         ('先看北岸重工能否开出犀牛。','原重工定时自毁，无需过桥。',
          '观察苏军是否在原址重建重工。','盯住新厂门，数一数开出的犀牛。'),
         '只数新厂开出的犀牛，忽略桥上的旧车。\n看到第二辆出厂即可结束。\n自毁后三分钟仍不足两辆，记下进展。',
-        dict(**factory_orders(180),defense_loss_times={('NAWEAP',*PADS['NAWEAP'][1:]):180})),
+        dict(**factory_orders(180),defense_loss_times={FACTORY:180})),
+    'powercombo': Experiment('断电与重工复产', (*MINING_BUILDINGS,'NATECH'),
+        ('先看北岸重工能否开出第一辆犀牛。','金圈内的重工和核电厂将同时自毁。',
+         '观察哪座先重建，记录器会核对供电。','再看新重工能否连续开出两辆犀牛。'),
+        '保持上局速度，不建造、不调兵、不开火。\n新重工开出第二辆犀牛后即可退出。\n开局满两分钟也可结束，无需存档。',
+        dict(factory_orders(180),goals=replace(POWER_GOALS,focus=8),
+             defense_loss_times={REACTOR:180,FACTORY:180},rebuild_order=('NANRCT','NAWEAP'))),
     'tempo': Experiment('单重工连续生产', MINING_BUILDINGS,
         ('全程旁观，北岸重工不会自毁。','看犀牛能否一辆接一辆开出。',
          '留意厂门和木桥有没有堵车。','看犀牛是否过桥并向南岸开火。'),
@@ -334,6 +390,29 @@ CASES = {
         ('红、橙两家每轮仍各出五辆犀牛。','桥头两侧各增四辆灰熊，后方保留八辆。',
          '看前排灰熊能否掩护光棱塔守住首轮。','第二轮红、橙两队能否再上桥接战？'),
         SPLIT_REPORT, dict(split_orders(RHINO_LOOP_ORDER),bridge_guards=BRIDGE_TANKS)),
+    'v3': Experiment('V3 单车攻坚', (*MINING_BUILDINGS,'NARADR'),
+        ('北岸重工只接一单，生产一辆 V3。','看它驶出厂区后在哪儿停下。',
+         '留意第一枚导弹飞向哪座建筑。','观察桥头碉堡和光棱塔的血量变化。'),
+        '保持上局速度，不建造、不调兵、不维修。\n首次发射后再看十秒，V3 被毁也可退出。\n开局满一分钟即可停止，无需存档。',
+        factory_setup(V3_ORDER)),
+    'v3pair': Experiment('双 V3 同队攻坚', (*MINING_BUILDINGS,'NARADR'),
+        ('北岸重工只接一单，生产两辆 V3。','两车会等齐出发，还是各自行动？',
+         '留意两枚导弹是否打向同一座工事。','若工事被毁，看下一轮导弹飞向哪里。'),
+        V3_PAIR_REPORT, factory_setup(V3_PAIR_ORDER)),
+    'v3strict': Experiment('双 V3 选敌对照', (*MINING_BUILDINGS,'NARADR'),
+        ('北岸重工仍只接一单，生产两辆 V3。','两车到齐后会主动驶离厂区吗？',
+         '留意导弹是否打向同一座工事。','若工事被毁，看两车能否继续转火。'),
+        V3_PAIR_REPORT, factory_setup(replace(V3_PAIR_ORDER,only_target_house_enemy=True))),
+    'v3escort': Experiment('V3 与犀牛同队攻坚', (*MINING_BUILDINGS,'NARADR'),
+        ('一座重工接一单，四辆车能否编成一队？','犀牛能否向桥头推进，V3 留在后方？',
+         '留意导弹和炮火是否打向同一座工事。','看工事能否在回满血前再次受损。'),
+        '保持上局速度，不建造、不调兵、不维修。\n桥头首次交火后再看十秒即可退出。\n四车全损或开局满一分钟也可停止。',
+        factory_setup(V3_ESCORT_ORDER)),
+    'v3follow': Experiment('犀牛先行，V3 分队跟进', (*MINING_BUILDINGS,'NARADR'),
+        ('北岸同一座重工先接三辆犀牛的订单。','犀牛会等 V3，还是先向木桥推进？',
+         '第一枚导弹落地时还剩几辆犀牛？','留意两队是否打向同一座工事。'),
+        '保持上局速度，不建造、不调兵、不维修。\n首枚导弹落地后再看十秒即可退出。\n犀牛全损也先看 V3，开局满一分钟停止。',
+        factory_setup(*V3_FOLLOW_ORDERS)),
     'kirov': Experiment('基洛夫单艇出击', (*MINING_BUILDINGS,'NATECH'),
         ('先看北岸重工能否造出一艘基洛夫。','出厂后，它会主动飞离基地吗？',
          '看它飞向哪座建筑，途中有无停留。','留意第一次投弹和目标建筑的损伤。'),
@@ -380,6 +459,11 @@ CASES = {
          '上局两轮地面战共损失 11 辆防空车。','第二轮空袭后，左翼还能保住几辆？'),
         '保持上局速度，不建造、不调兵、不维修。\n第二轮三艘飞艇全部被击落后即可退出。\n战役结束或开局满两分钟也可停止。',
         dict(kirov_trio_loop(with_tanks=True),bridge_guards=SCREENED_GUARDS)),
+    'splitair': Experiment('双基地 · 地空协同', (*MINING_BUILDINGS,'NATECH'),
+        ('红方先造三艘基洛夫，橙方稍后造犀牛。','留意两座重工能否同时生产。',
+         '犀牛过桥交火时，飞艇是否也在接战？','看第二轮能否再次从地面和空中夹击。'),
+        '保持上局速度，不建造、不调兵、不维修。\n第二轮车队和飞艇都接战后再看五秒。\n战役结束或开局满两分钟也可停止。',
+        split_air_ground()),
     'mineguard': Experiment('矿车遇袭 · 重工驰援', MINING_BUILDINGS,
         ('一辆灰熊将从北岸蓝圈出发。','灰熊攻击矿车时，留意警报声。',
          '苏军重工会造出三辆犀牛吗？','护卫能赶上交火，保住矿车吗？'),
@@ -491,6 +575,28 @@ CASES = {
         '保持上局速度，不建造、不调兵、不维修。\n灰熊上桥后再看十五秒即可退出。\n开局满一分钟也可停止，无需拆厂。',
         dict(**split_bases(focus=98,guards=(BRIDGE_WATCH,)),**bridge_crossing(delay=225),
              points={**FIELD_POINTS,25:BRIDGE_SENTRY[1:]})),
+    'bridgerelief': Experiment('北桥头 · 战损接防', MINING_BUILDINGS,
+        ('金框内的犀牛开局已受损。','三辆灰熊依次直冲、佯攻、再直冲。',
+         '原车阵亡后，重工是否只补一辆？','新车清敌后会留守，还是冲向南岸？'),
+        BRIDGE_LOSS_REPORT,bridge_relief()),
+    'bridgeshared': Experiment('北桥头 · 攻防共用重工', MINING_BUILDINGS,
+        ('三辆灰熊依次出发，试探受损驻军。','红方重工每轮要造五辆犀牛进攻。',
+         '原车阵亡后，补防车能及时到位吗？','两轮车队过桥时，谁还守着金框？'),
+        '保持上局速度，不建造、不调兵、不维修。\n第三辆灰熊上桥后再看二十秒即可退出。\n战役提前结束或开局满一分钟也可停止。',
+        bridge_relief(RHINO_LOOP_ORDER)),
+    'bridgepriority': Experiment('北桥头 · 补防优先级对照', MINING_BUILDINGS,
+        ('原驻军受损，三辆灰熊依次来袭。','红方重工仍要组建五车进攻队。',
+         '补防车能赶在第三辆灰熊前到岗吗？','第二队上桥时，金框里还有守军吗？'),
+        '保持上局速度，不建造、不调兵、不维修。\n第二批五辆犀牛上桥后再看五秒即可退出。\n战役提前结束或开局满一分钟也可停止。',
+        bridge_relief(RHINO_LOOP_ORDER,guard=BRIDGE_PRIORITY)),
+    'bridgefirst': Experiment('北桥头 · 首辆犀牛归属', MINING_BUILDINGS,
+        ('红方推迟了首批进攻的生产时间。','驻军阵亡时，首辆犀牛还在造吗？',
+         '新车先去补防，还是加入进攻队？','第三辆灰熊能否冲过北桥头？'),
+        BRIDGE_FIRST_REPORT,bridge_relief(BRIDGE_FIRST_ORDER,guard=BRIDGE_PRIORITY)),
+    'bridgeequal': Experiment('北桥头 · 同级首车归属', MINING_BUILDINGS,
+        ('红方进攻队和补防队的优先级都是 5。','驻军阵亡时，首辆犀牛还在造吗？',
+         '首车会去守桥，还是加入进攻队？','补防车能赶上第三辆灰熊吗？'),
+        BRIDGE_FIRST_REPORT,bridge_relief(BRIDGE_FIRST_ORDER)),
     'economy': Experiment('AI 经济与自主生产', MINING_BUILDINGS,
         ('工程师进入左侧油井，油井变红。','两辆矿车采矿，回到矿厂卸矿。',
          '首批车自动销毁后，新矿车能否卸矿？','重工能否先后造出至少两辆犀牛？',
@@ -638,12 +744,26 @@ class ProvingGround(Campaign):
             require(guards==expected,f'wrong Allied {label} defense')
         x,y = m.wp[19]
         require(set(box(x,y-1,5,3))<=layout.land-layout.occupied,'blocked south bridge exit')
-        oil_points = (2,) if cls.case in KIROV_CASES + RHINO_CASES + FLANK_CASES else cls.oil_targets
+        oil_points = (2,) if cls.case in KIROV_CASES + GROUND_ATTACK_CASES + FLANK_CASES else cls.oil_targets
         if oil_points:
             wells = {p for _,h,n,p,_ in m.objects if n=='CAOILD' and h==GRAY+' House'}
             require(all(m.wp[wp] in wells for wp in oil_points),'oil well must start neutral')
         # Check sites per owner. A correct total can conceal a swapped factory.
-        setups = {RED+' House':((*cls.defenses,('NANRCT',*cls.points[7])),cls.miners)}
+        objectives = tuple((n,*cls.points[wp]) for n,wp,_ in cls.goals.targets)
+        setups = {RED+' House':((*cls.defenses,*objectives),cls.miners)}
+        if cls.case in ('power','powercombo'):
+            require(any(n=='NATECH' and h==RED+' House' for _,h,n,_,_ in m.objects),
+                    'power trial needs a Soviet lab')
+            require(all('Power' not in sec(n) and 'Prerequisite' not in sec(n)
+                        for n,_,_ in setups[RED+' House'][0] if n in m.sec),
+                    'unexpected power trial rule override')
+            if cls.case=='power':
+                require(not cls.waves and not sec('TeamTypes'),'unexpected combat orders')
+            else:
+                require(cls.defense_loss_times=={REACTOR:180,FACTORY:180} and
+                        cls.rebuild_order==('NANRCT','NAWEAP'),'expected simultaneous loss and power first')
+                require(not cls.waves and len(sec('TeamTypes'))==1 and
+                        cls.production.assaults==(bridge_attack(60,180),),'expected one recurring Rhino order')
         if cls.partner_sites:
             setups[ORANGE+' House'] = (cls.partner_sites,cls.partner_miners)
             for country,color in ((RED,'DarkRed'),(ORANGE,'Orange')):
@@ -693,7 +813,8 @@ class ProvingGround(Campaign):
                 task = 'Guard' if cls.case in NORMAL_GUARD_CASES else 'Area Guard'
                 # verify_factories checks the exact vehicle bound to the loss trigger.
                 tag = defenders[0][7] if loss and defenders else 'None'
-                require(defenders==[[RED+' House','HTNK','256',str(x),str(y),'144',task,
+                health = BRIDGE_RELIEF_HEALTH if cls.case in BRIDGE_RELIEF_CASES else 256
+                require(defenders==[[RED+' House','HTNK',str(health),str(x),str(y),'144',task,
                                      tag,'0','-1','0','-1',*flags]],
                         f'expected one {task.lower()} at {station} with recruitment '+','.join(flags))
             else:
@@ -757,12 +878,18 @@ class ProvingGround(Campaign):
             expected = BRIDGE_POST_CASES[cls.case]
             teams = list(sec('TeamTypes').values())
             raiders = 3 if loss else int(watch)
-            require(cls.production.guards==(expected,) and m.wp[25]==station and len(teams)==1+raiders
-                    and 'CellTags' not in m.sec,'expected only the north bridge post request')
+            order = BRIDGE_FIRST_ORDER if cls.case in BRIDGE_FIRST_CASES else RHINO_LOOP_ORDER
+            attacks = (order,) if cls.case in BRIDGE_SHARED_CASES else ()
+            require(cls.production.guards==(expected,) and m.wp[25]==station and cls.production.assaults==attacks
+                    and len(teams)==1+raiders+len(attacks) and 'CellTags' not in m.sec,
+                    'wrong north bridge post or attack orders')
+            if attacks:
+                require(sum(h==RED+' House' and n=='NAWEAP' for _,h,n,_,_ in m.objects)==1,
+                        'bridge relief and assaults must share one red factory')
             if watch:
                 require(all(f[7]=='None' for _,_,n,_,f in m.objects if n=='HARV'),
                         'unexpected miner tag in bridge watch')
-            key, = [t for t in teams if sec(t)['House']==RED]
+            key, = [t for t in teams if sec(t)['House']==RED and sec(t)['Reinforce']=='yes']
             team = sec(key)
             require(team['House']==RED and team.get('Recruiter')=='no' and team.get('Prebuild')=='no'
                     and team.get('Group')==sec(team['TaskForce']).get('Group')=='-1',
@@ -788,6 +915,13 @@ class ProvingGround(Campaign):
             else:
                 require(all(n=='HARV' for k,h,n,_,_ in m.objects if h in setups and k!='Structures'),
                         'only miners may be preplaced for the production trial')
+            if cls.case in V3_CASES:
+                expected_teams = 2 if cls.case=='v3follow' else 1
+                require(not cls.waves and len(sec('TeamTypes'))==expected_teams and
+                        sum(n=='NAWEAP' and h in setups for _,h,n,_,_ in m.objects)==1,
+                        'wrong factory or team count in V3 trial')
+                require(not {'V3','V3Launcher','V3ROCKET'} & m.sec.keys(),
+                        'unexpected V3 rule override')
             if cls.case in KIROV_CASES:
                 require(sec('ZEP').get('CanPassiveAquire')==sec('ZEP').get('OpportunityFire')=='yes',
                         'wrong Kirov attack settings')
@@ -810,7 +944,7 @@ class ProvingGround(Campaign):
                     route = (moves | {station}) - {p for p in cls.deck if p[1]!=lane}
                     require(exits | {m.wp[1],m.wp[23]} <= flood(route,m.wp[19]),
                             f'blocked bridge lane {lane} after interception')
-        if cls.case in TANK_GROUPS or cls.case in RHINO_CASES + FLANK_CASES or bridge_post:
+        if cls.case in TANK_GROUPS or cls.case in GROUND_ATTACK_CASES + FLANK_CASES or bridge_post:
             clear = flood(moves-cls.deck.keys(),m.wp[1])-m.overlay.keys()
             for order in cls.production.assaults:
                 if not order.via:
@@ -845,8 +979,10 @@ def configure(case='base', extra=()):
             raise ValueError(f'{case} uses the {name} pad for the second base')
     sites = tuple((n,n) for n in PADS if n in requested) + plan.extra_sites
     equipment = tuple(n for n,_ in sites) + tuple(n for n,_,_ in partner)
+    # The normal victory target is the reactor. Its timed loss must leave the trial running.
+    fixed = (REACTOR,) if REACTOR in plan.settings.get('defense_loss_times',{}) else ProvingGround.defenses
     settings = dict(case=case, equipment=equipment, **plan.settings,
-                    defenses=(*ProvingGround.defenses,*((n,*PADS[pad][1:]) for n,pad in sites)),
+                    defenses=(*fixed,*((n,*PADS[pad][1:]) for n,pad in sites)),
                     header=f'; Allied proving ground | {case} | {",".join(equipment) or "none"}\n\n')
     return type('ProvingGroundSetup',(ProvingGround,),settings)
 
@@ -866,10 +1002,12 @@ def field_chart(m,cls,preview):
     tempo = cls.case in ('tempo','tempo40')
     group = TANK_GROUPS.get(cls.case)
     kirov = cls.case in KIROV_CASES
-    rhino = cls.case in RHINO_CASES
-    watch_factory = cls.case=='rebuild' or bool(cls.mine_posts) or kirov or rhino or tempo or group is not None
+    ground = cls.case in GROUND_ATTACK_CASES
+    power_loss = REACTOR in cls.defense_loss_times
+    watch_factory = FACTORY in cls.defense_loss_times or bool(cls.mine_posts) or kirov or ground or tempo or group is not None
     mark_miners = recovery or cls.scripted_miners or cls.case in ('staggered','manual')
     factory_trial = bool(cls.production.assaults) or mark_miners or mine_raid_trial
+    show_equipment = factory_trial or power_loss
     w,h = preview.size
     x0,y0 = 36,108
     side = x0+w+38
@@ -894,12 +1032,19 @@ def field_chart(m,cls,preview):
     text(x0,54,'通用试验场',39,WHITE,True)
     text(x0+224,60,'雪地    64 × 56     /     开局全图可见',18,muted)
     round_name = {'rebuild':'全程旁观 · 无需开火','tempo':'犀牛坦克 · 单车循环','tempo40':'首单 60 · 循环 40',
+                  'power':'核电厂原址重建 · 无出兵订单',
+                  'powercombo':'两厂同时自毁 · 犀牛订单继续',
                   'economy':'第二轮','recovery':'第三轮 · 六项合测','restock':'第四轮 · 犀牛订单不变',
                   'staggered':'原生补车 · 分批损失','manual':'手动截矿 · 原生补车',
                   'orders':'手动截矿 · 组队请求','unload':'手动截矿 · 回厂对照',
                   'rhino4':'四辆犀牛 · 南湾原选敌设置',
                   'rhino4open':'四辆犀牛 · 放宽选敌限制',
                   'rhino5':'每队五辆 · 允许重新招募',
+                  'v3':'单座重工 · 一辆 V3 · 优先攻击防御建筑',
+                  'v3pair':'单座重工 · 两辆 V3 · 同队出击',
+                  'v3strict':'两辆 V3 · 启用选敌限制',
+                  'v3escort':'三辆犀牛 + 一辆 V3 · 同队出击',
+                  'v3follow':'三辆犀牛 + 一辆 V3 · 分队出击',
                   'split5':'红橙各五辆 · 共用一座桥',
                   'split5guard':'南岸桥头增派八辆灰熊',
                   'kirov':'单座重工 · 一次请求 · 一艘飞艇',
@@ -912,6 +1057,7 @@ def field_chart(m,cls,preview):
                   'kirovlab':'实验室触发 · 每轮三艘',
                   'shared':'每轮 5 辆犀牛 + 3 艘基洛夫',
                   'sharedguard':'布防对照 · 仅调整站位',
+                  'splitair':'红方 3 艘基洛夫 · 橙方 5 辆犀牛',
                   'mineguard':'自动袭矿 · 一次警报',
                   'minesentry':'自动袭矿 · 一辆犀牛驻防',
                   'minecombo':'一辆驻防 · 受击请求三辆犀牛',
@@ -929,6 +1075,11 @@ def field_chart(m,cls,preview):
                   'bridgeloss':'原车阵亡后请求补防 · 仅一次',
                   'bridgestay':'新车到位后就地警戒',
                   'bridgewatch':'重工单次驻防 · 一辆灰熊来袭',
+                  'bridgerelief':'受损驻军 · 战损后补一辆',
+                  'bridgeshared':'五车循环进攻 · 战损后补一辆',
+                  'bridgepriority':'补防优先级 9 · 进攻优先级 5',
+                  'bridgefirst':'进攻首单 60 → 130 · 补防优先级 9',
+                  'bridgeequal':'进攻首单 130 · 补防优先级 9 → 5',
                   'single':'原车保留 · 定时请求'}.get(cls.case,'试验配置')
     if group:
         round_name = ('每家 ' if split else '') + group[0]
@@ -959,7 +1110,7 @@ def field_chart(m,cls,preview):
             if restock and name=='NAWEAP':
                 label = '01 重工'
             tag(x,y-(30 if name in ('NAFLAK','NALASR','TESLA') else 39),label,red)
-        elif factory_trial:
+        elif show_equipment:
             continue
         elif name=='NAYARD':
             draw.polygon([(x,y-33),(x+33,y),(x,y+33),(x-33,y)],outline=WHITE,width=2)
@@ -968,9 +1119,14 @@ def field_chart(m,cls,preview):
             text(x,y,label,14,INK,True,'mm')
     for wp,label in ((6,'建造厂'),(7,'核电厂')):
         x,y = pos(m.wp[wp])
-        tag(x,y-39,label,red)
+        if wp==7 and power_loss:
+            draw.ellipse((x-27,y-27,x+27,y+27),outline=INK,width=5)
+            draw.ellipse((x-26,y-26,x+26,y+26),outline=GOLD,width=3)
+            tag(x,y-42,label,'#875616')
+        else:
+            tag(x,y-39,label,red)
     x,y = pos(m.wp[2])
-    if rhino or (kirov and not cls.production.assaults[0].only_target_house_enemy):
+    if ground or (kirov and not cls.production.assaults[0].only_target_house_enemy):
         draw.ellipse((x-13,y-13,x+13,y+13),outline=INK,width=5)
         draw.ellipse((x-12,y-12,x+12,y+12),outline=GOLD,width=3)
         tag(x-55,y,'中立油井','#815627')
@@ -1110,8 +1266,8 @@ def field_chart(m,cls,preview):
         draw.line(diamond,GOLD,3)
         draw.line((x,y-18,x,y-39),blue,2)
         tag(x,y-50,'建议放实验室',blue)
-    elif cls.case in SHARED_CASES:
-        if cls.case=='sharedguard':
+    elif cls.case in AIR_GROUND_CASES:
+        if cls.case in ('sharedguard','splitair'):
             marked = cls.bridge_guards
             labels = ((20,32,-1,-32,'防空车后撤'),(30,30,1,-32,'灰熊守桥'))
         else:
@@ -1146,6 +1302,11 @@ def field_chart(m,cls,preview):
             x,y = pos(xy(u,v,m.w))
             draw.line((x+9*sign,y,x+35*sign,y+dy,x+54*sign,y+dy),blue,2)
             tag(x+96*sign,y+dy,f'{caption} × {count}',blue)
+    elif cls.case in V3_CASES:
+        for _,u,v in BRIDGE_GUARD:
+            x,y = pos(xy(u,v,m.w))
+            draw.ellipse((x-10,y-10,x+10,y+10),outline=INK,width=4)
+            draw.ellipse((x-9,y-9,x+9,y+9),outline=GOLD,width=2)
     elif not bridge_sentry and cls.case!='bridgewatch':
         x,y = pos(xy(30,32,m.w))
         draw.line((x+11,y,x+25,y+14,x+42,y+14),blue,2)
@@ -1179,7 +1340,7 @@ def field_chart(m,cls,preview):
     draw.rectangle((side,y0+389,page.width-36,y0+h),fill='#153447')
     note = {'base':'对照说明','rebuild':'从自毁开始计时','economy':'实测提示','recovery':'操作顺序 · 只需过桥一次',
             'restock':'操作顺序 · 只看北岸重工和矿厂'}.get(cls.case,'何时结束' if tempo else '观察结果')
-    if group or kirov or rhino or mine_raid_trial or flank or bridge_sentry or bridge_post:
+    if group or kirov or ground or mine_raid_trial or flank or bridge_sentry or bridge_post or power_loss:
         note = '全程旁观'
     if cls.case=='kirovlab':
         note = '只需建一座作战实验室'
@@ -1196,9 +1357,17 @@ def field_chart(m,cls,preview):
         funds = 100*int(sec(country+' House')['Credits'])
         text(x0+205*i,y0+h+41,f'{label}    {funds:,}',20,color,True)
     if not split:
-        text(x0+414,y0+h+41,'从盟军新战役开始' if factory_trial else '灰色空位供测试加装',16,muted)
+        text(x0+414,y0+h+41,'从盟军新战役开始' if show_equipment else '灰色空位供测试加装',16,muted)
     footer = '每轮请求一辆犀牛，全部由北岸重工生产。' if tempo else '测试结束可直接退出，或摧毁右上方核电厂。'
-    if cls.case=='bridgewatch':
+    if cls.case=='powercombo':
+        footer = '只数从新重工开出的犀牛，忽略桥上的旧车和采矿车。'
+    elif cls.case=='power':
+        footer = '核电厂自毁后试验继续。请保留左上方的苏军建造厂。'
+    elif cls.case in BRIDGE_SHARED_CASES:
+        footer = '金圈是共用的红方重工。金框内的驻军单独计数。'
+    elif cls.case=='bridgerelief':
+        footer = '金框是驻点，金圈是红方重工。开局补造的矿车另计。'
+    elif cls.case=='bridgewatch':
         footer = '金框是驻点。灰熊按计时出发，观察双方抵达的先后。'
     elif cls.case=='bridgestay':
         footer = '金框标出原驻点。本轮只去掉新车的主动选敌指令。'
@@ -1228,15 +1397,27 @@ def field_chart(m,cls,preview):
         footer = '本轮关闭遇袭警报和重工增援，保留正常采矿与补车。'
     elif mine_raid_trial:
         footer = '只有灰熊定时出现。苏军护卫由矿车遇袭触发。'
+    elif cls.case=='splitair':
+        footer = '首单计时  ·  飞艇 60，犀牛 200。循环间隔均为 900。'
     elif cls.case=='sharedguard':
         footer = '灰熊 16 辆。防空车左翼 16 辆、右翼 11 辆、基地 1 辆。'
     elif cls.case=='shared':
         footer = '盟军共 16 辆灰熊、28 辆防空车。两队首单 60，循环 900。'
-    elif split and rhino:
+    elif cls.case=='v3strict':
+        footer = '南岸金圈标出四座工事。两车留在北岸也能远程攻击。'
+    elif cls.case=='v3pair':
+        footer = '金圈标出四座工事。观察受损工事能否在下轮前回满血。'
+    elif cls.case=='v3follow':
+        footer = '金圈标出四座工事。犀牛和 V3 各自选择目标。'
+    elif cls.case=='v3escort':
+        footer = '南岸金圈标出四座工事。比较犀牛与 V3 的选敌。'
+    elif cls.case=='v3':
+        footer = '南岸金圈标出四座防御建筑。V3 自行选择目标。'
+    elif split and ground:
         footer = '从盟军新战役开始。两队自行选敌，不指定路线。'
     elif cls.case=='rhino5':
         footer = '首单 60，循环 360。不指定路线，由车队自行选敌。'
-    elif rhino:
+    elif ground:
         footer = '只下单一次，不指定行军路线，由小队自行选敌。'
     elif cls.case=='kirovdirect':
         footer = '保留上局的选敌设置，取消先飞往桥头的指令。'

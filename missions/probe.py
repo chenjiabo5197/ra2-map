@@ -76,6 +76,8 @@ def probe(spec,args,parser):
         print(f'PASS {variant.__name__}: {counts.total()} Soviet buildings, {waves} scripted waves')
         for (name,u,v),(manual,auto) in variant.armor_recruitment.items():
             print(f'{name} at UV=({u},{v}) recruitment flags: {manual},{auto}')
+        for (name,u,v),health in variant.armor_health.items():
+            print(f'{name} at UV=({u},{v}) initial health: {health}/256')
         if variant.production:
             loops = variant.production.loop_count
             singles = len(variant.production.assaults)-loops
@@ -91,7 +93,8 @@ def probe(spec,args,parser):
                 else:
                     when = f'period {period}'
                 print(f'Garrison: {variant.command_for(guard.rally)} {guard.factory} requests {guard.force} '
-                      f'at waypoint {guard.rally}, {when}, script {" -> ".join(guard.patrol())}')
+                      f'at waypoint {guard.rally}, {when}, priority {guard.priority}, '
+                      f'script {" -> ".join(guard.patrol())}')
             if variant.scripted_miners:
                 if variant.first_miner_order_delay is not None:
                     print(f'1 timed HARV request (event 13, {variant.first_miner_order_delay}), '
