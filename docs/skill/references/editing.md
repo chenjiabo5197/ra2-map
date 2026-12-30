@@ -19,7 +19,7 @@
 
 ## 通用试验场
 
-所有功能实验共用这一个试验场。清理小图时保留底图、配置和历史记录。用户同意实验后，直接在 [trials.py](../../../missions/trials.py) 中选择或新增配置，保留已有选项。切换配置不需要再询问是否能使用试验场。
+所有功能实验共用这一个试验场。清理小图时保留底图、配置和历史记录。用户同意实验后，直接复用[试验场入口](../../../missions/trials.py)，在[配置目录](../../../missions/experiments/)中按主题选择或新增配置，保留已有选项。切换配置不需要再询问是否能使用试验场。
 
 每轮设计前先查[已通过和待验证的项目](../../ROADMAP.md#实机结果与待验证项)，说明本轮实验的目标和观察方法。仅做离线检查时用 `--probe`，为下一局实测导出配置后自动执行[实机准备流程](#实机前核对游戏和地图版本)。
 
@@ -42,7 +42,7 @@ python -m missions.build --lab powercombo --verify
 
 末尾加 `--probe` 临时生成，已导出的图保持原样。用相同配置加 `--verify` 只读校验。换配置后需从盟军新战役重新开始，旧存档沿用原布置。测试结束可直接退出。除 `power` 和 `powercombo` 外，也可摧毁右上方核电厂结束试验。
 
-扩展时先看 [trials.py](../../../missions/trials.py) 的 `PADS` 和 `CASES`，复用正式关卡的机制，每次只开启待测行为。用 `python -m unittest discover -s tests -p "test_trials_*.py" -v` 检查桥面与通路、开局资金、底图一致、订单隔离和单一输出。实机通过后再进正式关卡检查联动。
+扩展时先看 [common.py](../../../missions/experiments/common.py) 的 `PADS` 和[注册表](../../../missions/experiments/__init__.py)的 `CASES`，复用正式关卡的机制，每次只开启待测行为。用 `python -m unittest discover -s tests -p "test_trials_*.py" -v` 检查桥面与通路、开局资金、底图一致、订单隔离和单一输出。实机通过后再进正式关卡检查联动。
 
 ### 实机前核对游戏和地图版本
 

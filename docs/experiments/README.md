@@ -6,16 +6,16 @@
 
 ## 按主题查
 
-| 主题 | 配置 |
-|---|---|
-| [基础与过桥](#试验配置) | [`base`](#base)、[`intercept`](#intercept) |
-| [经济与补车](economy.md#试验配置) | [`oil`](economy.md#oil)、[`economy`](economy.md#economy)、[`miners`](economy.md#miners)、[`staggered`](economy.md#staggered)、[`manual`](economy.md#manual)、[`orders`](economy.md#orders)、[`unload`](economy.md#unload)、[`single`](economy.md#single)、[`recovery`](economy.md#recovery)、[`restock`](economy.md#restock) |
-| [重建、复产与编队](production.md#试验配置) | [`power`](production.md#power)、[`rebuild`](production.md#rebuild)、[`powercombo`](production.md#powercombo)、[`tempo`](production.md#tempo)、[`tempo40`](production.md#tempo40)、[`trio`](production.md#trio)、[`six`](production.md#six)、[`mixed`](production.md#mixed)、[`mixed6`](production.md#mixed6)、[`heavy6`](production.md#heavy6)、[`dual6`](production.md#dual6)、[`split4`](production.md#split4) |
-| [地面进攻与 V3](assault.md#试验配置) | [`rhino4`](assault.md#rhino4)、[`rhino4open`](assault.md#rhino4open)、[`rhino5`](assault.md#rhino5)、[`split5`](assault.md#split5)、[`split5guard`](assault.md#split5guard)、[`v3`](assault.md#v3)、[`v3pair`](assault.md#v3pair)、[`v3strict`](assault.md#v3strict)、[`v3escort`](assault.md#v3escort)、[`v3follow`](assault.md#v3follow) |
-| [空袭与地空协同](air.md#试验配置) | [`kirov`](air.md#kirov)、[`kirovwp`](air.md#kirovwp)、[`kirovopen`](air.md#kirovopen)、[`kirovdirect`](air.md#kirovdirect)、[`kirovloop`](air.md#kirovloop)、[`kirov3`](air.md#kirov3)、[`kirov3loop`](air.md#kirov3loop)、[`kirovlab`](air.md#kirovlab)、[`shared`](air.md#shared)、[`sharedguard`](air.md#sharedguard)、[`splitair`](air.md#splitair) |
-| [护矿与反扑](mines.md#试验配置) | [`mineguard`](mines.md#mineguard)、[`minesentry`](mines.md#minesentry)、[`minecombo`](mines.md#minecombo)、[`minezero`](mines.md#minezero)、[`mineshared`](mines.md#mineshared) |
-| [桥头拦截与联防](bridge.md#试验配置) | [`flank`](bridge.md#flank)、[`flankloop`](bridge.md#flankloop)、[`bridgesentry`](bridge.md#bridgesentry)、[`flankguard`](bridge.md#flankguard)、[`bridgefeint`](bridge.md#bridgefeint)、[`bridgehold`](bridge.md#bridgehold)、[`bridgefront`](bridge.md#bridgefront)、[`bridgepair`](bridge.md#bridgepair) |
-| [驻防与补位](garrison.md#试验配置) | [`bridgepost`](garrison.md#bridgepost)、[`bridgeloss`](garrison.md#bridgeloss)、[`bridgestay`](garrison.md#bridgestay)、[`bridgewatch`](garrison.md#bridgewatch)、[`bridgerelief`](garrison.md#bridgerelief)、[`bridgeshared`](garrison.md#bridgeshared)、[`bridgepriority`](garrison.md#bridgepriority)、[`bridgefirst`](garrison.md#bridgefirst)、[`bridgeequal`](garrison.md#bridgeequal) |
+| 主题 | 配置 | 源码 | 测试 |
+|---|---|---|---|
+| [基础与过桥](#试验配置) | [`base`](#base)、[`intercept`](#intercept) | [common.py](../../missions/experiments/common.py) | [用例](../../tests/test_trials_common.py) |
+| [经济与补车](economy.md#试验配置) | [`oil`](economy.md#oil)、[`economy`](economy.md#economy)、[`miners`](economy.md#miners)、[`staggered`](economy.md#staggered)、[`manual`](economy.md#manual)、[`orders`](economy.md#orders)、[`unload`](economy.md#unload)、[`single`](economy.md#single)、[`recovery`](economy.md#recovery)、[`restock`](economy.md#restock) | [economy.py](../../missions/experiments/economy.py) | [用例](../../tests/test_trials_economy.py) |
+| [重建、复产与编队](production.md#试验配置) | [`power`](production.md#power)、[`rebuild`](production.md#rebuild)、[`powercombo`](production.md#powercombo)、[`tempo`](production.md#tempo)、[`tempo40`](production.md#tempo40)、[`trio`](production.md#trio)、[`six`](production.md#six)、[`mixed`](production.md#mixed)、[`mixed6`](production.md#mixed6)、[`heavy6`](production.md#heavy6)、[`dual6`](production.md#dual6)、[`split4`](production.md#split4) | [production.py](../../missions/experiments/production.py) | [用例](../../tests/test_trials_production.py) |
+| [地面进攻与 V3](assault.md#试验配置) | [`rhino4`](assault.md#rhino4)、[`rhino4open`](assault.md#rhino4open)、[`rhino5`](assault.md#rhino5)、[`split5`](assault.md#split5)、[`split5guard`](assault.md#split5guard)、[`v3`](assault.md#v3)、[`v3pair`](assault.md#v3pair)、[`v3strict`](assault.md#v3strict)、[`v3escort`](assault.md#v3escort)、[`v3follow`](assault.md#v3follow) | [assault.py](../../missions/experiments/assault.py) | [用例](../../tests/test_trials_assault.py) |
+| [空袭与地空协同](air.md#试验配置) | [`kirov`](air.md#kirov)、[`kirovwp`](air.md#kirovwp)、[`kirovopen`](air.md#kirovopen)、[`kirovdirect`](air.md#kirovdirect)、[`kirovloop`](air.md#kirovloop)、[`kirov3`](air.md#kirov3)、[`kirov3loop`](air.md#kirov3loop)、[`kirovlab`](air.md#kirovlab)、[`shared`](air.md#shared)、[`sharedguard`](air.md#sharedguard)、[`splitair`](air.md#splitair) | [air.py](../../missions/experiments/air.py) | [用例](../../tests/test_trials_air.py) |
+| [护矿与反扑](mines.md#试验配置) | [`mineguard`](mines.md#mineguard)、[`minesentry`](mines.md#minesentry)、[`minecombo`](mines.md#minecombo)、[`minezero`](mines.md#minezero)、[`mineshared`](mines.md#mineshared) | [mines.py](../../missions/experiments/mines.py) | [用例](../../tests/test_trials_mines.py) |
+| [桥头拦截与联防](bridge.md#试验配置) | [`flank`](bridge.md#flank)、[`flankloop`](bridge.md#flankloop)、[`bridgesentry`](bridge.md#bridgesentry)、[`flankguard`](bridge.md#flankguard)、[`bridgefeint`](bridge.md#bridgefeint)、[`bridgehold`](bridge.md#bridgehold)、[`bridgefront`](bridge.md#bridgefront)、[`bridgepair`](bridge.md#bridgepair) | [bridge.py](../../missions/experiments/bridge.py) | [用例](../../tests/test_trials_bridge.py) |
+| [驻防与补位](garrison.md#试验配置) | [`bridgepost`](garrison.md#bridgepost)、[`bridgeloss`](garrison.md#bridgeloss)、[`bridgestay`](garrison.md#bridgestay)、[`bridgewatch`](garrison.md#bridgewatch)、[`bridgerelief`](garrison.md#bridgerelief)、[`bridgeshared`](garrison.md#bridgeshared)、[`bridgepriority`](garrison.md#bridgepriority)、[`bridgefirst`](garrison.md#bridgefirst)、[`bridgeequal`](garrison.md#bridgeequal) | [garrison.py](../../missions/experiments/garrison.py) | [用例](../../tests/test_trials_garrison.py) |
 
 ## 运行方法
 
@@ -36,11 +36,11 @@ python -m missions.build --lab powercombo --verify
 
 ## 离线检查
 
-完整试验场用 `python -m unittest discover -s tests -p "test_trials_*.py" -v`。单独复查某个主题时，在下方选择测试模块，例如 `python -m unittest tests.test_trials_production -v`。临时输出与跨主题断言由 [trial_support.py](../../tests/trial_support.py) 提供。改动配置名或链接后运行 `python -m unittest tests.test_documentation`。
-
-[基础与过桥](../../tests/test_trials_common.py) · [经济与补车](../../tests/test_trials_economy.py) · [重建、复产与编队](../../tests/test_trials_production.py) · [地面进攻与 V3](../../tests/test_trials_assault.py) · [空袭与地空协同](../../tests/test_trials_air.py) · [护矿与反扑](../../tests/test_trials_mines.py) · [桥头拦截与联防](../../tests/test_trials_bridge.py) · [驻防与补位](../../tests/test_trials_garrison.py)
+完整试验场用 `python -m unittest discover -s tests -p "test_trials_*.py" -v`。单独复查某个主题时，在上表选择测试模块，例如 `python -m unittest tests.test_trials_production -v`。临时输出与跨主题断言由 [trial_support.py](../../tests/trial_support.py) 提供。改动配置名或链接后运行 `python -m unittest tests.test_documentation`。
 
 ## 新增或复测
+
+[底图与入口](../../missions/trials.py)保持不变。按上表向主题文件的字典追加配置。新增主题或配置组时在[注册表](../../missions/experiments/__init__.py)显式加入，组间重名会报错。保持原有配置在命令行中的相对顺序。
 
 沿用[验证流程](../skill/references/editing.md#功能验证与排错流程)。每个配置以命令行名称为三级标题，写清目的、对照、操作、停止条件和适用范围。在对应的“配置名 记录”下按轮次追加证据，保留未通过的对照、日志标识、采样缺口和无法判断的环节。无实测时写明待验证。更新上表和受影响的[路线图](../ROADMAP.md)，不用复制逐帧记录。
 

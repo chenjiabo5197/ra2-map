@@ -72,7 +72,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 ## 通用试验场
 
-正式关卡只做大图。所有功能实验共用一张通用试验场小图，清理关卡时保留试验场、已有配置和实测记录。新实验在 [missions/trials.py](missions/trials.py) 里添加配置，切换时复用同一份地图入口，无需另建小图。
+正式关卡只做大图。所有功能实验共用一张通用试验场小图，清理关卡时保留试验场、已有配置和实测记录。底图与入口留在 [trials.py](missions/trials.py)，新配置在 [experiments](missions/experiments/) 中按主题添加，切换时复用同一份地图入口，无需另建小图。
 
 接手时先看[当前实测顺序](docs/ROADMAP.md#当前实测顺序)，按[试验索引](docs/experiments/README.md)查具体配置、复测步骤和历史结果。重点验证 AI 能否持续进攻、护矿和反扑。玩家自行布防，地图留足发展时间和反击空间。后续大图默认给 AI 充足启动资金，保留正常采矿和原生补车，暂缓连续补车专项验证。具体取舍见[关卡设计准则](docs/design-principles.md)。
 

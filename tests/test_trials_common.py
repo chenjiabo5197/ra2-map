@@ -10,6 +10,7 @@ from ra2map.maplib import cell
 from ra2map.terrain import wood_bridge, xy
 from missions.build import main
 from missions.checks import flood, inspect_layout, sections
+from missions.experiments import collect_cases
 from missions.pipeline import checked_generate, verify
 from missions.registry import LAB, for_class, variants
 from missions.trials import CASES, PADS, configure
@@ -17,6 +18,12 @@ from tests.trial_support import TrialTestCase
 
 
 class CommonTrialTest(TrialTestCase):
+    def test_catalog_preserves_order_and_rejects_duplicates_across_topics(self):
+        base = {'base': CASES['base']}
+        self.assertEqual(list(collect_cases(base, {'oil': CASES['oil']})), ['base', 'oil'])
+        with self.assertRaisesRegex(ValueError, 'duplicate trial names.*base'):
+            collect_cases(base, {'base': CASES['oil']})
+
     def test_same_field_and_player_for_every_setup(self):
         self.assertEqual(LAB.filename,'all01t.map')
         self.assertNotIn(LAB.out,{v.out for v in variants()})
