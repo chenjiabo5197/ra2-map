@@ -21,20 +21,17 @@
 
 ## 运行方法
 
-在仓库根目录执行。`--list` 列出全部选项。下面用 `powercombo` 演示，换配置只需替换名称。
-
-~~~powershell
-python -m missions.build --list
-python -m missions.build --lab powercombo --probe
-python -m missions.build --lab powercombo
-python -m missions.build --lab powercombo --verify
-~~~
-
-`--probe` 仅临时生成。去掉该参数会更新本地 `新关卡/通用试验场/` 的地图和配图。`--verify` 只读回成品。准备下一局时按[实机前核对](../skill/references/editing.md#实机前核对游戏和地图版本)自动换图，重新开始盟军新战役。旧存档保留原配置。
+在上表找到配置名，按[手册里的命令模板](../skill/references/editing.md#通用试验场)替换 `powercombo`，即可试跑、导出或读回。准备下一局时按[实机前核对](../skill/references/editing.md#实机前核对游戏和地图版本)自动换图，重新开始盟军新战役。旧存档保留原配置。
 
 ## 开局资金
 
-玩家开局 16,000，苏军在 `power`、`rebuild`、`powercombo`、`tempo`、`tempo40`、`trio`、`six`、`mixed`、`mixed6`、`heavy6`、`dual6`、`rhino4`、`rhino4open`、`rhino5`、`v3`、`v3pair`、`v3strict`、`v3escort`、`v3follow` 和单基地基洛夫试验中为 100,000。`split4`、`split5`、`split5guard`、`splitair`、`flank`、`flankloop`、`bridgesentry`、`flankguard`、`bridgefeint`、`bridgehold`、`bridgefront`、`bridgepair`、`bridgepost`、`bridgeloss`、`bridgestay`、`bridgewatch`、`bridgerelief`、`bridgeshared`、`bridgepriority`、`bridgefirst` 和 `bridgeequal` 由两家苏军各持 50,000，其余配置保留 40,000。关闭难度资金差额。
+玩家开局 16,000，关闭难度资金差额。苏军资金按以下规则分配。
+
+| 配置范围 | 苏军开局资金 |
+|---|---:|
+| 双基地配置，包括 `split4`、`split5`、`split5guard`、`splitair` 和全部桥头联防、驻防补位试验 | 每家 50,000 |
+| 单基地的重建与编队、地面进攻与 V3、空袭与地空协同试验 | 100,000 |
+| 基础与过桥、经济与补车、护矿与反扑试验 | 40,000 |
 
 ## 离线检查
 
