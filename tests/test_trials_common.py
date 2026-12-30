@@ -5,8 +5,9 @@ from dataclasses import replace
 from io import StringIO
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from ra2map.maplib import cell
+from ra2map.render_minimap import render
 from ra2map.terrain import wood_bridge, xy
 from missions.build import main
 from missions.checks import flood, inspect_layout, sections
@@ -133,6 +134,20 @@ class CommonTrialTest(TrialTestCase):
                 own = [n for k,h,n,_,_ in m.objects if h=='Alliance House' and k=='Structures']
                 self.assertEqual([own.count(n) for n in ('GAPILL','ATESLA','GAPOWR')],[2,2,4])
                 self.assertEqual([f[6] for _,_,n,_,f in m.objects if n=='CMIN'],['Harvest'])
+
+    def test_briefing_labels_allied_buildings_and_trial_instructions(self):
+        cls = configure('bridgepriority')
+        plan = CASES[cls.case]
+        m,paths,times = checked_generate(self.path,cls)
+        preview = render(m,12,True)
+        # Inspect the labels without depending on the local font or rasterizer.
+        with patch.object(ImageDraw.ImageDraw,'text',autospec=True) as draw:
+            chart, = cls.charts(LAB,m,preview,paths,times)
+        self.assertEqual(chart[0],'作战简报.png')
+        labels = [call.args[2] for call in draw.call_args_list]
+        for label in ('建造厂','矿厂','重工','机场','船厂',plan.title,*plan.steps,plan.footer):
+            self.assertIn(label,labels)
+        self.assertIn(f'{plan.subtitle}    /    {cls.case.upper()}',labels)
 
     def test_lab_cli_reuses_one_output_and_checks_equipment(self):
         with patch('missions.registry.LAB',replace(LAB,out=self.folder)), redirect_stdout(StringIO()):

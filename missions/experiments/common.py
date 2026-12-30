@@ -16,6 +16,8 @@ class Experiment:
     settings: dict = field(default_factory=dict)
     # Additional (building, existing pad) pairs, without repaving the field.
     extra_sites: tuple = ()
+    subtitle: str = '试验配置'
+    footer: str = ''
 
 
 # Permanent hardstands prevent paving, trees and ore moving when a building is added.
