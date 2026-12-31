@@ -10,6 +10,7 @@ import time
 
 from . import trace
 from .live_details import BUILDING_TYPE, FACTORY, UNIT_TYPE, Evidence, label, number, ore_slots, vector
+from .naval import SHIPS, YARDS
 from .ra2process import CampaignProcess, game_image
 
 OUTPUT = Path(__file__).resolve().parents[1] / '新关卡' / '运行记录'
@@ -20,7 +21,8 @@ COLUMNS = ('采样时间', '游戏帧', '战役地图', 'AI所属方', '现金',
            '矿车位置', '重工数', '重工位置和在造车型', '重工进度', '在场车辆',
            '矿车跟踪', '矿厂血量', '在造车辆编号', '累计支出', '现金差额加支出增量',
            '相邻采样帧差', '采样跨帧数', '期间读取失败次数', '供电参考', '耗电参考',
-           '重工血量及排队参考', '矿车任务细节', '活动小队参考', '扩展缺读')
+           '重工血量及排队参考', '矿车任务细节', '活动小队参考', '扩展缺读',
+           '船厂数', '船厂状态及排队参考', '在造舰艇及进度', '在场舰艇')
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,20 @@ class Miner:
                 f'任务={self.mission} 矿量参考={ore}')
 
 
+@dataclass(frozen=True)
+class Ship:
+    name: str
+    ident: int
+    pos: str
+    hp: int
+    mission: int
+    team: int
+
+    def detail(self):
+        return (f'{self.name}#{self.ident}{self.pos} HP={self.hp} '
+                f'任务={self.mission} 小队={self.team:X}')
+
+
 @dataclass
 class Side:
     name: str
@@ -54,6 +70,17 @@ class Side:
     spent: int = 0
     owner: int = 0
     in_progress: dict = field(default_factory=dict)
+    yards: list = field(default_factory=list)
+    yard_progress: list = field(default_factory=list)
+    ships: dict = field(default_factory=dict)
+
+    @property
+    def active(self):
+        return bool(self.cash or self.initial or self.factories or self.vehicles or self.refineries or self.yards)
+
+    def naval_row(self):
+        return (len(self.yards), ' | '.join(self.yards), ' | '.join(self.yard_progress),
+                ' | '.join(ship.detail() for ship in self.ships.values()))
 
     def row(self):
         return (self.name, self.cash, len(self.miners), self.vehicles.get('HARV', 0),
@@ -134,32 +161,49 @@ def sample(read, evidence=None):
         name = type_id(number(building, 1048), BUILDING_TYPE)
         if name in ('NAREFN','GAREFN'):
             sides[owner].refineries.append(f'{name}{pos} HP={number(building,108)}')
-        if name not in ('NAWEAP', 'GAWEAP'):
+        naval = name in YARDS
+        if not naval and name not in ('NAWEAP', 'GAWEAP'):
             continue
         link = number(building, 1052)
-        if evidence:
-            queue = evidence.queues.get(link, '?') if link else '无关联生产对象'
+        side = sides[owner]
+        site = f'{name}#{number(building, 16)}{pos}' if naval else pos
+        queue = '无关联生产对象'
+        if link:
+            queue = evidence.queues.get(link, '?') if evidence else '?'
+        if evidence and not naval:
             evidence.plants[owner].append(f'{evidence.objects[key]} HP={number(building, 108)} 排队={queue}')
         product = '空闲'
         if link:
             factory = checked(link, FACTORY, 108)
             if number(factory, 104) != owner:
-                raise ValueError('重工归属变化')
+                raise ValueError('生产设施归属变化')
             target = number(factory, 84)
-            product = '无当前车型'
+            product = '无当前舰艇' if naval else '无当前车型'
             if target:
                 unit = checked(target, UNIT, 1456)
                 if number(unit, 436) != owner:
                     raise ValueError('生产对象归属变化')
-                product = type_id(number(unit, 1452), UNIT_TYPE)
+                # Old traces may have the global factory link but no ship type record.
+                if naval and evidence:
+                    product = evidence.attempt('在造舰艇类型', type_id, number(unit, 1452), UNIT_TYPE) or '?'
+                else:
+                    product = type_id(number(unit, 1452), UNIT_TYPE)
                 stage = number(factory, 36)
                 if stage > 54:
-                    raise ValueError('重工进度异常')
-                sides[owner].progress.append(f'{pos} {product} {stage}/54')
-                sides[owner].products.append(f'{pos} {product}#{number(unit,16)}')
-                sides[owner].in_progress[number(unit, 16)] = (pos, product, stage)
+                    raise ValueError('生产进度异常')
+                ident = number(unit, 16)
+                side.in_progress[ident] = (site, product, stage)
+                if naval:
+                    product = f'{product}#{ident}'
+                    side.yard_progress.append(f'{site} {product} {stage}/54')
+                else:
+                    side.progress.append(f'{pos} {product} {stage}/54')
+                    side.products.append(f'{pos} {product}#{ident}')
                 pending.add(target)
-        sides[owner].factories.append(f'{name}{pos} {product}')
+        if naval:
+            side.yards.append(f'{site} HP={number(building,108)} 排队={queue} {product}')
+        else:
+            side.factories.append(f'{name}{pos} {product}')
 
     miners = []
     for key in units:
@@ -175,6 +219,10 @@ def sample(read, evidence=None):
             continue
         name = type_id(number(unit, 1452), UNIT_TYPE)
         side.vehicles[name] = side.vehicles.get(name, 0) + 1
+        if name in SHIPS:
+            ident = number(unit, 16)
+            side.ships[ident] = Ship(name, ident, pos, number(unit, 108),
+                                     struct.unpack_from('<i',unit,152)[0], number(unit,1220))
         if name in ('HARV', 'CMIN'):
             miners.append((side.owner, unit))
             side.miners.append(name + pos)
@@ -291,7 +339,7 @@ class Recorder:
                 self.close()
             elif frame == old_frame:
                 return self.status() + '（帧未推进）'
-        self.active.update(s.name for s in sides if s.cash or s.initial or s.factories or s.vehicles or s.refineries)
+        self.active.update(s.name for s in sides if s.active)
         if not self.active:
             return '等待 AI 数据'
         now = datetime.now()
@@ -317,9 +365,10 @@ class Recorder:
                 if prev and side.spent >= prev.spent:
                     delta = side.cash - prev.cash + side.spent - prev.spent
                 columns = evidence.columns(side.owner) if evidence else ('',)*6
+                naval = side.naval_row()
                 self.writer.writerow((now.isoformat(timespec='milliseconds'), frame, mission, *row,
                                       side.spent, delta, gap, evidence.span if evidence else '',
-                                      self.failed, *columns))
+                                      self.failed, *columns, *naval))
                 if delta:
                     print(f'第{frame}帧  {side.name}  现金 {prev.cash}→{side.cash}  '
                           f'支出增量 {side.spent-prev.spent}  其他净变动 {delta:+d}  {row[5]}',
@@ -327,13 +376,13 @@ class Recorder:
                 key = (tuple(sorted(side.factories)), tuple(sorted(side.vehicles.items())),
                        tuple(sorted((m.ident, m.hp, m.mission) for m in side.tracked)),
                        tuple(sorted(side.refineries)), tuple(sorted(side.products)),
-                       columns[:3], columns[4])
+                       columns[:3], columns[4], naval[1], naval[3])
                 if self.seen.get(side.name) != key:
                     self.seen[side.name] = key
                     factories = ' | '.join(side.factories) or '无重工'
                     vehicles, miners, refineries, products = row[-4:]
                     details = '  '.join(v for v in (vehicles or '无在场车辆', miners, refineries, products,
-                                                     columns[2], columns[4]) if v)
+                                                     columns[2], columns[4], *naval[1:]) if v)
                     print(f'{now:%H:%M:%S}  第{frame}帧  {side.name}  现金 {side.cash}  累计支出 {side.spent}  '
                           f'矿车 {len(side.miners)}  {factories}  {details}', file=self.events, flush=True)
                 self.last_sides[side.name] = side

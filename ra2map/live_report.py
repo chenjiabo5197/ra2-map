@@ -1,8 +1,22 @@
-"""Replay a local .r2log offline, following individual products and miner stops."""
+"""Replay a local .r2log offline, following production, ships and miner stops."""
 import argparse
 from pathlib import Path
 
 from . import live, trace
+from .live_details import number
+from .naval import SHIPS
+
+
+def transport_loads(row, detail):
+    """Read the SAPC cargo indicators from this sample only, without following live pointers."""
+    for address,label in detail.objects.items():
+        if not label.startswith('SAPC#'):
+            continue
+        unit = row.read(address,1456)
+        count,first = number(unit,248),number(unit,252)
+        # A carried tank keeps its boarding coordinates. Do not show them as its location.
+        passenger = detail.objects.get(first,'?').split('(')[0] if first else ('?' if count else '无')
+        yield label.split('(')[0], f'载员数参考={count} 首位引用={passenger}'
 
 
 def replay(path, start=0, end=None):
@@ -28,6 +42,13 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
     count = failures = largest_gap = widest = partial = 0
     last = None
 
+    def match_product(name, unit, prefix):
+        key = name, unit.ident
+        if key not in seen and key in products and products[key][2] == unit.name:
+            prior, site, _, stage = products[key]
+            emit(f'{prefix}{unit.name}#{unit.ident} 在场，与第{prior}帧{site}在造编号相同，进度 {stage}/54')
+        seen.add(key)
+
     def finish(key):
         begin, until, first, final, net = parked.pop(key)
         if until - begin >= stops:
@@ -41,7 +62,8 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
         if last is None:
             emit(f'{mission}  第{frame}帧起。仅列观察结果。入账来源、任务和矿量需交叉核对。')
             for code, rule in detail.rules.items():
-                if '动作4 ' in rule or 'HARV×' in rule or 'CMIN×' in rule or 'AI 条件对象' in rule:
+                if ('动作4 ' in rule or 'HARV×' in rule or 'CMIN×' in rule or 'AI 条件对象' in rule
+                        or any(kind+'×' in rule for kind in SHIPS)):
                     emit(f'本局定义 {code} {rule}')
         else:
             largest_gap = max(largest_gap, frame-last)
@@ -52,6 +74,11 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
         if row.failed or detail.errors != statuses.get('errors', set()):
             emit(f'{frame}  期间读取失败 {row.failed} 次  {" / ".join(sorted(detail.errors)) or "扩展完整"}')
         statuses['errors'] = detail.errors
+        cargo = dict(transport_loads(row,detail))
+        for name,load in cargo.items():
+            if verbose or statuses.get('cargo',{}).get(name)!=load:
+                emit(f'{frame}  {name}  {load}')
+        statuses['cargo'] = cargo
         if not any(s.startswith('触发实例') for s in detail.errors):
             old = statuses.get('triggers', {})
             for code in sorted(old.keys() | detail.triggers.keys()):
@@ -63,7 +90,7 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
         for side in sides:
             name = side.name
             prev = previous.get(name)
-            if not prev and not (side.cash or side.initial or side.vehicles or side.factories or side.refineries):
+            if not prev and not side.active:
                 continue
             prefix = f'{frame}  {name}  '
             delta = None
@@ -76,6 +103,8 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
             if statuses.get(name) != plant:
                 emit(f'{prefix}矿厂 {plant[0]}  重工 {plant[1]}  供电/耗电参考 {plant[2]}')
                 statuses[name] = plant
+            if side.yards != (prev.yards if prev else []):
+                emit(f'{prefix}船厂 {side.yards}')
             for ident, (pos, kind, stage) in side.in_progress.items():
                 key = name, ident
                 if key not in products or verbose:
@@ -85,15 +114,18 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
                 for ident in prev.in_progress.keys() - side.in_progress.keys():
                     _, pos, kind, stage = products[name, ident]
                     emit(f'{prefix}{pos} 不再关联 {kind}#{ident}，上次进度 {stage}/54')
+                for ident in prev.ships.keys() - side.ships.keys():
+                    emit(f'{prefix}{prev.ships[ident].name}#{ident} 不再见于在场舰艇')
+            for ident, ship in side.ships.items():
+                match_product(name, ship, prefix)
+                if verbose or not prev or prev.ships.get(ident) != ship:
+                    emit(f'{prefix}在场舰艇 {ship.detail()}')
             for m, info in zip(side.tracked, detail.links[side.owner], strict=True):
                 if miner is not None and miner != m.ident:
                     continue
                 key = name, m.ident
                 active.add(key)
-                if key not in seen and key in products and products[key][2] == m.name:
-                    prior, pos, _, stage = products[key]
-                    emit(f'{prefix}{m.name}#{m.ident} 在场，与第{prior}帧{pos}在造编号相同，进度 {stage}/54')
-                seen.add(key)
+                match_product(name, m, prefix)
                 state = (m.hp, m.mission, info.split('矿槽参考=')[0], info.split('小队=')[-1])
                 if verbose or statuses.get(key) != state:
                     emit(f'{prefix}{m.name}{m.pos} HP={m.hp} {info}')
@@ -124,7 +156,7 @@ def main():
     parser.add_argument('--start', type=int, default=0)
     parser.add_argument('--end', type=int)
     parser.add_argument('--miner', type=int, help='按本局矿车编号筛选')
-    parser.add_argument('--verbose', action='store_true', help='逐样本输出矿车和在造状态')
+    parser.add_argument('--verbose', action='store_true', help='逐样本输出矿车、舰艇和在造状态')
     args = parser.parse_args()
     try:
         report(args.path, args.start, args.end, args.miner, verbose=args.verbose)

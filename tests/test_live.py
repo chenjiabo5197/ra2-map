@@ -127,6 +127,119 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(soviet.in_progress,{42:('(36,49)','APOC',23),43:('(42,55)','APOC',11)})
         self.assertNotIn('APOC',soviet.vehicles)
 
+    def test_shipyard_and_land_factory_then_ship_track_in_replay(self):
+        self.two_factories()
+        self.data[0x93000] = record(100,{0:l.BUILDING_TYPE,36:'NAYARD'})
+        self.data[0x94000] = record(100,{0:l.UNIT_TYPE,36:'HYD'})
+        self.change(0x84000,1048,0x93000)
+        self.change(0x86000,1452,0x94000)
+        self.change(0xb6000,168,0x94000)
+        with tempfile.TemporaryDirectory() as tmp:
+            logger = l.Recorder(Path(tmp))
+            try:
+                logger.record(*l.capture(self.detailed))
+                path = Path(logger.file.name)
+                self.change(0x84000,1052,0)
+                self.change(d.FACTORIES,16,1)
+                self.data[d.FACTORIES+32] = self.data[d.FACTORIES+32][:4]
+                self.change(0x86000,1220,0xb7000)
+                for frame,x,y,hp in ((154,46,56,400),(240,53,63,400),(300,53,63,0)):
+                    self.change(l.FRAME,0,frame)
+                    self.change(0x86000,136,x*256)
+                    self.change(0x86000,140,y*256)
+                    self.change(0x86000,108,hp)
+                    logger.record(*l.capture(self.detailed))
+            finally:
+                logger.close()
+            with path.open(encoding='utf-8-sig',newline='') as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(rows[0]['重工数'],'1')
+            self.assertEqual(rows[0]['在造车辆编号'],'(36,49) APOC#42')
+            self.assertNotIn('NAYARD',rows[0]['重工血量及排队参考'])
+            self.assertEqual(rows[0]['船厂数'],'1')
+            self.assertIn('排队=空 HYD#43',rows[0]['船厂状态及排队参考'])
+            self.assertEqual(rows[0]['在造舰艇及进度'],'NAYARD#11(42,55) HYD#43 11/54')
+            self.assertNotIn('HYD',rows[0]['在场车辆'])
+            self.assertFalse(rows[0]['在场舰艇'])
+            self.assertFalse(rows[1]['在造舰艇及进度'])
+            self.assertIn('HYD#43(46,56)',rows[1]['在场舰艇'])
+            self.assertIn('HYD#43(53,63)',rows[2]['在场舰艇'])
+            self.assertFalse(rows[3]['在场舰艇'])
+            trace_path = path.with_suffix('.r2log')
+            sides = [snap[3][0] for _,snap,_ in live_report.replay(trace_path)]
+            self.assertEqual(sides[0].in_progress[43],('NAYARD#11(42,55)','HYD',11))
+            self.assertEqual(sides[1].ships[43].team,0xb7000)
+            self.assertEqual(sides[2].ships[43].pos,'(53,63)')
+            self.assertEqual(sides[3].ships,{})
+            output = []
+            live_report.report(trace_path,emit=output.append)
+            text = '\n'.join(output)
+            self.assertIn('HYD×1',text)
+            self.assertIn('HYD#43 在场，与第150帧NAYARD#11(42,55)在造编号相同',text)
+            self.assertIn('HYD#43(53,63)',text)
+            self.assertIn('HYD#43 不再见于在场舰艇',text)
+
+    def test_soviet_transport_in_water_and_another_in_production(self):
+        self.expanded()
+        self.data[0x91000] = record(100,{0:l.BUILDING_TYPE,36:'NAYARD'})
+        self.data[0x90000] = record(100,{0:l.UNIT_TYPE,36:'SAPC'})
+        self.change(0x80000,108,300)
+        (row,),(soviet,) = self.replay_factories()
+        self.assertIn('SAPC#42 23/54',row['在造舰艇及进度'])
+        self.assertIn('SAPC#41(48,47) HP=300',row['在场舰艇'])
+        self.assertEqual(set(soviet.ships),{41})
+        self.assertEqual(soviet.ships[41].team,0xb7000)
+        self.assertEqual(soviet.in_progress[42][1],'SAPC')
+
+    def test_transport_cargo_report_uses_the_same_sample_and_omits_stale_positions(self):
+        self.expanded()
+        self.data[0x90000] = record(100,{0:l.UNIT_TYPE,36:'SAPC'})
+        self.data[0x94000] = record(100,{0:l.UNIT_TYPE,36:'HTNK'})
+        self.change(0x81000,1452,0x94000)
+        self.change(0x83000,1052,0)
+        self.change(d.FACTORIES,16,0)
+        with tempfile.TemporaryDirectory() as tmp:
+            logger = l.Recorder(Path(tmp))
+            try:
+                for frame,count,first in ((150,0,0),(180,1,0x81000),(210,1,0x81000),
+                                          (240,1,0x99000),(270,0,0)):
+                    self.change(l.FRAME,0,frame)
+                    self.change(0x80000,248,count)
+                    self.change(0x80000,252,first)
+                    logger.record(*l.capture(self.detailed))
+                path = Path(logger.file.name).with_suffix('.r2log')
+            finally:
+                logger.close()
+            output = []
+            live_report.report(path,emit=output.append)
+            self.assertEqual([line for line in output if '载员数参考=' in line],[
+                '150  SAPC#41  载员数参考=0 首位引用=无',
+                '180  SAPC#41  载员数参考=1 首位引用=HTNK#42',
+                '240  SAPC#41  载员数参考=1 首位引用=?',
+                '270  SAPC#41  载员数参考=0 首位引用=无'])
+
+    def test_yard_only_house_and_missing_legacy_product_type(self):
+        self.expanded()
+        self.data[0x91000] = record(100,{0:l.BUILDING_TYPE,36:'GAYARD'})
+        self.change(0x30000,292,0)
+        self.change(0x30000,588,0)
+        self.change(0x80000,108,0)
+        self.change(0x81000,1452,0x94000)
+        snap,extra = l.capture(self.detailed)
+        side, = snap[3]
+        self.assertTrue(side.active)
+        self.assertTrue(any('在造舰艇类型' in e for e in extra.errors))
+        self.assertEqual(side.yard_progress,['GAYARD#0(48,47) ?#42 23/54'])
+        self.assertFalse(side.factories or side.vehicles or side.ships)
+        self.data[0x94000] = record(100,{0:l.UNIT_TYPE,36:'DEST'})
+        self.change(0x82000,76,9999)
+        snap,extra = l.capture(self.detailed)
+        self.assertIn('排队=? DEST#42',snap[3][0].yards[0])
+        self.assertFalse(snap[3][0].ships)
+        self.change(0x82000,104,0x10000)
+        with self.assertRaisesRegex(ValueError,'归属变化'):
+            l.capture(self.detailed)
+
     def test_two_houses_keep_separate_cash_and_factory_rows_on_the_same_frame(self):
         self.two_factories()
         # Use the third house slot for a second AI in this fixture.
