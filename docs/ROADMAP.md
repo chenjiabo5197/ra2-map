@@ -23,11 +23,15 @@
 
 ### 当前实测顺序
 
-本阶段只用[通用试验场](skill/references/editing.md#通用试验场)验证小功能。海峡封锁暂缓试玩，保留下方的整关验收清单。各组独立推进，先实测每一项，相关单项通过后再做小图组合。表中未注明现有配置的项目均为后续试验计划。
+本阶段在[通用试验场](skill/references/editing.md#通用试验场)优先实测完整流程，按日志分项判定。成功就推进，失败时针对最早异常做对照，修复后复验完整流程。海峡封锁暂缓试玩，保留下方的整关验收清单。表中未注明现有配置的项目均为后续试验计划。
 
-**最近完成**　P1 [断电与重工复产](experiments/production.md#powercombo) `powercombo` 合测一局通过。两厂损失后先恢复供电，再原址重建重工。断电期间出现的空编小队接到了新厂首车，随后两次请求也各有一辆新车上桥接战。
+**最近完成**　P2 [两辆犀牛和两辆 V3 同艇登陆](experiments/naval.md#landv3-记录) `landv3` 通过。四车同艇满载，南岸归队后先打两座电厂和机场，再攻桥头。两辆犀牛全损后，双 V3 继续作战，四座桥头工事最终全部被摧毁。
 
-**下一项建议（未实现）**　P2 海军单项。先核对[记录器](../ra2map/live.py)能否区分船厂在造与舰艇在场，现有重工进度只跟踪 `NAWEAP` 和 `GAWEAP`。在试验场检查一座苏军船厂按订单造舰、出港，后续再测航路与反潜。继续暂缓海峡封锁整关试玩。
+**当前待实测**　P2 [同一艘艇运两批混编车队](experiments/naval.md#landv3loop) `landv3loop`。空艇返航后再接四辆新车，核对首批 V3 是否仍在南岸作战、第二批能否满载过河并接敌。海峡封锁仍暂缓整关试玩。
+
+**本轮海军试验**　[按设计问题查 35 局实测](experiments/naval.md#实测结论) · [按配置查复测步骤](experiments/README.md#海军与登陆)。[时限对照](experiments/naval.md#航行时限对照)已验证航程同为 648 帧时，300 帧时限只派双 V3，900 帧时限只派登陆队。
+
+**上轮复产合测**　P1 [断电与重工复产](experiments/production.md#powercombo) `powercombo` 合测一局通过。两厂损失后先恢复供电，再原址重建重工。断电期间出现的空编小队接到了新厂首车，随后两次请求也各有一辆新车上桥接战。
 
 **上轮攻坚对照**　P1 [双 V3 选敌对照](experiments/assault.md#v3strict) `v3strict` 启用 `OnlyTargetHouseEnemy=yes` 后，重工造齐两车，两车驶出厂门后留在厂旁警戒，至第 11635 帧未见选敌或工事受损。对照组 [`v3pair`](experiments/assault.md#v3pair) 用 `no`，两车依次击毁四座工事。
 
@@ -53,7 +57,7 @@
 | [护矿与反扑](experiments/mines.md) | 近旁驻军拦截、三车反扑及常规队续攻已见，远厂驰援未救下原车 |
 | [桥头拦截与联防](experiments/bridge.md) | 原地留守的犀牛能连续拦截，越线后才下单的援军未赶上首次穿越 |
 | [驻防与补位](experiments/garrison.md) | 补防优先级 9 对进攻 5 时先补位，长期交战效果待验 |
-| 海军与登陆 | 造舰出港、航路、反潜、运输和卸载先单测，再组合持续海上进攻与登陆 |
+| [海军与登陆](experiments/naval.md#实测结论) | 连续造舰、绕岛、定点轰炸、船厂原址复产和攻港后切换战术均已实测。纯犀牛同艇三轮、混编四车单轮登陆通过。混编连续登陆待实机 |
 
 **第二关「海峡封锁」**　[本关验收记录](strait-blockade.md#验收记录)只包含静态检查。首次实测重点为船厂出舰、反潜、绕岛、登陆、掉电重建、三档结算与四目标判定。没有沿用第一关的实机结论。
 
@@ -78,7 +82,9 @@
 | 等距投影与保留半格的 PNG 渲染，支持 `--local`、`--viewport`、`--terrain-only` | [ra2map/render_minimap.py](../ra2map/render_minimap.py) | 预览输出与 [格式记录](skill/references/format-notes.md) |
 | 雪原湖岸、高地、公路、矿区、树林、建筑落位 | [地形](../ra2map/terrain.py)、[落位](../ra2map/placement.py)、[海军](../ra2map/naval.py) | `test_echo.py` 地形与通路 |
 | 盟军雪地关卡共享目标、波次、生产、经济、补防和拦截，统一试放、导出与只读校验 | [Campaign](../missions/core.py)、[命令](../missions/build.py)、[生成与校验](../missions/pipeline.py) | [模块组合测试](../tests/test_modules.py)，包括临时关卡的简报和命令 |
-| 通用试验场共用一张河道木桥小图，支持混编、双重工、双基地、条件空袭、地空共用重工与布防对照，也保留重建、补车、占井和过桥拦截配置 | [底图](../missions/trials.py)、[配置](../missions/experiments/)和[使用说明](skill/references/editing.md#通用试验场) | [公共试验场测试](../tests/test_trials_common.py)和各主题测试检查重建节点、桥面、矿路、油井归属、计时、生产订单、守军站位、配置隔离和单一输出。实测状态见下文 |
+| 通用试验场共用一张河道木桥小图，支持混编、双重工、双基地、条件空袭、地空共用重工与布防对照，也保留重建、补车、占井和过桥拦截配置 | [底图](../missions/trials.py)、[配置](../missions/experiments/)和[使用说明](skill/references/editing.md#通用试验场) | [公共试验场测试](../tests/test_trials_common.py)和各主题测试检查重建节点、桥面、矿路、油井归属、计时、生产订单、守军站位、配置隔离和单一输出。实测状态见[分项结论](#已有记录与整关待验收项) |
+| 海军生产、登陆、返航、重工缺位时暂停登陆和目标船厂失守后切换任务 | [海军配置](../missions/experiments/naval.py)与[订单参数](skill/references/editing.md#按战况切换订单) | [海军试验场测试](../tests/test_trials_naval.py)覆盖航路、载员容量、返航与成员招募、生产条件和触发器读回 |
+| 先遣队沿指定路线出发、到位和超时后选择不同的后续订单 | [生产逻辑](../missions/mechanics/production.py)、[订单校验](../missions/validators/orders.py) | 到位信号实机通过。[超时后改派双 V3](experiments/naval.md#coasttimeout-记录)已实测，[按时到位对照](experiments/naval.md#coastontime-记录)通过 |
 | 驻防队可按周期增兵、定时请求一次或在原车损失后请求一次，支持到位后直接警戒 | [Garrison](../missions/mechanics/defense.py)、[原车标签](../missions/core.py)与[驻防配置对照](experiments/garrison.md#驻防订单与战后行为) | [订单校验](../missions/validators/orders.py)和[驻防测试](../tests/test_trials_garrison.py)核对触发方式、原车归属、编队与脚本。实机结果见[当前实测顺序](#当前实测顺序) |
 | 工厂进攻队可只下单一次或循环下单，可逐队调整选敌限制 | [Assault](../missions/mechanics/production.py) 的 `period=None` 只发首单，`only_target_house_enemy` 默认开启 | [订单校验](../missions/validators/orders.py)和[攻坚测试](../tests/test_trials_assault.py)检查单次与循环订单共存、触发器引用及选敌设置 |
 | 试验场可写地图局部 `[General]`、本地 AI 补车触发器和启用表 | [MinerRestock](../missions/mechanics/defense.py) 和[第四轮对照](experiments/economy.md#restock) | `test_restock_changes_only_minimum_defense_rule` 检查对照条件。第三轮未补车，第四轮待实测 |
@@ -108,7 +114,7 @@
 | 阵营模板泛化（玩家方 / 敌方不再写死盟军、苏军） | [模板](../missions/settings.py)与 `Campaign.write()` | 目前支持盟军玩家、苏军对手与雪地地图 |
 | 超级武器建筑与动作 33/34 | [超级武器](mission-patterns.md#超级武器) | 地基表没有五种超武建筑，没有生成与读回 |
 | 特色单位与英雄目标 | [特色单位](mission-patterns.md#特色单位) | 增援可写任意兵种，预置检查与英雄目标逻辑未做 |
-| 按先遣队实际推进情况切换战术 | [后期换目标](mission-patterns.md#后期换目标) | 有小队设置局部变量的样本。尚未实现按出发、越线和超时互斥选择后续订单的模块 |
+| 每轮按先遣队进度重新选择战术 | [后期换目标](mission-patterns.md#后期换目标) | 尚未支持多轮独立计时、隔离旧队迟到信号。现有超时判定仅适用于单次先遣订单 |
 | 结盟、敌对、整方接管、空降与超时空增援 | [AI 支援](mission-patterns.md#ai-支援)、[特色攻击](mission-patterns.md#特色攻击) | 仅友军增援已实现，其余未生成 |
 | 分阶段开放地图与自定义游戏内提示 | [和平使命案例](mission-patterns.md#分阶段开放地图)、[侦察与提示](mission-patterns.md#侦察与提示) | 已能调查外部样本，尚无分阶段范围生成、倒计时标题和 CSF 打包 |
 

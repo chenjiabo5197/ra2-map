@@ -4,7 +4,7 @@
 
 ## 对照概览
 
-| 方向 | 小图先分别验证 | 单项通过后在小图组合验证 |
+| 方向 | 单项对照 | 组合验证 |
 |---|---|---|
 | 北桥头重工补防（首次补位和就地留守合测通过） | [`bridgepost`](#bridgepost) 定时增兵使六队并存。[`bridgeloss`](#bridgeloss) 战损后只补一辆，清敌后离岗。[`bridgewatch`](#bridgewatch) 新车先到位，原地拦截并留守 | [`bridgestay`](#bridgestay) 原车存活，未触发补位。[`bridgerelief`](#bridgerelief) 受损原车阵亡后补一辆，新车先到位，清敌后留守。[`bridgeshared`](#bridgeshared) 前五辆进攻，第六辆补位，未赶上拦截。第二轮未到计时。[`bridgepriority`](#bridgepriority) 从进攻队调车拦截后留守，两轮各五辆上桥，第三轮已开工。[`bridgefirst`](#bridgefirst) 两队均为空时首车先补防，后五辆进攻均抵岸。[同级首车对照](#bridgeequal) 前五辆进攻，第六辆补防，未能拦截 |
 
