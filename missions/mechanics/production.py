@@ -14,13 +14,32 @@ class Assault:
     first: int
     period: int | None  # None requests one team without enabling a repeat trigger.
     force: tuple[tuple[int, str], ...]
-    target: int = 1
+    target: int | None = 1  # None omits the final attack by target category.
     limit: int = 2
     needs_lab: bool = False
     recruitable: bool = False
     priority: int = 5
     via: tuple[int, ...] = ()
     only_target_house_enemy: bool = True
+    load_at_rally: bool = False  # Meet on land at lane, then board before following via.
+    unload_at: int | None = None  # Land waypoint after the water route.
+    return_on_unload: bool = False  # Request a return to the boarding location.
+    needs_war_factory: bool = False  # Require the ordering house to own NAWEAP on each request.
+    attack_waypoints: tuple[int, ...] = ()  # Attack these cells in order before selecting a category.
+    stop_on_allied_yard_loss: bool = False  # Stop new requests once the player has no GAYARD left.
+    start_after_allied_yard_loss: bool = False  # Apply the loss condition to the first request only.
+    after_arrival_of: str | None = None  # First request waits for another order's last via waypoint.
+    arrival_timeout: int | None = None  # Time from starting the route to reaching its last waypoint.
+    after_timeout_of: str | None = None  # Alternative first request if that route times out.
+
+    def __post_init__(self):
+        if self.stop_on_allied_yard_loss and self.start_after_allied_yard_loss:
+            raise ValueError('conflicting Allied yard loss conditions')
+        if self.after_arrival_of is not None and self.after_timeout_of is not None:
+            raise ValueError('choose arrival or timeout for the first request')
+        if self.arrival_timeout is not None and (
+                self.arrival_timeout <= 0 or self.period is not None or not self.via):
+            raise ValueError('arrival timeout requires a positive delay and a one-shot route')
 
 
 @dataclass(frozen=True)
@@ -44,6 +63,33 @@ class Production(DepotRules):
     @property
     def watch_lab(self):
         return any(order.needs_lab for order in self.assaults)
+
+    @property
+    def watch_allied_yard(self):
+        return any(o.stop_on_allied_yard_loss or o.start_after_allied_yard_loss for o in self.assaults)
+
+    def arrival_flags(self):
+        """Share a single local variable among orders waiting for the same team."""
+        orders = {o.name:o for o in self.assaults}
+        sources = {o.name for o in self.assaults if o.arrival_timeout is not None}
+        for o in self.assaults:
+            if o.after_arrival_of is not None:
+                sources.add(o.after_arrival_of)
+            if o.after_timeout_of is not None:
+                source = orders.get(o.after_timeout_of)
+                if source is None or source.arrival_timeout is None:
+                    raise ValueError(f'no arrival timeout configured for {o.after_timeout_of}')
+        for name in sources:
+            seen = set()
+            while name is not None:
+                if name in seen:
+                    raise ValueError(f'cyclic arrival dependency at {name}')
+                if name not in orders or not orders[name].via:
+                    raise ValueError(f'arrival requires a named order with a route: {name}')
+                seen.add(name)
+                order = orders[name]
+                name = order.after_arrival_of if order.after_arrival_of is not None else order.after_timeout_of
+        return {o.name:f'Arrival{i}' for i,o in enumerate(self.assaults) if o.name in sources}
 
     @property
     def loop_count(self):
@@ -76,6 +122,29 @@ class Production(DepotRules):
             if mission.air_alert is not None:
                 notice.append(act(17,mission.air_alert))
             trigger(watch,'Allied lab spotted',[(32,6)],notice,owner=BLUE)
+        if self.watch_allied_yard:
+            # Event 57 checks the trigger owner. GAYARD is entry 23 counting from zero.
+            yard_lost = len(mission.variables)
+            mission.variables.append('AlliedYardLost,0')
+            watch = mission.ids.claim_block(1,'Allied yard lost',51)
+            trigger(watch,'Allied yard lost',[(57,23)],[act(56,yard_lost)],owner=mission.player)
+        arrivals = {}
+        for name,flag in self.arrival_flags().items():
+            arrivals[name] = len(mission.variables)
+            mission.variables.append(f'{flag},0')
+        departures, timeouts = {}, {}
+        for i,order in enumerate(self.assaults):
+            if order.arrival_timeout is None:
+                continue
+            # Decide once, independently of factory availability or either follow-up delay.
+            departures[order.name] = len(mission.variables)
+            mission.variables.append(f'Departure{i},0')
+            timeouts[order.name] = len(mission.variables)
+            mission.variables.append(f'TimedOut{i},0')
+            watch = mission.ids.claim_block(1,order.name+' timeout',52)
+            trigger(watch,order.name+' timeout',
+                    [(13,order.arrival_timeout),(36,departures[order.name]),(37,arrivals[order.name])],
+                    [act(56,timeouts[order.name])],owner=mission.command_for(order.lane))
 
         def team(n, order, start, script, defense=False, civilian=False, priority=5, direct=False):
             tf,sc,key = (f'03{k:02d}{n:04d}' for k in (1,2,3))
@@ -94,11 +163,31 @@ class Production(DepotRules):
             return key
 
         for i,order in enumerate(self.assaults):
-            # Only add a movement step when the order explicitly requests one.
-            script = [*(f'3,{wp}' for wp in order.via),f'0,{order.target}']
-            if order.target != 1:
-                script.append('0,1')
+            script = [f'3,{order.lane}','14,0'] if order.load_at_rally else []
+            if order.name in departures:
+                script.append(f'39,{departures[order.name]}')
+            script.extend(f'3,{wp}' for wp in order.via)
+            if order.name in arrivals:
+                script.append(f'39,{arrivals[order.name]}')
+            if order.unload_at is not None:
+                if not order.load_at_rally:
+                    raise ValueError('unload requires a pickup order')
+                script.extend((f'3,{order.unload_at}','8,2'))
+            for wp in order.attack_waypoints:
+                if wp not in mission.points:
+                    raise ValueError(f'missing attack waypoint {wp}')
+                script.append(f'1,{wp}')
+            if order.target is not None:
+                script.append(f'0,{order.target}')
+                if order.target != 1:
+                    script.append('0,1')
+            elif not order.via and not order.attack_waypoints:
+                raise ValueError('movement-only order needs a waypoint')
             key = team(offset,order,order.lane,script,priority=order.priority)
+            if order.return_on_unload:
+                if not order.load_at_rally or order.unload_at is None:
+                    raise ValueError('transport return requires pickup and unload')
+                sections[key] += '\nTransportsReturnOnUnload=yes'
             offset += 1
             # Create Team (4) requests production, unlike the free Action 80 waves.
             build = act(4,key,1,team_waypoint(order.lane))
@@ -106,12 +195,25 @@ class Production(DepotRules):
             tests = [(13,order.first)]
             if order.needs_lab:
                 tests.append((36,mission.lab_flag))
+            if order.start_after_allied_yard_loss:
+                tests.append((36,yard_lost))
+            if order.after_arrival_of is not None:
+                tests.append((36,arrivals[order.after_arrival_of]))
+                if order.after_arrival_of in timeouts:
+                    tests.append((37,timeouts[order.after_arrival_of]))
+            if order.after_timeout_of is not None:
+                tests.append((36,timeouts[order.after_timeout_of]))
+            # Event 32 uses the zero-based BuildingTypes index (NAWEAP is the 15th entry).
+            conditions = [(32,14)] if order.needs_war_factory else []
+            if order.stop_on_allied_yard_loss:
+                conditions.append((37,yard_lost))
+            tests.extend(conditions)
             owner = mission.command_for(order.lane)
             if loop is None:
                 trigger(starter,order.name,tests,[build],owner=owner)
                 continue
             trigger(starter,order.name,tests,[build,act(53,f'0100{loop:04d}',2)],owner=owner)
-            trigger(loop,order.name+' repeat',[(13,order.period)],[build],
+            trigger(loop,order.name+' repeat',[(13,order.period),*conditions],[build],
                     repeat=True,owner=owner,disabled=True)
 
         offset = register_guards(mission,offset,team)

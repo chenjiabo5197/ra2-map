@@ -171,6 +171,125 @@ class ModulesTest(unittest.TestCase):
         self.assertEqual(sec('VariableNames')['1'],'AlliedLabSeen,0')
         self.assertIn('2,13,0,500,36,0,1',sec('Events').values())
 
+    def test_war_factory_condition_applies_to_each_order_but_lab_only_to_first(self):
+        class Conditional(Outpost):
+            defenses = (*Outpost.defenses,('NATECH',33,9))
+            production = Production(assaults=(
+                Assault('Armor',0,60,None,((1,'HTNK'),),needs_war_factory=True),
+                Assault('Air',0,500,700,((1,'ZEP'),),needs_lab=True,needs_war_factory=True),
+            ))
+        _,sec = self.export(Conditional)
+        events = sec('Events').values()
+        self.assertIn('2,13,0,60,32,0,14',events)
+        self.assertIn('3,13,0,500,36,0,1,32,0,14',events)
+        self.assertIn('2,13,0,700,32,0,14',events)
+
+    def test_yard_loss_flag_is_shared_and_independent_of_lab_and_war_factory(self):
+        class Conditional(Outpost):
+            defenses = (*Outpost.defenses,('NATECH',33,9))
+            production = Production(assaults=(
+                Assault('Armor',0,60,None,((1,'HTNK'),),stop_on_allied_yard_loss=True),
+                Assault('Air',0,500,700,((1,'ZEP'),),needs_lab=True,needs_war_factory=True,
+                        stop_on_allied_yard_loss=True),
+            ))
+        _,sec = self.export(Conditional)
+        self.assertEqual(sec('VariableNames'),{'0':'PostLost,0','1':'AlliedLabSeen,0','2':'AlliedYardLost,0'})
+        events = list(sec('Events').values())
+        self.assertEqual(events.count('1,57,0,23'),1)
+        self.assertIn('2,13,0,60,37,0,2',events)
+        self.assertIn('4,13,0,500,36,0,1,32,0,14,37,0,2',events)
+        self.assertIn('3,13,0,700,32,0,14,37,0,2',events)
+
+    def test_yard_loss_can_start_orders_without_an_order_that_stops(self):
+        order = Assault('Follow up',0,60,360,((1,'HTNK'),),
+                        start_after_allied_yard_loss=True,needs_war_factory=True)
+        class FollowUp(Outpost):
+            production = Production(assaults=(order,),miners_per_refinery=None)
+        _,sec = self.export(FollowUp)
+        self.assertEqual(sec('VariableNames')['1'],'AlliedYardLost,0')
+        events = list(sec('Events').values())
+        self.assertEqual(events.count('1,57,0,23'),1)
+        self.assertIn('3,13,0,60,36,0,1,32,0,14',events)
+        self.assertIn('2,13,0,360,32,0,14',events)
+        with self.assertRaisesRegex(ValueError,'conflicting Allied yard loss'):
+            replace(order,stop_on_allied_yard_loss=True)
+
+    def test_arrival_is_shared_by_followers_and_only_gates_the_first_request(self):
+        scout = Assault('Scout',0,30,None,((1,'HTNK'),),via=(0,1))
+        follow = Assault('Support',0,60,360,((1,'HTNK'),),after_arrival_of=scout.name)
+        class Advance(Outpost):
+            production = Production(assaults=(follow,scout,replace(follow,name='Rear',first=90,period=None)),
+                                    miners_per_refinery=None)
+        _,sec = self.export(Advance)
+        self.assertEqual(sec('VariableNames'),{'0':'PostLost,0','1':'Arrival1,0'})
+        events = sec('Events').values()
+        self.assertIn('2,13,0,60,36,0,1',events)
+        self.assertIn('2,13,0,90,36,0,1',events)
+        self.assertIn('1,13,0,360',events)
+        script, = [sec(k) for k in sec('ScriptTypes').values() if sec(k)['Name']=='Scout']
+        self.assertEqual([v for i,v in script.items() if i.isdigit()],['3,0','3,1','39,1','0,1'])
+        for orders,error in (
+                ((follow,),'named order with a route'),
+                ((follow,replace(scout,via=())),'named order with a route'),
+                ((replace(follow,via=(1,)),replace(scout,after_arrival_of=follow.name)),'cyclic arrival')):
+            with self.subTest(error=error),self.assertRaisesRegex(ValueError,error):
+                Advance.production = replace(Advance.production,assaults=orders)
+                self.export(Advance)
+
+    def test_arrival_and_timeout_orders_share_one_decision_across_followers(self):
+        scout = Assault('Scout',0,30,None,((1,'HTNK'),),via=(0,1),arrival_timeout=45)
+        follow = Assault('Support',0,60,360,((1,'HTNK'),),after_arrival_of=scout.name)
+        reserve = Assault('Reserve',0,90,440,((1,'HTNK'),),after_timeout_of=scout.name)
+        class Route(Outpost):
+            production = Production(assaults=(follow,scout,reserve,replace(reserve,name='Rear',first=150)),
+                                    miners_per_refinery=None)
+        _,sec = self.export(Route)
+        self.assertEqual(sec('VariableNames'),{'0':'PostLost,0','1':'Arrival1,0',
+                                               '2':'Departure1,0','3':'TimedOut1,0'})
+        events = list(sec('Events').values())
+        self.assertEqual(events.count('3,13,0,45,36,0,2,37,0,1'),1)
+        self.assertIn('3,13,0,60,36,0,1,37,0,3',events)
+        self.assertIn('2,13,0,90,36,0,3',events)
+        self.assertIn('2,13,0,150,36,0,3',events)
+        self.assertEqual(events.count('1,13,0,440'),2)
+        self.assertIn('1,13,0,360',events)
+        for change in (dict(period=360),dict(arrival_timeout=0),dict(via=())):
+            with self.subTest(change=change),self.assertRaisesRegex(ValueError,'one-shot route'):
+                replace(scout,**change)
+        with self.assertRaisesRegex(ValueError,'arrival or timeout'):
+            replace(follow,after_timeout_of=scout.name)
+        for orders,error in (
+                ((reserve,),'no arrival timeout'),
+                ((reserve,replace(scout,arrival_timeout=None)),'no arrival timeout'),
+                ((replace(reserve,via=(1,)),replace(scout,after_arrival_of=reserve.name)),'cyclic arrival')):
+            with self.subTest(error=error),self.assertRaisesRegex(ValueError,error):
+                Route.production = replace(Route.production,assaults=orders)
+                self.export(Route)
+
+    def test_attack_waypoints_can_stand_alone_and_must_exist(self):
+        order = Assault('Strike',0,60,None,((1,'HTNK'),),target=None,attack_waypoints=(7,8))
+        class Strike(Outpost):
+            production = Production(assaults=(order,),miners_per_refinery=None)
+        _,sec = self.export(Strike)
+        team, = sec('TeamTypes').values()
+        script = sec(sec(team)['Script'])
+        self.assertEqual([v for i,v in script.items() if i.isdigit()],['1,7','1,8'])
+        Strike.production = replace(Strike.production,assaults=(replace(order,attack_waypoints=(7,9)),))
+        with self.assertRaisesRegex(ValueError,'missing attack waypoint 9'):
+            self.export(Strike)
+
+    def test_movement_only_order_has_no_attack_and_requires_a_route(self):
+        move = Assault('Move',0,60,None,((1,'HTNK'),),target=None,via=(0,1))
+        class March(Outpost):
+            production = Production(assaults=(move,),miners_per_refinery=None)
+        _,sec = self.export(March)
+        team, = sec('TeamTypes').values()
+        script = sec(sec(team)['Script'])
+        self.assertEqual([v for i,v in script.items() if i.isdigit()],['3,0','3,1'])
+        March.production = replace(March.production,assaults=(replace(move,via=()),))
+        with self.assertRaisesRegex(ValueError,'movement-only order needs a waypoint'):
+            self.export(March)
+
     def test_simultaneous_one_shot_and_recurring_orders_with_a_guard(self):
         class Orders(Outpost):
             production = Production(assaults=(
