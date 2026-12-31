@@ -1,5 +1,7 @@
 """通用试验场 · 地图标记和试验简报"""
 
+from math import dist
+
 from PIL import Image, ImageDraw
 from ra2map.maplib import cell
 from ra2map.render_minimap import center, pixels
@@ -14,6 +16,7 @@ from missions.experiments.air import (
     AIR_GROUND_CASES, KIROV_CASES, FLANK_AA, TRIO_LOOP_AA, SHARED_TANKS, SHARED_AA, LAB_SITE,
 )
 from missions.experiments.mines import MINE_RAIDS
+from missions.experiments.naval import CONSTRUCTION_YARD, SHIP_ORDERS, SHIPYARD
 from missions.experiments.bridge import FLANK_CASES, BRIDGE_FEINT_CASES
 from missions.experiments.garrison import BRIDGE_POST_CASES, BRIDGE_SENTRY_CASES, NORMAL_GUARD_CASES
 from missions.experiments import CASES, GROUND_ATTACK_CASES
@@ -30,6 +33,7 @@ class _TrialSheet:
         self.trial = cls
         self.plan = plan
         self.recovery = cls.case=='recovery'
+        self.shipyard = cls.case in SHIP_ORDERS
         self.mine_raid_trial = cls.case in MINE_RAIDS
         self.flank = cls.case in FLANK_CASES
         self.bridge_sentry = cls.case in BRIDGE_SENTRY_CASES
@@ -96,10 +100,19 @@ class _TrialSheet:
     def north_bank(self):
         m, cls, draw = self.m, self.trial, self.draw
         economy = cls.case=='economy'
+        yard_cut = CONSTRUCTION_YARD in cls.defense_loss_times
         pads = {} if self.flank or self.bridge_sentry or self.bridge_post else PADS
         for name,(label,*site) in pads.items():
             x,y = self.pos(xy(*site,m.w))
             if name in self.structures:
+                if self.shipyard and name=='NARADR':
+                    self.tag(x+43,y,label,self.red)
+                    continue
+                if name=='NAYARD' and SHIPYARD in cls.defense_loss_times:
+                    draw.ellipse((x-27,y-27,x+27,y+27),outline=INK,width=5)
+                    draw.ellipse((x-26,y-26,x+26,y+26),outline=GOLD,width=3)
+                    self.tag(x,y-42,'船厂后毁' if yard_cut else '观察船厂','#875616')
+                    continue
                 if self.watch_factory and name=='NAWEAP':
                     for i,(owner,origin) in enumerate(self.factories,1):
                         x,y = self.pos(center(origin,name))
@@ -109,6 +122,8 @@ class _TrialSheet:
                         if self.split:
                             side_name,bg = self.sides[owner]
                             self.tag(x,y-(42 if owner==RED+' House' else 36),side_name+'重工',bg)
+                        elif yard_cut:
+                            self.tag(x,y-42,'重工后毁','#875616')
                         else:
                             self.tag(x,y-(42 if i==1 else 36),'观察重工' if len(self.factories)==1 else f'重工 {i}','#875616')
                     continue
@@ -128,10 +143,10 @@ class _TrialSheet:
                 self.text(x,y,label,14,INK,True,'mm')
         for wp,label in ((6,'建造厂'),(7,'核电厂')):
             x,y = self.pos(m.wp[wp])
-            if wp==7 and self.power_loss:
+            if (wp==7 and self.power_loss) or (wp==6 and yard_cut):
                 draw.ellipse((x-27,y-27,x+27,y+27),outline=INK,width=5)
                 draw.ellipse((x-26,y-26,x+26,y+26),outline=GOLD,width=3)
-                self.tag(x,y-42,label,'#875616')
+                self.tag(x,y-42,'建造厂先毁' if wp==6 else label,'#875616')
             else:
                 self.tag(x,y-39,label,self.red)
         x,y = self.pos(m.wp[2])
@@ -203,7 +218,95 @@ class _TrialSheet:
 
     def departures_and_routes(self):
         m, cls, draw = self.m, self.trial, self.draw
-        if self.flank or self.bridge_sentry or cls.case=='bridgewatch':
+        if self.shipyard:
+            x,y = self.pos(m.wp[12])
+            orders = cls.production.assaults
+            pickup = next((o for o in orders if o.load_at_rally),None)
+            dread = next((o for o in orders if o.force==((1,'DRED'),)),None)
+            def leg(ax,ay,wx,wy,color=GOLD):
+                for i in range(2,13,2):
+                    dash = [(ax+(wx-ax)*t/16,ay+(wy-ay)*t/16) for t in (i,i+1)]
+                    draw.line(dash,INK,5)
+                    draw.line(dash,color,3)
+            if pickup and cls.case!='coasttimeout':
+                sx,sy = self.pos(m.wp[pickup.lane])
+                leg(sx,sy,*self.pos(m.wp[11]))
+                if cls.naval_island:
+                    # Mark the boarding and river-mouth waypoints without drawing through the island.
+                    leg(sx,sy,x-69,y-44)
+                    leg(x-69,y-44,x,y)
+                else:
+                    leg(sx,sy,x,y)
+                draw.ellipse((sx-14,sy-14,sx+14,sy+14),outline=INK,width=6)
+                draw.ellipse((sx-13,sy-13,sx+13,sy+13),outline=GOLD,width=3)
+                draw.line((sx+7,sy-12,sx+33,sy-42),'#875616',2)
+                self.tag(sx+42,sy-52,'① 北岸接载','#875616')
+                if pickup.unload_at is not None:
+                    tx,ty = self.pos(m.wp[pickup.unload_at])
+                    leg(tx,ty,x,y)
+                    draw.ellipse((tx-14,ty-14,tx+14,ty+14),outline=INK,width=6)
+                    draw.ellipse((tx-13,ty-13,tx+13,ty+13),outline=GOLD,width=3)
+                    if dread:
+                        draw.line((tx,ty+14,tx,ty+24),'#875616',2)
+                        self.tag(tx,ty+33,'③ 南岸卸车','#875616')
+                    else:
+                        draw.line((tx+11,ty+9,tx+38,ty+28),'#875616',2)
+                        self.tag(tx+81,ty+28,'③ 南岸卸车','#875616')
+            if cls.naval_island:
+                sx,sy = self.pos((73,35))
+                start,end = (12,40) if pickup else (-12,-52)
+                draw.line((sx+start,sy,sx+end,sy),'#875616',2)
+                self.tag(sx+end+(23 if pickup else -23),sy,'小岛','#875616')
+            if not cls.naval_island and any(not o.load_at_rally for o in orders):
+                _,start = self.pos(m.wp[11])
+                color = '#74e5ee' if pickup else GOLD
+                for offset in range(start+30,y-24,14):
+                    draw.line((x,offset,x,offset+8),INK,5)
+                    draw.line((x,offset,x,offset+8),color,3)
+                draw.polygon(((x-7,y-28),(x+7,y-28),(x,y-17)),color)
+            if dread and len(dread.via)>1:
+                firing_point = m.wp[dread.via[-1]]
+                tx,ty = self.pos(firing_point)
+                color = '#74e5ee' if pickup else GOLD
+                leg(x,y,tx,ty,color)
+                draw.ellipse((tx-13,ty-13,tx+13,ty+13),outline=INK,width=6)
+                draw.ellipse((tx-12,ty-12,tx+12,ty+12),outline=color,width=3)
+                draw.line((tx+8,ty-10,tx+30,ty-32),'#875616',2)
+                report = pickup and pickup.after_arrival_of==dread.name
+                self.tag(tx+60,ty-42,'到位信号' if report else '近岸路点','#875616')
+                for _,h,name,p,_ in m.objects:
+                    if name!='GAPOWR' or h!=cls.player+' House':
+                        continue
+                    px,py = self.pos(center(p,name))
+                    if 8<=dist(firing_point,center(p,name))<=25:
+                        draw.ellipse((px-18,py-18,px+18,py+18),outline=GOLD,width=3)
+                        if dread.attack_waypoints:
+                            labels = ('首攻电厂','次攻电厂') if pickup else ('① 电厂','② 电厂')
+                            self.tag(px+55,py,labels[0] if p==m.wp[dread.attack_waypoints[0]] else labels[1],self.blue)
+                        else:
+                            self.tag(px+45,py,'电厂',self.blue)
+                    elif pickup and pickup.target==9 and cls.case!='coasttimeout':
+                        draw.ellipse((px-18,py-18,px+18,py+18),outline=self.red,width=3)
+                        # Keep the southern label off the row of Grizzlies.
+                        dx,dy = (58,-8) if py>self.y0+400 else (0,-36)
+                        self.tag(px+dx,py+dy,'内陆电厂',self.red)
+            draw.ellipse((x-14,y-14,x+14,y+14),outline=INK,width=6)
+            draw.ellipse((x-13,y-13,x+13,y+13),outline=GOLD,width=3)
+            draw.line((x-14,y,x-36,y),'#875616',2)
+            self.tag(x-82,y,'经过河口' if cls.case=='coasttimeout' else
+                     '② 经过河口' if pickup and pickup.unload_at is not None else
+                     '② 河口观察' if pickup else '河口路点 12','#875616')
+            for _,u,v in cls.naval_guards:
+                sx,sy = self.pos(xy(u,v,m.w))
+                draw.ellipse((sx-11,sy-11,sx+11,sy+11),outline=WHITE,width=4)
+                draw.ellipse((sx-10,sy-10,sx+10,sy+10),outline=BLUE,width=3)
+                if pickup:
+                    draw.line((sx,sy+10,sx,sy+32),self.blue,3)
+                    self.tag(sx,sy+42,'警戒驱逐舰',self.blue)
+                else:
+                    draw.line((sx-9,sy+6,sx-30,sy+26,sx-51,sy+26),self.blue,3)
+                    self.tag(sx-92,sy+26,'警戒驱逐舰',self.blue)
+        elif self.flank or self.bridge_sentry or cls.case=='bridgewatch':
             x,y = self.pos(m.wp[cls.reserve[1]])
             draw.ellipse((x-9,y-9,x+9,y+9),outline=self.blue,width=3)
             draw.line((x+7,y-7,x+28,y-28,x+52,y-28),self.blue,2)
@@ -260,7 +363,8 @@ class _TrialSheet:
 
     def miners_and_crossing(self):
         m, cls, draw = self.m, self.trial, self.draw
-        if self.factory_trial and not self.watch_factory and not self.sentry and not self.flank:
+        if (self.factory_trial and not self.watch_factory and not self.sentry and not self.flank
+                and not self.shipyard):
             x,y = self.pos(m.wp[17])
             draw.line((x+9,y,x+18,y-11,x+30,y-11),self.red,2)
             self.tag(x+68,y-11,'02 矿车' if cls.case=='single' or not self.mark_miners else '01 / 03 矿车',self.red)
@@ -327,7 +431,7 @@ class _TrialSheet:
                 x,y = self.pos(xy(u,v,m.w))
                 draw.line((x+9*sign,y,x+35*sign,y+dy,x+54*sign,y+dy),self.blue,2)
                 self.tag(x+96*sign,y+dy,f'{caption} × {count}',self.blue)
-        elif cls.case in V3_CASES:
+        elif cls.case in V3_CASES or cls.case in ('coasttimeout','landv3','landv3loop'):
             for _,u,v in BRIDGE_GUARD:
                 x,y = self.pos(xy(u,v,m.w))
                 draw.ellipse((x-10,y-10,x+10,y+10),outline=INK,width=4)
@@ -336,8 +440,20 @@ class _TrialSheet:
             x,y = self.pos(xy(30,32,m.w))
             draw.line((x+11,y,x+25,y+14,x+42,y+14),self.blue,2)
             self.tag(x+85,y+14,'桥头防线',self.blue)
+        port_switch = cls.case in ('coastshift','coastsignal','coasttimeout','coastontime')
         for name,label in (('GACNST','建造厂'),('GAREFN','矿厂'),('GAWEAP','重工'),
                            ('GAAIRC','机场'),('GAYARD','船厂')):
+            if name=='GAYARD' and (port_switch or cls.case in ('submarine','asw','dread','yardhold','coaststop')):
+                x,y = self.pos(m.wp[13])
+                draw.ellipse((x-30,y-30,x+30,y+30),outline=INK,width=6)
+                draw.ellipse((x-29,y-29,x+29,y+29),outline=GOLD,width=3)
+                caption = f'船厂 {cls.target_yard_strength} 血' if cls.target_yard_strength else '观察盟军船厂'
+                if cls.case=='coaststop':
+                    caption = '攻港目标'
+                elif port_switch:
+                    caption = '失守后转攻'
+                self.tag(x,y+46,caption,self.blue)
+                continue
             x,y = self.pos(self.structures[name])
             self.tag(x,y+53,label,self.blue)
 
@@ -368,7 +484,7 @@ class _TrialSheet:
         note = {'base':'对照说明','rebuild':'从自毁开始计时','economy':'实测提示','recovery':'操作顺序 · 只需过桥一次',
                 'restock':'操作顺序 · 只看北岸重工和矿厂'}.get(cls.case,'何时结束' if self.tempo else '观察结果')
         if (self.group or self.kirov or self.ground or self.mine_raid_trial
-                or self.flank or self.bridge_sentry or self.bridge_post or self.power_loss):
+                or self.flank or self.bridge_sentry or self.bridge_post or self.power_loss or self.shipyard):
             note = '全程旁观'
         if cls.case=='kirovlab':
             note = '只需建一座作战实验室'

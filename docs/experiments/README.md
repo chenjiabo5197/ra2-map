@@ -18,10 +18,23 @@
 | [护矿与反扑](mines.md#试验配置) | [`mineguard`](mines.md#mineguard)、[`minesentry`](mines.md#minesentry)、[`minecombo`](mines.md#minecombo)、[`minezero`](mines.md#minezero)、[`mineshared`](mines.md#mineshared) | [mines.py](../../missions/experiments/mines.py) | [用例](../../tests/test_trials_mines.py) |
 | [桥头拦截与联防](bridge.md#试验配置) | [`flank`](bridge.md#flank)、[`flankloop`](bridge.md#flankloop)、[`bridgesentry`](bridge.md#bridgesentry)、[`flankguard`](bridge.md#flankguard)、[`bridgefeint`](bridge.md#bridgefeint)、[`bridgehold`](bridge.md#bridgehold)、[`bridgefront`](bridge.md#bridgefront)、[`bridgepair`](bridge.md#bridgepair) | [bridge.py](../../missions/experiments/bridge.py) | [用例](../../tests/test_trials_bridge.py) |
 | [驻防与补位](garrison.md#试验配置) | [`bridgepost`](garrison.md#bridgepost)、[`bridgeloss`](garrison.md#bridgeloss)、[`bridgestay`](garrison.md#bridgestay)、[`bridgewatch`](garrison.md#bridgewatch)、[`bridgerelief`](garrison.md#bridgerelief)、[`bridgeshared`](garrison.md#bridgeshared)、[`bridgepriority`](garrison.md#bridgepriority)、[`bridgefirst`](garrison.md#bridgefirst)、[`bridgeequal`](garrison.md#bridgeequal) | [garrison.py](../../missions/experiments/garrison.py) | [用例](../../tests/test_trials_garrison.py) |
+| [海军与登陆](naval.md#实测结论) | [按设计问题查结论](naval.md#实测结论) · [按配置查步骤](#海军与登陆) | [naval.py](../../missions/experiments/naval.py) | [用例](../../tests/test_trials_naval.py) |
+
+## 海军与登陆
+
+| 主题 | 配置 |
+|---|---|
+| [舰艇生产与航行](naval.md#舰艇生产与航行) | [`shipyard`](naval.md#shipyard)、[`shiploop`](naval.md#shiploop)、[`submarine`](naval.md#submarine)、[`asw`](naval.md#asw)、[`dread`](naval.md#dread)、[`shippair`](naval.md#shippair)、[`shipisle`](naval.md#shipisle)、[`islepair`](naval.md#islepair) |
+| [运输与单次登陆](naval.md#运输与单次登陆) | [`transport`](naval.md#transport)、[`embark`](naval.md#embark)、[`landfall`](naval.md#landfall)、[`landraid`](naval.md#landraid)、[`landraid3`](naval.md#landraid3) |
+| [混编车队登陆](naval.md#混编车队登陆) | [`landv3`](naval.md#landv3)、[`landv3loop`](naval.md#landv3loop) |
+| [空艇返航与复用](naval.md#空艇返航与复用) | [`searaid`](naval.md#searaid)、[`seareturn`](naval.md#seareturn)、[`seareuse`](naval.md#seareuse)、[`isleraid`](naval.md#isleraid) |
+| [拆厂与复产](naval.md#拆厂与复产) | [`yardrebuild`](naval.md#yardrebuild)、[`yardcut`](naval.md#yardcut)、[`yardclear`](naval.md#yardclear)、[`landcut`](naval.md#landcut)、[`landonce`](naval.md#landonce)、[`landcheck`](naval.md#landcheck)、[`landresume`](naval.md#landresume)、[`yardhold`](naval.md#yardhold) |
+| [攻港与对岸打击](naval.md#攻港与对岸打击) | [`coastraid`](naval.md#coastraid)、[`coastpoint`](naval.md#coastpoint)、[`coastland`](naval.md#coastland)、[`coastpower`](naval.md#coastpower)、[`coaststop`](naval.md#coaststop)、[`coastshift`](naval.md#coastshift) |
+| [到位信号与超时](naval.md#到位信号与超时) | [`coastsignal`](naval.md#coastsignal)、[`coasttimeout`](naval.md#coasttimeout)、[`coastontime`](naval.md#coastontime) |
 
 ## 运行方法
 
-在上表找到配置名，按[手册里的命令模板](../skill/references/editing.md#通用试验场)替换 `powercombo`，即可试跑、导出或读回。准备下一局时按[实机前核对](../skill/references/editing.md#实机前核对游戏和地图版本)自动换图，重新开始盟军新战役。旧存档保留原配置。
+在[主题索引](#按主题查)找到配置名，按[手册里的命令模板](../skill/references/editing.md#通用试验场)替换 `powercombo`，即可试跑、导出或读回。准备下一局时按[实机前核对](../skill/references/editing.md#实机前核对游戏和地图版本)自动换图，重新开始盟军新战役。旧存档保留原配置。
 
 ## 开局资金
 
@@ -30,7 +43,7 @@
 | 配置范围 | 苏军开局资金 |
 |---|---:|
 | 双基地配置，包括 `split4`、`split5`、`split5guard`、`splitair` 和全部桥头联防、驻防补位试验 | 每家 50,000 |
-| 单基地的重建与编队、地面进攻与 V3、空袭与地空协同试验 | 100,000 |
+| 单基地的重建与编队、地面进攻与 V3、空袭与地空协同、海军与登陆试验 | 100,000 |
 | 基础与过桥、经济与补车、护矿与反扑试验 | 40,000 |
 
 ## 离线检查

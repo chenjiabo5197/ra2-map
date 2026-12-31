@@ -29,9 +29,12 @@ class CommonTrialTest(TrialTestCase):
         self.assertEqual(LAB.filename,'all01t.map')
         self.assertNotIn(LAB.out,{v.out for v in variants()})
 
-        def fixed(m,owners,bridge_guards=()):
-            extra = {('Units','Alliance House',name,xy(u,v,m.w)) for name,u,v in bridge_guards}
-            return (m.w,m.h,m.local,m.tiles,m.overlay,m.terrain,
+        def fixed(m,owners,guards=(),island=None):
+            extra = {('Units','Alliance House',name,xy(u,v,m.w)) for name,u,v in guards}
+            tiles = m.tiles
+            if island:
+                tiles = {**tiles,**{p:dict(tiles[p],index=i,sub=s) for p,(i,s) in island.items()}}
+            return (m.w,m.h,m.local,tiles,m.overlay,m.terrain,
                     [obj for obj in m.objects if obj[1] not in owners and obj[:4] not in extra],
                     sections(m)('Alliance House'))
 
@@ -44,8 +47,28 @@ class CommonTrialTest(TrialTestCase):
                 owners = {country+' House' for country in cls.enemy_countries}
                 reinforced = ('split5guard','kirovloop','kirov3','kirov3loop','kirovlab','shared','sharedguard','splitair')
                 self.assertEqual(bool(cls.bridge_guards),case in reinforced)
-                self.assertEqual(fixed(m,owners,cls.bridge_guards),fixed(base,owners))
+                guarded_raids = ('isleraid','yardrebuild','yardcut')
+                island_raids = (*guarded_raids,'yardclear','landcut','landonce','landcheck','landresume','yardhold')
+                coast_landings = ('coastland','coastpower','coaststop','coastshift','coastsignal','coasttimeout',
+                                  'coastontime')
+                self.assertEqual(bool(cls.naval_guards),case in ('asw',*guarded_raids))
+                self.assertEqual(bool(cls.naval_island),case in (
+                    'shipisle','islepair','coastraid','coastpoint',*coast_landings,*island_raids))
+                self.assertEqual(fixed(m,owners,cls.bridge_guards+cls.naval_guards),
+                                 fixed(base,owners,island=cls.naval_island))
                 extra_points = {24:(51,68)} if case in (*self.feint_cases,*self.loss_cases) else {}
+                landing = ('landfall','landraid','landraid3','landv3','landv3loop','searaid','seareturn','seareuse',
+                           *coast_landings,*island_raids)
+                if case=='embark' or case in landing:
+                    extra_points[24] = (56,35)
+                if case in landing:
+                    extra_points[25] = (76,55)
+                if case in ('coastraid','coastpoint'):
+                    extra_points[24] = (86,51)
+                if case=='coastpoint':
+                    extra_points.update({25:(84,67),26:(76,65)})
+                if case in coast_landings:
+                    extra_points.update({26:(86,51),27:(84,67),28:(76,65)})
                 if case in ('bridgepost','bridgewatch',*self.loss_cases):
                     extra_points[25] = (44,65)
                 self.assertEqual(m.wp,{**base.wp,**extra_points})
@@ -53,7 +76,9 @@ class CommonTrialTest(TrialTestCase):
                     self.assertEqual((routes,times),([[19,3],[22,3]],[180,270]))
                 else:
                     self.assertFalse(routes or times)
-                nodes = 2 if case in ('dual6','powercombo') else int(case in self.factory_cases + self.bridge_cases + ('power',))
+                nodes = 2 if case in ('dual6','powercombo') else int(
+                    case in self.factory_cases + self.bridge_cases + ('power',) or
+                    (case in island_raids and case!='isleraid'))
                 self.assertEqual(sections(m)('Russians House')['NodeCount'],str(nodes))
                 buildings = {n for k,h,n,_,_ in m.objects if k=='Structures' and h=='Russians House'}
                 self.assertEqual(buildings,{'NACNST','NANRCT',*CASES[case].buildings,*extra})

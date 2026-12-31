@@ -1,15 +1,19 @@
 """Map checks specific to the proving ground."""
 
+from math import dist
+
 from ra2map.maplib import cell
+from ra2map.naval import SHIPS
 from ra2map.terrain import box, uv, xy
 from ra2map.placement import FOUNDATIONS
-from missions.checks import flood, nearby, require, sections
+from missions.checks import flood, nearby, require, sections, wide_track
 from missions.settings import GRAY, RED
 from missions.experiments.common import (
     BRIDGE_SENTRY, ORANGE, REACTOR, FACTORY, BRIDGE_GUARD, RHINO_LOOP_ORDER, bridge_attack,
 )
 from missions.experiments.production import TANK_GROUPS
 from missions.experiments.assault import V3_CASES
+from missions.experiments.naval import CONSTRUCTION_YARD, DESTROYER, ISLAND, SHIP_ORDERS, SHIPYARD
 from missions.experiments.air import KIROV_CASES
 from missions.experiments.mines import MINE_RAIDS
 from missions.experiments.bridge import FLANK_CASES, BRIDGE_FEINT_CASES, BRIDGE_FRONT_CASES
@@ -76,6 +80,8 @@ class _TrialChecks:
                     'unexpected base defense team in miner comparison')
         if cls.production.assaults or cls.case in FLANK_CASES or self.bridge_post:
             self.check_assaults()
+        if cls.case in SHIP_ORDERS:
+            self.check_shipyard()
         if cls.case in FLANK_CASES:
             self.check_flank()
         if cls.case in TANK_GROUPS or cls.case in GROUND_ATTACK_CASES + FLANK_CASES or self.bridge_post:
@@ -310,19 +316,113 @@ class _TrialChecks:
         else:
             require(all(n=='HARV' for k,h,n,_,_ in m.objects if h in self.setups and k!='Structures'),
                     'only miners may be preplaced for the production trial')
+        if any(unit=='V3' for order in cls.production.assaults for _,unit in order.force):
+            require(not {'V3','V3Launcher','V3ROCKET'} & m.sec.keys(),
+                    'unexpected V3 rule override')
         if cls.case in V3_CASES:
             expected_teams = 2 if cls.case=='v3follow' else 1
             require(not cls.waves and len(sec('TeamTypes'))==expected_teams and
                     sum(n=='NAWEAP' and h in self.setups for _,h,n,_,_ in m.objects)==1,
                     'wrong factory or team count in V3 trial')
-            require(not {'V3','V3Launcher','V3ROCKET'} & m.sec.keys(),
-                    'unexpected V3 rule override')
         if cls.case in KIROV_CASES:
             require(sec('ZEP').get('CanPassiveAquire')==sec('ZEP').get('OpportunityFire')=='yes',
                     'wrong Kirov attack settings')
-        if cls.case in FLANK_CASES or any(unit!='ZEP' for order in cls.production.assaults for _,unit in order.force):
+        if cls.case in FLANK_CASES or any(unit!='ZEP' and unit not in SHIPS
+                                         for order in cls.production.assaults if not order.load_at_rally
+                                         for _,unit in order.force):
             require(m.wp[19] in flood(self.moves,m.wp[1]),
                     'blocked tank route to the south bank')
+
+    def check_shipyard(self):
+        m, cls, layout = self.m, self.trial, self.layout
+        orders = SHIP_ORDERS[cls.case]
+        require(not cls.waves and len(self.sec('TeamTypes'))==len(orders) and cls.production.assaults==orders,
+                'unexpected naval orders')
+        expected = []
+        if cls.case in ('asw','isleraid','yardrebuild','yardcut'):
+            name,u,v = DESTROYER
+            expected.append((cls.player+' House',name,xy(u,v,m.w),'256','Guard','None'))
+        ships = [(h,n,p,f[2],f[6],f[7]) for _,h,n,p,f in m.objects if n in SHIPS]
+        require(ships==expected,'wrong starting ships or destroyer guard')
+        rules = {'HYD','SUB','SubTorpedo','NAYARD','GAYARD','NARADR','DEST','ASW','ASWLauncher',
+                 'DRED','DredLauncher','DMISL','SAPC'}
+        if cls.case=='yardhold':
+            require('GAYARD' in m.sec and self.sec('GAYARD')=={'Strength':'6000'},
+                    'wrong Allied target shipyard strength or unexpected override')
+            rules.remove('GAYARD')
+        require(rules.isdisjoint(m.sec),'unexpected naval rule override')
+        yards = [cells for n,_,cells,_,h in layout.objects if n=='NAYARD' and h==RED+' House']
+        require(len(yards)==1 and m.wp[11] in yards[0],'expected one Soviet shipyard under the camera')
+        rebuild_factory = cls.case in ('landresume','yardhold')
+        factory_loss = rebuild_factory or cls.case in ('landcut','landonce','landcheck')
+        if factory_loss or cls.case in ('yardrebuild','yardcut','yardclear'):
+            site = FACTORY if factory_loss else SHIPYARD
+            losses = {site:405}
+            if not rebuild_factory and cls.case!='yardrebuild':
+                losses[CONSTRUCTION_YARD] = 360
+            require(cls.defense_loss_times==losses and cls.rebuild_order==(site[0],),
+                    'wrong naval trial loss schedule or rebuild plan')
+            prerequisites = {'NACNST','NANRCT','NAREFN'}
+            if rebuild_factory:
+                prerequisites.add('NAHAND')
+            require(prerequisites<={n for n,_,_,_,h in layout.objects if h==RED+' House'},
+                    'missing Soviet reconstruction prerequisite in naval trial')
+        water = layout.sea - layout.occupied - m.terrain.keys()
+        if cls.naval_island:
+            require(all((m.tiles[p]['index'],m.tiles[p]['sub'])==tile for p,tile in ISLAND.items()),
+                    'missing or malformed navigation island')
+            require(flood(layout.flat-layout.sea,(72,32),diagonal=True)==ISLAND.keys(),
+                    'navigation island connected to shore or port')
+        else:
+            require(ISLAND.keys()<=layout.sea,'unexpected island on direct launch route')
+        lane = wide_track(water)
+        require(m.wp[12] in lane and nearby(yards[0],water,3) & flood(lane,m.wp[12]),
+                'blocked launch route to the river mouth')
+        for order in orders:
+            if not order.load_at_rally:
+                continue
+            require(not {'HTNK','NAWEAP'} & m.sec.keys(),'unexpected pickup rule override')
+            pickup = m.wp[order.lane]
+            banks = self.moves-cls.deck.keys()
+            north = flood(banks,m.wp[1])
+            require(pickup in wide_track(north-m.overlay.keys()),'blocked transport pickup')
+            factory, = [p for n,p,_,_,h in layout.objects if n=='NAWEAP' and h==RED+' House']
+            require((factory[0]+4,factory[1]+1) in north,'blocked Rhino route to pickup')
+            shore = {p for p in layout.flat if m.kind(p)=='shore'}-m.terrain.keys()-cls.deck.keys()
+            channel = flood(lane,m.wp[12])
+            def beach_access(site,bank):
+                return nearby({site},(bank|shore|water)-m.overlay.keys(),12) & channel
+            require(beach_access(pickup,north),'blocked beach at transport pickup')
+            if order.unload_at is not None:
+                landing = m.wp[order.unload_at]
+                south = flood(banks,m.wp[3])
+                require(landing in wide_track(south-m.overlay.keys()),'blocked south bank landing')
+                require(beach_access(landing,south),'blocked beach at transport landing')
+        dread = next((o for o in orders if o.force==((1,'DRED'),)),None)
+        if dread:
+            require(self.sec('NATECH')=={'Capturable':'yes','Unsellable':'yes'},
+                    'unexpected lab rule override')
+            # DredLauncher has a nominal range of 8–25 cells. Check the actual port,
+            # leaving target selection and firing distance to the engine.
+            ports = [cells for n,_,cells,_,h in layout.objects if n=='GAYARD' and h==cls.player+' House']
+            require(len(ports)==1 and m.wp[13] in ports[0],'missing bombardment reference port')
+            center = tuple(sum(axis)/len(ports[0]) for axis in zip(*ports[0]))
+            require(8 <= dist(m.wp[12],center) <= 25,
+                    'port outside nominal bombardment range')
+            if len(dread.via)>1:
+                firing_point = m.wp[dread.via[-1]]
+                require(firing_point in flood(lane,m.wp[12]),'blocked coastal bombardment route')
+                plants = set()
+                for n,p,cells,_,h in layout.objects:
+                    if n=='GAPOWR' and h==cls.player+' House':
+                        center = tuple(sum(axis)/len(cells) for axis in zip(*cells))
+                        if 8 <= dist(firing_point,center) <= 25:
+                            plants.add(p)
+                require(len(plants)>=2,'fewer than two power plants in nominal range')
+                if dread.attack_waypoints:
+                    targets = {m.wp.get(wp) for wp in dread.attack_waypoints}
+                    require(len(targets)==2 and targets<=plants,'expected two distinct coastal power plants')
+                require('GAPOWR' not in m.sec,'unexpected power plant rule override')
 
     def check_flank(self):
         m, cls, sec, layout = self.m, self.trial, self.sec, self.layout

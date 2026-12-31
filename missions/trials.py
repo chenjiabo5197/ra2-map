@@ -23,7 +23,9 @@ class ProvingGround(Campaign):
     skip_min_defense = False
     equipment = ()
     partner_sites = partner_miners = ()
-    bridge_guards = ()
+    bridge_guards = naval_guards = ()
+    naval_island = {}
+    target_yard_strength = None
     points = FIELD_POINTS
     goals = GOALS
     defenses = (('NACNST',*points[6]),)
@@ -56,6 +58,10 @@ class ProvingGround(Campaign):
             return u>=45 or abs(v-center)<2
         span = (self.width+self.height)//2+2
         self.stamp_water({p for p in box(0,0,span,span) if wet(*p)})
+        for p,(index,sub) in self.naval_island.items():
+            if self.tiles[p]['index'] not in range(314,319):
+                raise ValueError(f'naval island overlaps the bank at {p}')
+            self.set_tile(p,index,sub)
         for name,(_,u,v) in PADS.items():
             if name=='NAYARD':
                 continue
@@ -70,6 +76,8 @@ class ProvingGround(Campaign):
 
     def place_objects(self):
         self.sections['General'] = 'CampaignMoneyDeltaEasy=0\nCampaignMoneyDeltaHard=0'
+        if self.target_yard_strength is not None:
+            self.sections['GAYARD'] = f'Strength={self.target_yard_strength}'
         if self.skip_min_defense:
             # Timed garrisons are not marked IsBaseDefense. Test the AI
             # prerequisite without changing the squad or the factory queue.
@@ -83,7 +91,7 @@ class ProvingGround(Campaign):
             self.structure(ORANGE,*site,pave=False)
         for u,v in self.partner_miners:
             self.unit(ORANGE,'HARV',u,v,task='Harvest')
-        for site in self.bridge_guards:
+        for site in (*self.bridge_guards,*self.naval_guards):
             self.unit(self.player,*site,task='Guard')
 
     @classmethod

@@ -8,6 +8,7 @@ from missions.experiments.air import AIR_GROUND_CASES, AIR
 from missions.experiments.mines import MINES
 from missions.experiments.bridge import BRIDGE
 from missions.experiments.garrison import BRIDGE_SHARED_CASES, GARRISON
+from missions.experiments.naval import NAVAL
 
 
 RHINO_CASES = ('rhino4','rhino4open','rhino5','split5','split5guard','mineshared',*BRIDGE_SHARED_CASES,*AIR_GROUND_CASES)
@@ -26,5 +27,5 @@ def collect_cases(*groups):
 
 
 CASES = collect_cases(
-    BASE, PRODUCTION, ASSAULT, AIR, MINES, MINERS_AND_OIL, INTERCEPT, BRIDGE, GARRISON, ECONOMY,
+    BASE, PRODUCTION, ASSAULT, AIR, MINES, MINERS_AND_OIL, INTERCEPT, BRIDGE, GARRISON, ECONOMY, NAVAL,
 )
