@@ -3,12 +3,13 @@
 from dataclasses import replace
 
 from missions.production import Assault
+from missions.mechanics.coordination import AirPair
 from missions.experiments.common import (
-    Experiment, MINING_BUILDINGS, RHINO_LOOP_ORDER, factory_setup, split_bases,
+    AI, Experiment, MINING_BUILDINGS, RHINO_LOOP_ORDER, factory_setup, split_bases,
 )
 
 
-AIR_GROUND_CASES = ('shared','sharedguard','splitair')
+AIR_GROUND_CASES = ('shared','sharedguard','splitair','airclock')
 KIROV_ORDER = Assault('Kirov sortie',lane=1,first=60,period=None,
                       force=((1,'ZEP'),),target=2,limit=1)
 KIROV_WP_ORDER = replace(KIROV_ORDER,via=(1,))
@@ -44,6 +45,39 @@ SCREENED_GUARDS = tuple((name,u,v) for (name,_,_),(u,v) in zip(SHARED_GUARDS,SCR
 # Suggested placement on the briefing only. The player must acquire the lab in game.
 LAB_SITE = (30,43)
 
+# Clear cells on both sides of the direct approach. Keep the ore field untouched.
+FLAK_SCREEN = tuple(('NAFLAK',u,v) for u,v in ((33,15),(36,15),(38,16),(40,18),(41,20)))
+# These two guns acquired the first Black Eagle together in the five-gun trial.
+FIRST_FLAK_PAIR = (FLAK_SCREEN[1],FLAK_SCREEN[4])
+# Stagger the guns on clear ground at the river and the eastern edge of the ore.
+FORWARD_FLAK_PAIR = (('NAFLAK',29,21),('NAFLAK',38,21))
+# Keep the river pair in place. These five clear coastal cells cover the
+# measured eastern approach before the Black Eagle reaches weapon range.
+EAST_FLAK = tuple(('NAFLAK',42,v) for v in (10,13,14,15,16))
+# Earliest full-flight coverage on the measured airlayer ingress, excluding occupied cells.
+MORE_FLAK = tuple(('NAFLAK',u,v) for u,v in ((42,17),(41,14),(41,12),(42,9),(41,15)))
+EAGLE_FLANK_CASES = ('airflank','airnear')
+EAGLE_TEN_CASES = ('airten','airsplit')
+EAGLE_GROUP_CASES = ('airgroup','airlayer',*EAGLE_TEN_CASES)
+EAGLE_COAST_CASES = ('aircoast','airlayer',*EAGLE_TEN_CASES)
+EAGLE_EAST_CASES = ('aireast','aircoast',*EAGLE_GROUP_CASES)
+EAST_CRUISER = ('AEGIS',47,8)
+EAGLE_CASES = ('airguard','airsolo','airpair','airfront',*EAGLE_FLANK_CASES,*EAGLE_EAST_CASES)
+EAGLE_REPORT = ('全程不用造飞机、调兵或维修。\n黑鹰被击落或返回南岸后再看 5 秒。\n'
+                '开局满 30 秒或战役结束也可退出。')
+EAST_REPORT = ('全程旁观，不用调兵或维修。\n核电厂受损或黑鹰被击落后再看 5 秒。\n'
+               '开局满 30 秒或战役结束也可退出。')
+
+
+def eagle_strike(guns, *, start=20, via=(), count=1):
+    return dict(field_sites=guns,production=replace(AI,credits=500),
+                reserve=(60,start,((count,'BEAG'),)),approaches={start:via},reserve_strike=7)
+
+
+def eagle_group(extra=(), *, count=8):
+    return dict(eagle_strike(FORWARD_FLAK_PAIR+extra,start=11,count=count),armor=(EAST_CRUISER,),
+                armor_on_guard=(EAST_CRUISER,),armor_recruitment={EAST_CRUISER:(0,0)})
+
 
 def kirov_trio_loop(*,needs_lab=False,with_tanks=False):
     order = replace(KIROV_TRIO_ORDER,period=900,needs_lab=needs_lab)
@@ -63,7 +97,94 @@ def split_air_ground():
     return dict(split_bases(air,ground,barracks_pad='NAFLAK'),bridge_guards=SCREENED_GUARDS)
 
 
+def air_clock():
+    setup = split_air_ground()
+    production = setup['production']
+    air,armor = production.assaults
+    setup['production'] = replace(production,air_pair=AirPair(air.name,armor.name,140),
+                                  assaults=(replace(air,needs_lab=True),replace(armor,period=360)))
+    return setup
+
+
 AIR = {
+    'airguard': Experiment('单架黑鹰突袭核电厂', (),
+        ('一架黑鹰从南岸增援，自动袭击核电厂。','留意北岸五座防空炮何时开火。',
+         '观察黑鹰能否投弹，核电厂是否受损。','若黑鹰幸存，观察它是否飞回南岸。'),
+        EAGLE_REPORT, eagle_strike(FLAK_SCREEN),
+        subtitle='基地防守 · 单机突入',
+        footer='虚线连接增援点与目标，实际航线由游戏决定。'),
+    'airsolo': Experiment('单座防空炮拦截黑鹰', (),
+        ('一架黑鹰仍从南岸自动突袭核电厂。','北岸只留上局最早锁定它的两座炮之一。',
+         '看黑鹰能否投弹，核电厂是否受损。','若黑鹰幸存，观察它是否飞回南岸。'),
+        EAGLE_REPORT, eagle_strike(FIRST_FLAK_PAIR[1:]),
+        subtitle='基地防守 · 单炮对照',
+        footer='增援点、时机和目标不变，虚线仅示意进攻方向。'),
+    'airpair': Experiment('双炮拦截单架黑鹰', (),
+        ('黑鹰从南岸出发，自动袭击核电厂。','这两座炮在五炮试验中最早锁定黑鹰。',
+         '上局黑鹰突破单炮，打掉电厂 150 点生命。','看这次电厂能否满血，黑鹰能否返回。'),
+        EAGLE_REPORT, eagle_strike(FIRST_FLAK_PAIR),
+        subtitle='基地防守 · 双炮对照',
+        footer='只在单炮版左侧加一座炮，虚线标出进攻方向。'),
+    'airfront': Experiment('双炮前移拦截黑鹰', (),
+        ('黑鹰仍从南岸出发，自动袭击核电厂。','两炮移到矿区临河的两侧，数量不变。',
+         '看黑鹰是否在越过河岸前就受到攻击。','黑鹰转向后，继续观察核电厂血量。'),
+        EAGLE_REPORT, eagle_strike(FORWARD_FLAK_PAIR),
+        subtitle='基地防守 · 炮位对照',
+        footer='只移动两座防空炮，虚线标出进攻方向。'),
+    'airflank': Experiment('黑鹰从东侧海面绕飞', (),
+        ('两座防空炮仍在矿区临河一侧。','黑鹰从南岸出发，先飞向海上点 1 和 2。',
+         '看它能否从东侧绕过双炮，击中核电厂。','返程直飞南岸，留意这时是否才遭拦截。'),
+        EAGLE_REPORT, eagle_strike(FORWARD_FLAK_PAIR,via=(12,11)),
+        subtitle='基地防守 · 侧翼绕飞',
+        footer='虚线仅示意去程，转弯位置和实际航迹由游戏决定。'),
+    'airnear': Experiment('黑鹰绕飞到点判定', (),
+        ('黑鹰从南岸起飞，仍走东侧海上航线。','看它经过点 1 后能否向北飞到点 2。',
+         '若转向核电厂，观察双炮能否拦截。','若飞回机场，留意是否再次只飞到点 1。'),
+        '全程旁观。连续两次从点 1 折返即可退出。\n完成突袭或被击落后再看 5 秒。\n开局满 30 秒或战役结束也可退出。',
+        dict(eagle_strike(FORWARD_FLAK_PAIR,via=(12,11)),close_enough=6),
+        subtitle='侧翼绕飞 · 到点对照',
+        footer='仅本局将移动到位容差设为 6 格，航线和炮位不变。'),
+    'aireast': Experiment('黑鹰从东侧直接袭电', (),
+        ('黑鹰从上局的海上点 2 直接入场。','它将立即攻击核电厂，双炮仍在矿区。',
+         '看黑鹰接近时，两座防空炮能否拦截。','飞机转向后，继续留意核电厂的血量。'),
+        EAST_REPORT, eagle_strike(FORWARD_FLAK_PAIR,start=11),
+        subtitle='基地防守 · 东侧突袭',
+        footer='恢复默认移动容差，只测东侧入场至核电厂这一段。'),
+    'aircoast': Experiment('东岸增设五座防空炮', (),
+        ('保留矿区两座炮，东岸再加五座。','黑鹰仍从东侧海面直接攻击核电厂。',
+         '看东岸防空炮能否在投弹前拦住它。','黑鹰转向后，继续留意核电厂的血量。'),
+        EAST_REPORT, eagle_strike(FORWARD_FLAK_PAIR+EAST_FLAK,start=11),
+        subtitle='基地防守 · 东岸补防',
+        footer='沿用上局的入场点、出击时间和攻击目标。'),
+    'airgroup': Experiment('八架黑鹰与神盾拦截', (),
+        ('八架黑鹰从东侧海面编队袭击核电厂。','红方神盾在航线北侧警戒，矿区保留两炮。',
+         '观察飞机是否成队入场、神盾是否转火。','留意核电厂血量及飞机返航情况。'),
+        '全程旁观，无须造机或调兵。\n黑鹰转向或消失后再看 5 秒。\n开局满 30 秒或战役结束即可退出。',
+        eagle_group(),
+        subtitle='基地防守 · 多机突入',
+        footer='核对每架黑鹰的过线间距、神盾换靶及电厂是否受损。'),
+    'airlayer': Experiment('神盾与东岸五炮联合拦截', (),
+        ('八架黑鹰从东侧海面直袭核电厂。','保留神盾和矿区双炮，东岸增设五座炮。',
+         '上局核电厂剩 250 点生命。','观察这次机群能否突入、电厂是否受损。'),
+        '全程旁观，无须造机或调兵。\n黑鹰转向或消失后再看 5 秒。\n开局满 30 秒或战役结束即可退出。',
+        eagle_group(EAST_FLAK),
+        subtitle='基地防守 · 联合防空',
+        footer='与八机直袭对照，只增设东岸五炮，复核两局的核电厂损伤。'),
+    'airten': Experiment('神盾与东岸十炮联合拦截', (),
+        ('八架黑鹰仍从东侧海面直袭核电厂。','神盾和矿区双炮不动，东岸从五炮加到十炮。',
+         '上局核电厂剩 550 点生命。','留意机群消失后，核电厂是否继续掉血。'),
+        '保持上局速度，全程旁观。\n机群转向或消失后再看 5 秒。\n开局满 30 秒或战役结束即可退出。',
+        eagle_group(EAST_FLAK+MORE_FLAK),
+        subtitle='基地防守 · 联合防空',
+        footer='只增加五座岸炮，观察能否在黑鹰投弹前拦下机群。'),
+    'airsplit': Experiment('两批黑鹰接力突袭', (),
+        ('八架黑鹰分两批进场，每批四架。','两批沿同一航线直袭核电厂。',
+         '东岸十炮、矿区双炮和神盾保留原位。','留意第二批接近时电厂是否受损。'),
+        '保持上局速度，全程旁观。\n第二批转向或消失后再看 5 秒。\n开局满 30 秒或战役结束即可退出。',
+        dict(eagle_group(EAST_FLAK+MORE_FLAK,count=4),
+             extra_reserves=((62,11,((4,'BEAG'),),()),)),
+        subtitle='基地防守 · 分批突入',
+        footer='同一防线已守住八机齐袭。这次检查两批间的火力衔接。'),
     'kirov': Experiment('基洛夫单艇出击', (*MINING_BUILDINGS,'NATECH'),
         ('先看北岸重工能否造出一艘基洛夫。','出厂后，它会主动飞离基地吗？',
          '看它飞向哪座建筑，途中有无停留。','留意第一次投弹和目标建筑的损伤。'),
@@ -137,4 +258,10 @@ AIR = {
         split_air_ground(),
         subtitle='红方 3 艘基洛夫 · 橙方 5 辆犀牛',
         footer='首单计时  ·  飞艇 60，犀牛 200。循环间隔均为 900。'),
+    'airclock': Experiment('晚建实验室 · 地空配合', (*MINING_BUILDINGS,'NATECH'),
+        ('先造盟军作战实验室，造好先别放。','橙方首辆犀牛出厂后，在金框落地。',
+         '看红方是否等下一轮再造基洛夫。','留意飞艇与后续车队何时接战。'),
+        '只放一次实验室，其他部队保持原位。\n第三次空袭开工后即可退出。\n战役结束或开局满五分钟也可停止。',
+        air_clock(), subtitle='红方 3 艘飞艇 · 橙方 5 辆犀牛',
+        footer='实验室落地后先等 60，再等下一个比犀牛早 140 的时点。'),
 }

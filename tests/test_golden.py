@@ -12,10 +12,15 @@ from missions.registry import MISSIONS, for_class, lookup, select, variants
 from missions.pipeline import checked_generate
 from missions.levels.grand_bay import GrandBay
 from missions.levels.rich_start import RichStart
+from missions.levels.rich_assault import RichAssault, RichSortie
+from missions.levels.rich_defense import RichDefense
 
 GOLDEN = {
     1: {
-        'rich-start': ('16400196acac1886ebc24e5bc0a816ef0d3079ac598c5947760c006cda160824',509560),
+        'rich-start': ('1de71487ecd469d81885e80b7c34b0f13504a73190c94463bc65008c38bd60ef',630673),
+        'rich-assault': ('587cf498d619a161ad9a1bfe503a2d7399c1a0fe6c9d042227bfaea478e600b3',637202),
+        'rich-defense': ('6affc97618b7ef8c9ed9c1cf081cc7c393efab43f602d981ce32baa8b1401c01',658295),
+        'rich-sortie': ('b2c5ccade50748b6992ee888a526d191f3f0af3a9b2a34960746ca61470801fe',637201),
         'large': ('4a642f24e921a37fa8eae0ad2d1c54a8e26795d41b7857a78567c74d8e4ff430', 505016),
     },
     2: {
@@ -26,8 +31,11 @@ GOLDEN = {
 
 class GoldenTest(unittest.TestCase):
     def test_first_mission_defaults_to_south_bay(self):
-        self.assertEqual(set(MISSIONS[1]),{'large','rich-start'})
+        self.assertEqual(set(MISSIONS[1]),{'large','rich-start','rich-assault','rich-sortie','rich-defense'})
         self.assertIs(lookup(1,'rich-start').cls,RichStart)
+        self.assertIs(lookup(1,'rich-assault').cls,RichAssault)
+        self.assertIs(lookup(1,'rich-sortie').cls,RichSortie)
+        self.assertIs(lookup(1,'rich-defense').cls,RichDefense)
         spec = lookup(1,'large')
         self.assertIs(spec.cls,GrandBay)
         self.assertIs(lookup(1),spec)

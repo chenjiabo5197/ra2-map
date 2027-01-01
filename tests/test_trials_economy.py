@@ -12,6 +12,29 @@ from tests.trial_support import TrialTestCase
 
 
 class EconomyTrialTest(TrialTestCase):
+    def test_north_reserve_leaves_allied_ore_and_bridge_unchanged(self):
+        cls = configure('airclock')  # Two AI refineries share the north bank.
+        m,_,_ = checked_generate(self.path,cls)
+        layout = inspect_layout(m,sections(m),cls)
+        land = layout.land-cls.deck.keys()
+        north,south = (flood(land,m.wp[wp]) for wp in (1,3))
+        original = cls()
+        original.layout()  # Original distribution, before filling the reserve.
+        fields = m.overlay.keys()-cls.deck.keys()
+        self.assertEqual((len(fields & north),len(fields & south)),(308,70))
+        self.assertEqual({p:m.overlay[p] for p in fields & south},
+                         {p:v for p,v in original.ore.items() if p in south})
+        self.assertTrue(original.ore.keys()<=fields<=north|south)
+        self.assertTrue(all(102<=m.overlay[p][0]<=113 and m.overlay[p][1]==11 for p in fields & north))
+        self.assertEqual({p:m.overlay[p] for p in cls.deck},cls.deck)
+        drills = [p for p,n in m.terrain.items() if n=='TIBTRE01']
+        self.assertEqual(len(drills),4)
+        with patch.dict(m.terrain,{drills[0]:'TREE06'}),self.assertRaisesRegex(ValueError,'ore drills'):
+            cls.validator(m,LAB)
+        m.overlay = {p:v for p,v in m.overlay.items() if p not in north or p in original.ore}
+        with self.assertRaisesRegex(ValueError,'north mining route'):
+            cls.validator(m,LAB)
+
     def test_staggered_changes_only_second_initial_miner_timer(self):
         baseline,trial = configure('miners'),configure('staggered')
         m,_,_ = checked_generate(self.path,baseline)

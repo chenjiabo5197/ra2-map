@@ -2,13 +2,15 @@
 
 用 Python 生成、检查和预览红警 2 单人任务地图。正式关卡均为大图，包括第一关[「雪原回声 · 南湾防线」](docs/snow-echo.md)和第二关[「海峡封锁」](docs/strait-blockade.md)。地图所需的基础设置保存在 [allied.ini](missions/allied.ini)，首次生成无需原始地图或游戏目录。
 
-[南湾攻防复盘](docs/snow-echo.md#南湾攻防复盘)汇总 5 万版实测、20 万版的本地调整与下一局验收方法。可生成的版本以当前代码的 `--list` 输出为准。
+当前复验用[南湾纵深防守版](docs/snow-echo.md#纵深防守版)，运行 `python -m missions.build 1 --variant rich-defense` 生成，追加 `--verify` 读回。每家 AI 启动金 20 万，三路共 95 门巨炮，越线后由当地工厂持续组织巡逻。[南湾攻防复盘](docs/snow-echo.md#南湾攻防复盘)区分旧版实测、[新旧路线对照](docs/snow-echo.md#西岸路线对照)和[本轮待验项](docs/ROADMAP.md#当前实测顺序)。
 
 ## 统一入口
 
 用 `python -m missions.build --list` 查看所有关卡、版本和输出路径。`--probe` 在临时目录生成并校验，`--verify` 只读已发布的地图。省略这两个参数和试放选项时会更新所选版本的地图和 PNG。第一关默认生成南湾防线。加 `--variant rich-start` 选择 [AI 富资金版](docs/snow-echo.md#ai-富资金版)，可与 `--probe` 或 `--verify` 组合。旧命令 `python -m missions.build_echo` 和 `python -m missions.build_echo --large` 均指向南湾默认版。旧入口也会解析参数，查看帮助、只读校验或传入未知参数都不会生成地图。
 
 [新关清单](docs/new-mission.md)提供了可运行的例子。普通关卡只需新增一个配置文件，在注册表和成品测试各加一项。地形、目标、波次、生产、经济、警戒和测试可按需复用。
+
+第一关的[协同进攻版](docs/snow-echo.md#协同进攻版)在富资金版上加入两轮先遣决策、地空配合和持续反扑。用 `python -m missions.build 1 --variant rich-assault` 单独导出，追加 `--verify` 读回。先看同目录的 `作战简报.png`。默认版与富资金版仍可独立生成。
 
 ## 第二关「海峡封锁」
 
@@ -42,6 +44,9 @@ $python = '.\.venv\Scripts\python.exe'
 |---|---|---|---|
 | `python -m missions.build 1` | 雪原回声 · 南湾防线 | 168 × 180 | `新关卡/01-雪原回声-大地图防守反击/` |
 | `python -m missions.build 1 --variant rich-start` | 南湾防线 · AI 富资金版 | 168 × 180 | `新关卡/AI富资金版/` |
+| `python -m missions.build 1 --variant rich-assault` | 南湾防线 · 协同进攻版 | 168 × 180 | `新关卡/南湾防线-协同进攻版/` |
+| `python -m missions.build 1 --variant rich-sortie` | 南湾防线 · [驻军独立版](docs/snow-echo.md#驻军独立版) | 168 × 180 | `新关卡/南湾防线-驻军独立版/` |
+| `python -m missions.build 1 --variant rich-defense` | 南湾防线 · [纵深防守版](docs/snow-echo.md#纵深防守版) | 168 × 180 | `新关卡/南湾防线-纵深防守版/` |
 | `python -m missions.build 2` | 海峡封锁 | 184 × 180 | `新关卡/02-海峡封锁/` |
 
 ## 项目结构
@@ -50,7 +55,7 @@ $python = '.\.venv\Scripts\python.exe'
 |---|---|
 | [ra2map](ra2map/) | 通用地图读写、坐标投影、地形与覆盖层编解码、PNG 渲染、战役记录、离线回放和存档分析 |
 | [missions](missions/) | [命令](missions/build.py)、[版本注册](missions/registry.py)、[生成与读回](missions/pipeline.py)、建筑试放和[通用试验场](missions/trials.py) |
-| [missions/levels](missions/levels/) | 南湾、AI 富资金版和海峡封锁的布局与关卡配置 |
+| [missions/levels](missions/levels/) | 南湾防线各版本和海峡封锁的布局与关卡配置 |
 | [missions/mechanics](missions/mechanics/) | 目标、波次、生产、经济、补防与拦截 |
 | [missions/validators](missions/validators/) | 关卡设置、编队、路线、胜负和各关专用检查 |
 | [missions/rendering](missions/rendering/) | 简报、据点图和各关配图 |
@@ -82,7 +87,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 验证功能或排错时，按[验证流程](docs/skill/references/editing.md#功能验证与排错流程)先查资料、再找成熟案例、离线验证、最后实机确认。先看[已测结果与待验证项](docs/ROADMAP.md#实机结果与待验证项)，已有日志能回答的问题不用重跑。
 
-海军测试从[实测结论](docs/experiments/naval.md#实测结论)进入。按问题比较[空艇返航与复用](docs/experiments/naval.md#空艇返航与复用)、[拆厂与复产](docs/experiments/naval.md#拆厂与复产)、[攻港与对岸打击](docs/experiments/naval.md#攻港与对岸打击)和[到位或超时后的战术选择](docs/experiments/naval.md#航行时限对照)。[混编登陆](docs/experiments/naval.md#landv3-记录)已实测一艇运送两辆犀牛和两辆 V3。[连续运送混编车队](docs/experiments/naval.md#landv3loop)待实机，当前安排见[实测顺序](docs/ROADMAP.md#当前实测顺序)。
+海军测试从[实测结论](docs/experiments/naval.md#实测结论)进入。按问题比较[空艇返航与复用](docs/experiments/naval.md#空艇返航与复用)、[拆厂与复产](docs/experiments/naval.md#拆厂与复产)、[攻港与对岸打击](docs/experiments/naval.md#攻港与对岸打击)和[到位或超时后的战术选择](docs/experiments/naval.md#航行时限对照)。[混编循环](docs/experiments/naval.md#landv3loop-记录)曾在第二队集结时滞留。[到位距离对照](docs/experiments/naval.md#landv3near-记录)已实测同一艘艇分两批运送八辆新车，两批 V3 在南岸同时接战。当前安排见[实测顺序](docs/ROADMAP.md#当前实测顺序)。
 
 例如，比较同一座重工每次请求一辆和每次请求三辆犀牛的配置，可以先在临时目录分别生成并校验。以下命令保留现有地图。
 

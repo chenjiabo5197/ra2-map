@@ -12,6 +12,7 @@ from PIL import Image
 from missions.build import main
 from missions.checks import sections, trigger_tables
 from missions.core import Campaign
+from missions.mechanics.coordination import AirPair
 from missions.objectives import Objectives
 from missions.pipeline import checked_generate
 from missions.production import Assault, Garrison, MinerRestock, Production
@@ -31,6 +32,37 @@ class Outpost(Campaign):
 
 
 class ModulesTest(unittest.TestCase):
+    def test_air_clock_rejects_unsupported_orders_and_preserves_mean_period(self):
+        air = Assault('Air',0,1890,1200,((1,'ZEP'),),target=2,needs_lab=True)
+        armor = Assault('Column',0,1050,450,((4,'HTNK'),))
+        pair = AirPair('Air','Column',140)
+        clock = pair.resolve((air,armor))
+        self.assertEqual(clock.starts(600),(2710,3610,4960))
+        self.assertEqual(clock.cycle,len(clock.offsets)*air.period)
+        for invalid in (replace(air,period=None),replace(air,needs_lab=False),
+                        replace(air,period=300),replace(air,via=(1,))):
+            with self.assertRaises(ValueError):
+                pair.resolve((invalid,armor))
+        for invalid in (replace(pair,lead=-1),replace(pair,lead=450),replace(pair,armor='Absent')):
+            with self.assertRaises(ValueError):
+                invalid.resolve((air,armor))
+
+    def test_shifted_guard_starts_once_then_uses_the_original_period(self):
+        guard = Garrison('Post',0,'NAHAND',((2,'E2'),),first_at=310,period=300)
+        class Shift(Outpost):
+            production = Production(guards=(guard,),miners_per_refinery=None)
+        _,sec = self.export(Shift)
+        tr,_,ev,ac,_,modes = trigger_tables(sec)
+        keys = {row.split(',')[2]:k for k,row in tr.items()}
+        start,loop = keys['Post relief'],keys['Post relief repeat']
+        self.assertEqual((ev[start],ev[loop]),([('13','0','310')],[('13','0','300')]))
+        self.assertEqual((modes[start],modes[loop]),('0','2'))
+        self.assertEqual(ac[start][1][:3],('53','2',loop))
+        self.assertEqual(ac[loop],ac[start][:1])
+        for change in (dict(first_at=0),dict(once_at=30),dict(on_loss=('HTNK',1,2))):
+            with self.assertRaisesRegex(ValueError,'first_at'):
+                replace(guard,**change)
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -265,6 +297,35 @@ class ModulesTest(unittest.TestCase):
             with self.subTest(error=error),self.assertRaisesRegex(ValueError,error):
                 Route.production = replace(Route.production,assaults=orders)
                 self.export(Route)
+
+    def test_followups_share_a_deadline_independent_of_the_route_timer(self):
+        scout = Assault('Scout',0,30,None,((1,'HTNK'),),via=(1,),arrival_timeout=45)
+        advance = Assault('Advance',0,60,None,((1,'HTNK'),),
+                          after_arrival_of=scout.name,request_deadline=200)
+        fallback = Assault('Fallback',0,90,None,((1,'HTNK'),),
+                           after_timeout_of=scout.name,request_deadline=200)
+        class Route(Outpost):
+            production = Production(assaults=(scout,advance,fallback),miners_per_refinery=None)
+        _,sec = self.export(Route)
+        triggers,_,events,actions,_,modes = trigger_tables(sec)
+        keys = {row.split(',')[2]:k for k,row in triggers.items()}
+        timer = keys['Close follow-ups 200']
+        self.assertEqual(sec('VariableNames')['4'],'Closed200,0')
+        self.assertEqual(events[timer],[('13','0','200')])
+        self.assertEqual(actions[timer][0][:3],('56','0','4'))
+        self.assertEqual(modes[timer],'0')
+        for order in (advance,fallback):
+            self.assertEqual(events[keys[order.name]][-1],('37','0','4'))
+        self.assertEqual(events[keys['Scout']],[('13','0','30')])
+        self.assertNotIn(('37','0','4'),events[keys['Scout timeout']])
+        for change in (dict(period=90),dict(request_deadline=60),dict(request_deadline=199.5),
+                       dict(after_arrival_of=None)):
+            with self.subTest(change=change),self.assertRaisesRegex(ValueError,'deadline'):
+                replace(advance,**change)
+        for order,at in ((advance,90),(fallback,165)):
+            prod = replace(Route.production,assaults=(scout,replace(order,request_deadline=at)))
+            with self.assertRaisesRegex(ValueError,'cannot fire'):
+                prod.arrival_flags()
 
     def test_attack_waypoints_can_stand_alone_and_must_exist(self):
         order = Assault('Strike',0,60,None,((1,'HTNK'),),target=None,attack_waypoints=(7,8))

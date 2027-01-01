@@ -608,6 +608,23 @@ class NavalTrialTest(TrialTestCase):
         self.assertEqual(modes[loop],'2')
         self.assertEqual(actions[loop],actions[start][:1])
 
+    def test_landv3near_changes_only_blocked_move_distance(self):
+        base,trial = configure('landv3loop'),configure('landv3near')
+        checked_generate(self.path,base)
+        original = self.path.read_bytes().splitlines()[1:]
+        with self.assertRaisesRegex(ValueError,'CloseEnough'):
+            verify(self.path,trial)
+        m,_,_ = checked_generate(self.path,trial)
+        lines = self.path.read_bytes().splitlines()[1:]
+        self.assertEqual(sections(m)('General')['CloseEnough'],'3')
+        lines.remove(b'CloseEnough=3')
+        self.assertEqual(lines,original)
+        with self.assertRaisesRegex(ValueError,'CloseEnough'):
+            verify(self.path,base)
+        with patch.dict(m.sec,{'General':m.sec['General'].replace('CloseEnough=3','CloseEnough=2.25')}):
+            with self.assertRaisesRegex(ValueError,'CloseEnough'):
+                trial.validator(m,LAB)
+
     def test_landraid_only_appends_free_targeting_after_disembarkation(self):
         landing,raid = configure('landfall'),configure('landraid')
         baseline,_,_ = checked_generate(self.path,landing)

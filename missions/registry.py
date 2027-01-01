@@ -5,6 +5,8 @@ from pathlib import Path
 from missions.settings import OUTPUT_ROOT
 from missions.levels.grand_bay import GrandBay, OUT as LARGE_OUT
 from missions.levels.rich_start import RichStart, OUT as RICH_OUT
+from missions.levels.rich_assault import RichAssault, RichSortie, OUT as ASSAULT_OUT, SORTIE_OUT
+from missions.levels.rich_defense import RichDefense
 from missions.levels.strait_blockade import Mission02
 from missions.trials import ProvingGround
 
@@ -22,6 +24,9 @@ MISSIONS = {
     1: {
         'large': Variant('large', GrandBay, LARGE_OUT),
         'rich-start': Variant('rich-start', RichStart, RICH_OUT),
+        'rich-assault': Variant('rich-assault', RichAssault, ASSAULT_OUT),
+        'rich-sortie': Variant('rich-sortie', RichSortie, SORTIE_OUT),
+        'rich-defense': Variant('rich-defense', RichDefense, OUTPUT_ROOT/'南湾防线-纵深防守版'),
     },
     2: {'default': Variant('default', Mission02, OUTPUT_ROOT/'02-海峡封锁', filename='all02s.map', playtest=True)},
 }

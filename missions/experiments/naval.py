@@ -20,6 +20,7 @@ LANDING = replace(PICKUP,unload_at=25)
 LAND_RAID = replace(LANDING,target=1)
 TRIO = replace(LAND_RAID,force=((1,'SAPC'),(3,'HTNK')))
 MIXED_LANDING = replace(LAND_RAID,name='Mixed landing',force=((1,'SAPC'),(2,'V3'),(2,'HTNK')),target=7)
+MIXED_LOOP = replace(MIXED_LANDING,period=360,return_on_unload=True,recruitable=True)
 LANDING_LOOP = replace(TRIO,period=360)
 RETURN_LOOP = replace(LANDING_LOOP,return_on_unload=True)
 REUSE_LOOP = replace(RETURN_LOOP,recruitable=True)
@@ -67,7 +68,8 @@ SHIP_ORDERS = {
     'landraid': (LAND_RAID,),
     'landraid3': (TRIO,),
     'landv3': (MIXED_LANDING,),
-    'landv3loop': (replace(MIXED_LANDING,period=360,return_on_unload=True,recruitable=True),),
+    'landv3loop': (MIXED_LOOP,),
+    'landv3near': (MIXED_LOOP,),
     'searaid': (SHIP_LOOP,LANDING_LOOP),
     'seareturn': (SHIP_LOOP,RETURN_LOOP),
     'seareuse': (SHIP_LOOP,REUSE_LOOP),
@@ -213,6 +215,13 @@ NAVAL = {
         dict(shipyard_setup('landv3loop'),points=LANDING_POINTS),
         subtitle='海军登陆 · 混编车队连续增援',
         footer='金线标出航线。看第二批卸车时，首批 V3 还在何处。'),
+    'landv3near': Experiment('放宽集结时的到位距离', (*SHIP_SITES,'NAWEAP'),
+        ('每批两辆犀牛、两辆 V3。','看首艇卸车后能否返回北岸。',
+         '在①处留意最后一辆 V3 能否上艇。','看原艇能否再运四辆新车登陆。'),
+        '保持上局速度，不建造、不调兵、不维修。\n第二次登陆后再看五秒即可退出。\n开局满一分钟或战役结束也可停止。',
+        dict(shipyard_setup('landv3near'),points=LANDING_POINTS,close_enough=3),
+        subtitle='海军登陆 · 北岸集结对照',
+        footer='金线标出航线。记录器会区分原艇和新艇。'),
     'searaid': Experiment('海蝎出击与两轮登陆', (*SHIP_SITES,'NAWEAP'),
         ('看同一座船厂能否连续派出海蝎。','看首批三辆犀牛能否渡河并进攻。',
          '留意空艇是否返回北岸接第二批车。','看第二批能否在南岸卸车并参战。'),

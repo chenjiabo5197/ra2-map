@@ -2,10 +2,11 @@
 
 from dataclasses import replace
 
+from missions.attack_branches import branch_orders
 from missions.production import Assault
 from missions.experiments.common import (
     Experiment, MINING_BUILDINGS, BRIDGE_TANKS, RHINO_ORDER, RHINO_OPEN_ORDER, RHINO_LOOP_ORDER,
-    factory_setup, split_orders,
+    factory_setup, split_bases, split_orders,
 )
 
 
@@ -29,7 +30,95 @@ SPLIT_FOOTER = '从盟军新战役开始。两队自行选敌，不指定路线�
 RHINO_FOOTER = '只下单一次，不指定行军路线，由小队自行选敌。'
 
 
+# Keep the proposed South Bay forces, spacing and follow-up delay. Only the
+# first trip has a deliberately short clock. Both trips use the same rally.
+BRANCH_ORDERS, BRANCH_ROUNDS = branch_orders(
+    Assault('Tesla',1,60,720,((4,'TTNK'),),target=7),
+    Assault('Heavy',1,420,720,((4,'APOC'),),target=6,limit=1,priority=6),
+    replace(V3_PAIR_ORDER,priority=6),waypoint=1,timeouts=(2,160))
+# A delayed copy of the first timeout request should expire before it can
+# produce a red Rhino. The escort trial's intended Rhinos are orange.
+LATE_RHINO = replace(RHINO_OPEN_ORDER,name='Late Rhino',first=1050,period=None,limit=1,
+                     force=((1,'HTNK'),),after_timeout_of=BRANCH_ROUNDS[0].scout,
+                     request_deadline=BRANCH_ROUNDS[0].deadline)
+OPEN_BRANCH = (replace(BRANCH_ORDERS[0],only_target_house_enemy=False),*BRANCH_ORDERS[1:],LATE_RHINO)
+SPLIT_BRANCH = tuple(replace(o,lane=23) if o.force==V3_PAIR_ORDER.force else o for o in OPEN_BRANCH)
+# South Bay's West siege normally starts 45 ticks after North tesla, every 720.
+ORANGE_SIEGE = replace(V3_PAIR_ORDER,name='Orange siege',lane=23,first=105,period=720,priority=6)
+SIEGE_BRANCH = (*SPLIT_BRANCH,ORANGE_SIEGE)
+# Match South Bay's West escort, including its 375-tick offset from West siege.
+ORANGE_ESCORT = Assault('Orange escort',23,480,720,((3,'HTNK'),(1,'HTK')),target=7,limit=1)
+BRANCH_CASES = {
+    'branch2': (*BRANCH_ORDERS,LATE_RHINO),
+    'branch2open': OPEN_BRANCH,
+    'branch2split': SPLIT_BRANCH,
+    'branch2siege': SIEGE_BRANCH,
+    'branch2guard': SIEGE_BRANCH,
+    'branch2hold': SIEGE_BRANCH,
+    'branch2escort': (*SIEGE_BRANCH,ORANGE_ESCORT),
+}
+BRANCH_REPORT = ('不建造、不调兵、不维修。\n第四辆天启出厂后再看十秒即可退出。\n'
+                 '战役结束或开局满四分钟也可停止。')
+HOLD_REPORT = ('不建造、不调兵、不维修。\n第四辆天启出厂后再看十五秒。\n'
+               '战役结束或开局满四分钟也可退出。')
+
+
+def split_branch_setup(case):
+    # Free Red's radar and lab pads without blocking the 5x5 scout rally.
+    setup = split_bases(*BRANCH_CASES[case])
+    moved = {'NACNST':(10,20),'NAHAND':(10,14)}
+    sites = tuple((n,*moved.get(n,(u,v))) for n,u,v in setup['partner_sites'])
+    setup['partner_sites'] = (*sites,('NARADR',14,18))
+    if case in ('branch2guard','branch2hold','branch2escort'):
+        setup['bridge_guards'] = BRIDGE_TANKS
+    if case in ('branch2hold','branch2escort'):
+        setup['target_conyard_strength'] = 30000
+    return setup
+
+
 ASSAULT = {
+    'branch2': Experiment('两轮先遣 · 到位与超时', (*MINING_BUILDINGS,'NARADR','NATECH'),
+        ('两轮各造四辆磁能坦克，前往金圈。','第一轮时限短，预计改派两辆 V3。',
+         '第二轮时限长，预计跟进四辆天启。','留意第一轮的过期订单会不会造犀牛。'),
+        BRANCH_REPORT, factory_setup(*BRANCH_CASES['branch2']),
+        subtitle='磁能先遣 · 双 V3 或四辆天启',
+        footer='两轮走同一条路，分别从先遣队出发时开始计时。'),
+    'branch2open': Experiment('首队磁能坦克选敌对照', (*MINING_BUILDINGS,'NARADR','NATECH'),
+        ('首队四辆磁能坦克到达北岸集结点。','看它们能否继续上桥，双 V3 能否跟进。',
+         '留意重工是否再造一批磁能坦克。','第二队出发后，看天启能否跟进。'),
+        BRANCH_REPORT, factory_setup(*BRANCH_CASES['branch2open']),
+        subtitle='两轮先遣 · 只放宽首队选敌',
+        footer='第二队的选敌、两轮时限和兵力均与上局相同。'),
+    'branch2split': Experiment('两轮先遣 · 跨基地支援', (*MINING_BUILDINGS,'NARADR','NATECH'),
+        ('红方两轮各派四辆磁能坦克。','首轮预计超时，看橙方能否出双 V3。',
+         '次轮预计按时，看红方能否出四辆天启。','留意橙方会不会在第二轮多出一队。'),
+        BRANCH_REPORT, split_branch_setup('branch2split'),
+        subtitle='红方磁能与天启 · 橙方 V3 支援',
+        footer='金圈标出两座重工和红方集结点。两轮均自动执行。'),
+    'branch2siege': Experiment('常规攻坚与超时支援', (*MINING_BUILDINGS,'NARADR','NATECH'),
+        ('红方仍派两轮磁能坦克。','橙方常规双 V3 能否赶上首轮接战？',
+         '先遣超时后，橙方还会再派双 V3 吗？','第二轮看橙方续攻和红方天启出厂。'),
+        BRANCH_REPORT, split_branch_setup('branch2siege'),
+        subtitle='橙方重工兼顾常规攻坚与支援',
+        footer='金圈标出两座重工和红方集结点。全程旁观即可。'),
+    'branch2guard': Experiment('桥头布防与后续出击', (*MINING_BUILDINGS,'NARADR','NATECH'),
+        ('桥头两侧各增加四辆灰熊。','红橙两家的进攻安排保持不变。',
+         '第三批常规 V3 能否继续出厂？','若盟军还有地面目标，天启会上桥吗？'),
+        BRANCH_REPORT, split_branch_setup('branch2guard'),
+        subtitle='双 V3 续攻 · 天启过桥对照',
+        footer='复用南桥头布防。全程旁观，无需操作。'),
+    'branch2hold': Experiment('保留建造厂 · 后续出击', (*MINING_BUILDINGS,'NARADR','NATECH'),
+        ('盟军建造厂耐久提高到 30000。','桥头布防和两家 AI 订单保持不变。',
+         '第三批常规 V3 能否选敌接战？','四辆天启能否上桥攻击建造厂？'),
+        HOLD_REPORT, split_branch_setup('branch2hold'),
+        subtitle='保留地面目标 · V3 续攻与天启过桥',
+        footer='仅本项提高盟军建造厂耐久。全程旁观即可。'),
+    'branch2escort': Experiment('橙方护航与 V3 突破', (*MINING_BUILDINGS,'NARADR','NATECH'),
+        ('橙方重工增派一支循环护航队。','每队三辆犀牛和一辆防空履带车。',
+         '护航队能否牵制桥头右侧的灰熊？','双 V3 能否打到后方电厂？'),
+        HOLD_REPORT, split_branch_setup('branch2escort'),
+        subtitle='西岸护航 · 同厂生产与桥头接战',
+        footer='沿用盟军建造厂 30000 耐久和两侧布防。全程旁观。'),
     'rhino4': Experiment('犀牛自主出击', MINING_BUILDINGS, RHINO_STEPS, RHINO_REPORT,
         factory_setup(RHINO_ORDER),
         subtitle='四辆犀牛 · 南湾原选敌设置',

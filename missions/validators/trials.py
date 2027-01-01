@@ -5,20 +5,23 @@ from math import dist
 from ra2map.maplib import cell
 from ra2map.naval import SHIPS
 from ra2map.terrain import box, uv, xy
-from ra2map.placement import FOUNDATIONS
+from ra2map.placement import PADS
+from missions.attack_branches import verify_branches
 from missions.checks import flood, nearby, require, sections, wide_track
 from missions.settings import GRAY, RED
 from missions.experiments.common import (
-    BRIDGE_SENTRY, ORANGE, REACTOR, FACTORY, BRIDGE_GUARD, RHINO_LOOP_ORDER, bridge_attack,
+    BRIDGE_SENTRY, CROSSING, ORANGE, REACTOR, FACTORY, BRIDGE_GUARD, RHINO_LOOP_ORDER, bridge_attack,
 )
 from missions.experiments.production import TANK_GROUPS
-from missions.experiments.assault import V3_CASES
+from missions.experiments.assault import BRANCH_CASES, BRANCH_ROUNDS, V3_CASES
 from missions.experiments.naval import CONSTRUCTION_YARD, DESTROYER, ISLAND, SHIP_ORDERS, SHIPYARD
-from missions.experiments.air import KIROV_CASES
+from missions.experiments.air import (EAGLE_CASES, EAGLE_COAST_CASES, EAGLE_EAST_CASES,
+                                      EAGLE_FLANK_CASES, EAGLE_GROUP_CASES, EAGLE_TEN_CASES, KIROV_CASES)
 from missions.experiments.mines import MINE_RAIDS
-from missions.experiments.bridge import FLANK_CASES, BRIDGE_FEINT_CASES, BRIDGE_FRONT_CASES
+from missions.experiments.bridge import FLANK_CASES, BRIDGE_FEINT_CASES, BRIDGE_FRONT_CASES, ORANGE_RAID, RELAY_DELAYS
 from missions.experiments.garrison import (
-    BRIDGE_RELIEF_HEALTH, BRIDGE_FIRST_CASES, BRIDGE_SHARED_CASES, BRIDGE_RELIEF_CASES,
+    BASE_ARMOR, FRONT_POSTS, RAID_STARTS, FORT_FRONT, FORT_PRISMS, FORT_GUARD, FORT_ATTACK, FORT_CASES, FORT_TURNS,
+    BRIDGE_RELIEF_HEALTH, BRIDGE_FIRST_CASES, BRIDGE_SHARED_CASES, BRIDGE_RELIEF_CASES, BRIDGE_LOCK_ORDER,
     BRIDGE_LOSS_CASES, BRIDGE_POST_CASES, BRIDGE_FIRST_ORDER, BRIDGE_SENTRY_CASES, NORMAL_GUARD_CASES,
 )
 from missions.experiments import GROUND_ATTACK_CASES
@@ -27,7 +30,7 @@ from missions.experiments import GROUND_ATTACK_CASES
 def validate_trial(m, cls, lab_site):
     # The pipeline resolves its variant through missions.trials at import time.
     from missions.pipeline import standard_checks
-    if cls.case=='kirovlab':
+    if cls.case in ('kirovlab','airclock'):
         require(not any(n=='GATECH' for _,_,n,_,_ in m.objects),'preplaced Allied lab')
     layout = standard_checks(m,cls)
     _TrialChecks(m, cls, layout).verify(lab_site)
@@ -44,6 +47,7 @@ class _TrialChecks:
         self.moves = layout.land - layout.occupied
         self.bridge_sentry = cls.case in BRIDGE_SENTRY_CASES
         self.bridge_post = cls.case in BRIDGE_POST_CASES
+        self.base_defense = cls.case in BASE_ARMOR
         self.loss = cls.case in BRIDGE_LOSS_CASES
         self.watch = cls.case=='bridgewatch'
         self.sentry = self.bridge_sentry or (cls.case in MINE_RAIDS and bool(cls.armor))
@@ -57,7 +61,7 @@ class _TrialChecks:
     def verify(self, lab_site):
         cls = self.trial
         self.check_ground()
-        crossing = self.bridge_sentry or self.watch
+        crossing = self.bridge_sentry or self.watch or self.base_defense
         if cls.alarm_lines or crossing:
             south = self.check_deployment()
         self.check_allies(lab_site)
@@ -70,6 +74,8 @@ class _TrialChecks:
             self.check_crossing(south)
         if cls.case in MINE_RAIDS:
             self.check_mine_route()
+        if self.base_defense:
+            self.check_base_defense(south)
 
         # Exclude guard posts before testing through traffic.
         self.reserve_posts()
@@ -84,7 +90,8 @@ class _TrialChecks:
             self.check_shipyard()
         if cls.case in FLANK_CASES:
             self.check_flank()
-        if cls.case in TANK_GROUPS or cls.case in GROUND_ATTACK_CASES + FLANK_CASES or self.bridge_post:
+        if (cls.case in TANK_GROUPS or cls.case in GROUND_ATTACK_CASES + FLANK_CASES
+                or self.bridge_post or self.base_defense):
             self.check_factory_exits()
 
     def check_ground(self):
@@ -94,11 +101,22 @@ class _TrialChecks:
         require(sec('General').get('UseMinDefenseRule')==('no' if cls.skip_min_defense else None)
                 and 'MinimumAIDefensiveTeams' not in sec('General'),
                 'wrong minimum defense rule for this exercise')
+        expected_distance = {'landv3near':'3','airnear':'6'}.get(cls.case)
+        require(sec('General').get('CloseEnough')==expected_distance,
+                'wrong CloseEnough setting for this exercise')
         require(sec('SpecialFlags').get('DestroyableBridges')=='no','bridge must survive the exercise')
         banks = {p for p in layout.flat if m.kind(p)=='shore'}
         require(m.wp[1] not in flood((layout.land|banks)-cls.deck.keys(),m.wp[3],diagonal=True),
                 'land route bypasses the bridge')
         require(m.wp[1] in flood(layout.land-layout.occupied,m.wp[20]),'bridge approach is blocked')
+        north = flood(layout.land-cls.deck.keys(),m.wp[1])
+        rich = {p for p,(kind,level) in m.overlay.items() if 102<=kind<=113 and level==11}
+        require(len(rich & north)>=300,'insufficient ore on north mining route')
+        drills = {p for p,name in m.terrain.items() if name=='TIBTRE01'}
+        require(drills=={xy(u,v,m.w) for u,v in cls.drills}
+                and sec('Basic').get('TiberiumGrowthEnabled')=='yes'
+                and sec('SpecialFlags').get('TiberiumGrows')=='yes',
+                'missing north ore drills or ore growth')
         water = flood({p for p in layout.flat if m.kind(p)=='water'},m.wp[12])
         require(any(uv(p,m.w)[0]<6 for p in water),'missing river or blocked river mouth')
 
@@ -119,7 +137,7 @@ class _TrialChecks:
         allies = {(n,p) for k,h,n,p,_ in m.objects if k=='Structures' and h==cls.player+' House'}
         require(all((n,xy(u,v,m.w)) in allies for n,u,v in BRIDGE_GUARD) and
                 sum(n=='GAPOWR' for n,p in allies)==4,'missing bridge defense or power')
-        if cls.case=='kirovlab':
+        if cls.case in ('kirovlab','airclock'):
             buildings = {n for n,_ in allies}
             require({'GACNST','GAPILE','GAREFN','GAWEAP','GAAIRC'}<=buildings and
                     sec(cls.player+' House')['TechLevel']=='10',
@@ -143,6 +161,43 @@ class _TrialChecks:
 
     def check_equipment(self):
         m, cls, sec, layout = self.m, self.trial, self.sec, self.layout
+        if cls.case in EAGLE_CASES:
+            via = (12,11) if cls.case in EAGLE_FLANK_CASES else ()
+            start = 11 if cls.case in EAGLE_EAST_CASES else 20
+            times = (60,62) if cls.case=='airsplit' else (60,)
+            count = (8 if cls.case in EAGLE_GROUP_CASES else 1)//len(times)
+            require(tuple(cls.reserve_orders())==tuple((t,start,((count,'BEAG'),),via) for t in times)
+                    and cls.reserve_strike==7 and cls.reserve_target is None
+                    and len(sec('TeamTypes'))==len(times) and not {'BEAG','NAFLAK','AEGIS'}.intersection(m.sec)
+                    and sec('NANRCT')=={'Capturable':'no','Unsellable':'yes'},
+                    'unexpected Black Eagle strike setup')
+            require(all(sec(team).get('Full')=='yes' for team in sec('TeamTypes').values())
+                    and m.wp[20]==(69,72) and m.wp[7]==(51,36)
+                    and any(n=='NANRCT' and m.wp[7] in cells for n,_,cells,_,_ in layout.objects),
+                    'wrong Black Eagle team, entry or reactor target')
+            if via or start==11:
+                require(m.wp[11]==(67,26) and m.wp[11] in layout.sea
+                        and (not via or (m.wp[12]==(79,38) and m.wp[12] in layout.sea)),
+                        'wrong Black Eagle offshore approach')
+            guns = [(h,p) for _,h,n,p,_ in m.objects if n=='NAFLAK']
+            expected = {
+                'airguard': [(49,46),(52,43),(55,42),(59,42),(62,43)],
+                'airsolo': [(62,43)],
+                'airpair': [(52,43),(62,43)],
+                'airfront': [(51,56),(60,47)],
+            }['airfront' if via or start==11 else cls.case]
+            if cls.case in EAGLE_COAST_CASES:
+                expected = sorted(expected+[(53,32),(56,35),(57,36),(58,37),(59,38)])
+            if cls.case in EAGLE_TEN_CASES:
+                expected = sorted(expected+[(60,39),(56,37),(54,35),(52,31),(57,38)])
+            require(sorted(guns)==[(RED+' House',p) for p in expected],
+                    'wrong flak coverage on the reactor approach')
+            ships = [(h,n,p,f[2],f[6],f[7],f[-2:]) for k,h,n,p,f in m.objects if n in SHIPS]
+            if cls.case in EAGLE_GROUP_CASES:
+                require(ships==[(RED+' House','AEGIS',(56,25),'256','Guard','None',['0','0'])]
+                        and set(box(55,24,3,3))<=layout.sea,'wrong eastern cruiser screen')
+            else:
+                require(not ships,'unexpected cruiser in single-plane control')
         if cls.case in ('power','powercombo'):
             require(any(n=='NATECH' and h==RED+' House' for _,h,n,_,_ in m.objects),
                     'power trial needs a Soviet lab')
@@ -166,7 +221,7 @@ class _TrialChecks:
             expected = set()
             for name,u,v in sites:
                 x,y = xy(u,v,m.w)
-                w,h = FOUNDATIONS[name]
+                w,h = PADS[name]
                 expected.add((name,(x-(w-1)//2,y-(h-1)//2)))
             actual = {(n,p) for k,h,n,p,_ in m.objects if k=='Structures' and h==house}
             require(actual==expected,'wrong AI equipment for this exercise')
@@ -177,7 +232,7 @@ class _TrialChecks:
                 north = flood(layout.land-cls.deck.keys()-post,m.wp[1])
                 refinery, = [cells for n,_,cells,_,h in layout.objects if n=='NAREFN' and h==house]
                 area = nearby(refinery,north,16)
-                require(len(area & m.overlay.keys())>=20 and all(xy(*p,m.w) in area for p in starts),
+                require(len(area & m.overlay.keys())>=200 and all(xy(*p,m.w) in area for p in starts),
                         'no short mining route on the north bank')
 
     def check_miners(self):
@@ -263,6 +318,68 @@ class _TrialChecks:
             if name=='NAWEAP' and house in self.setups:
                 require((x+4,y+1) in clear,'blocked factory route to mine')
 
+    def check_base_defense(self,south):
+        m, cls, sec = self.m, self.trial, self.sec
+        fortified = cls.case in FORT_CASES
+        front_row = FORT_FRONT if fortified else RAID_STARTS
+        back_row = FORT_PRISMS if fortified else {}
+        sites = {**front_row,**back_row}
+        runs = tuple(cls.reserve_orders())
+        starts = {m.wp[wp] for _,wp,_,_ in runs}
+        feint = cls.case in FORT_TURNS
+        if feint:
+            turn = (51,68) if cls.case=='guardfeint' else (47,68)
+            require(m.wp.get(26)==turn and m.wp.get(27)==(51,66)
+                    and {m.wp[26],m.wp[27]}<=cls.deck.keys() and m.wp[3] in south,
+                    'wrong feint or mine approach on the bridge')
+        def expected_raid(wp,delay):
+            force = ((1,'SREF' if wp in back_row else 'MTNK'),)
+            if feint and wp not in (20,21):
+                return 72+delay,wp,force,(27,)
+            return 60+delay,wp,force,(3,26,3) if feint else ()
+
+        delays = {'guardthree':(0,90,180), 'guardlate':(0,90,275)}.get(cls.case,(0,))
+        expected = {expected_raid(wp,delay) for delay in delays for wp in sites}
+        require(len(starts)==len(sites) and starts<=south-m.overlay.keys()
+                and {wp:m.wp[wp] for _,wp,_,_ in runs}=={wp:xy(*p,m.w) for wp,p in sites.items()}
+                and len(runs)==len(expected) and set(runs)==expected
+                and cls.reserve_target==(3 if feint else 1),'wrong Allied raid on the south bank')
+        require(cls.alarm_lines==(CROSSING,) and cls.intercepts=={1:(((4,'HTNK'),),False)}
+                and cls.intercept_only_target_house_enemy==(cls.case not in ('guardopen','guardthree','guardlate'))
+                and len(sec('CellTags'))==12 and len(sec('TeamTypes'))==len(runs)+(5 if fortified else 3)
+                and cls.production.assaults==((FORT_ATTACK,) if fortified else ())
+                and not cls.waves and not cls.counterattacks
+                and not {'HTNK','MTNK','SREF','TESLA','NAFLAK','NALASR'}.intersection(m.sec),
+                'wrong intercept, production or combat rules for the base defense')
+        front = {wp:xy(*s[1:],m.w) for wp,s in FRONT_POSTS.items()}
+        guards = cls.production.guards
+        if fortified:
+            buildings = [n for k,h,n,_,_ in m.objects if k=='Structures' and h in self.setups]
+            coil = (36,63) if cls.case=='guardfort' else (46,63)
+            require({p for k,h,n,p,_ in m.objects if n=='TESLA' and h in self.setups}=={(50,57),coil},
+                    'wrong coil positions for the bridge defense comparison')
+            require(all(buildings.count(n)==count for n,count in
+                        [('NAWEAP',2),('TESLA',2),('NALASR',1),('NAFLAK',1),('NARADR',1)])
+                    and guards[-1:]==(FORT_GUARD,) and m.wp[FORT_GUARD.rally]==(40,63),
+                    'missing factory, fixed defenses or initial two-Rhino guard')
+            guards = guards[:-1]
+        require(len(guards)==2 and {g.rally:g.on_loss for g in guards}==FRONT_POSTS
+                and all(m.wp[g.rally]==front[g.rally] and g.priority==9 and not g.attack_base_threats
+                        and g.force==((1,'HTNK'),) for g in guards),'wrong battle loss replacements')
+        north = flood(self.layout.land-cls.deck.keys(),m.wp[1])
+        defenders = [(n,p,f) for k,h,n,p,f in m.objects if h in self.setups and k!='Structures' and n!='HARV']
+        armor = {(n,xy(u,v,m.w)) for n,u,v in BASE_ARMOR[cls.case]}
+        require(len(defenders)==5 and {(n,p) for n,p,_ in defenders}==armor
+                and all(p in north and f[2]=='256' and f[-2:]==['0','0']
+                        and f[6]==('Guard' if p in front.values() else 'Area Guard')
+                        and (f[7]!='None')==(p in front.values()) for _,p,f in defenders),
+                'wrong north bank defenders')
+        require(all((x,y) in self.moves for x in range(43,61) for y in range(66,69))
+                and m.wp[1] in flood(self.moves,m.wp[3]),'blocked bridge for attacking Grizzlies')
+        # Keep the observed approach to the refinery open even with both sentries in place.
+        require((48,46) in flood(self.moves-cls.deck.keys(),m.wp[1]),
+                'blocked route from north bridge to refinery')
+
     def reserve_posts(self):
         m, cls = self.m, self.trial
         # Reserve space for a full post before checking through traffic.
@@ -270,7 +387,7 @@ class _TrialChecks:
             x,y = m.wp[guard.rally]
             post = set(box(x-1,y-1,3,3))
             # The original guard vacates exactly one cell before its replacement is requested.
-            vacant = self.moves | {self.station} if self.loss else self.moves
+            vacant = self.moves | {xy(*guard.on_loss[1:],m.w)} if guard.on_loss else self.moves
             require(post<=flood(vacant-cls.deck.keys(),m.wp[1])-m.overlay.keys(),
                     'garrison needs clear ground on the north bank')
             self.moves -= post
@@ -281,6 +398,8 @@ class _TrialChecks:
         teams = list(sec('TeamTypes').values())
         raiders = 3 if self.loss else int(self.watch)
         order = BRIDGE_FIRST_ORDER if cls.case in BRIDGE_FIRST_CASES else RHINO_LOOP_ORDER
+        if cls.case=='bridgelock':
+            order = BRIDGE_LOCK_ORDER
         attacks = (order,) if cls.case in BRIDGE_SHARED_CASES else ()
         require(cls.production.guards==(expected,) and m.wp[25]==self.station and cls.production.assaults==attacks
                 and len(teams)==1+raiders+len(attacks) and 'CellTags' not in m.sec,
@@ -305,8 +424,8 @@ class _TrialChecks:
             require(cls.production.assaults==(RHINO_LOOP_ORDER,) and
                     sum(n=='NAWEAP' and h in self.setups for _,h,n,_,_ in m.objects)==1,
                 'expected one factory shared by mine relief and the five-tank loop')
-        if self.sentry:
-            trial = 'bridge sentry' if self.bridge_sentry else 'shared mine factory'
+        if self.sentry or self.base_defense:
+            trial = 'bridge sentry' if self.bridge_sentry else 'base defense' if self.base_defense else 'shared mine factory'
             for key in sec('TeamTypes').values():
                 team = sec(key)
                 if team['House'] in cls.enemy_countries:
@@ -324,6 +443,22 @@ class _TrialChecks:
             require(not cls.waves and len(sec('TeamTypes'))==expected_teams and
                     sum(n=='NAWEAP' and h in self.setups for _,h,n,_,_ in m.objects)==1,
                     'wrong factory or team count in V3 trial')
+        if cls.case in BRANCH_CASES:
+            factories = sorted(h for _,h,n,_,_ in m.objects if n=='NAWEAP' and h in self.setups)
+            expected = BRANCH_CASES[cls.case]
+            owners = (RED,ORANGE) if any(o.lane==23 for o in expected) else (RED,)
+            require(cls.production.assaults==expected and not cls.waves
+                    and len(sec('TeamTypes'))==len(expected) and m.wp[1]==(42,65)
+                    and factories==sorted(country+' House' for country in owners),
+                    'wrong factories or orders for two independent rounds and a late control')
+            verify_branches(m,BRANCH_ROUNDS)
+            if cls.case in ('branch2hold','branch2escort'):
+                require('GACNST' in m.sec and sec('GACNST')=={'Strength':'30000'} and
+                        sum(h==cls.player+' House' and n=='GACNST' for _,h,n,_,_ in m.objects)==1,
+                        'wrong Allied construction yard strength or unexpected override')
+            else:
+                require('GACNST' not in m.sec,'unexpected Allied construction yard override')
+            require(not {'NACNST','GAYARD'} & m.sec.keys(),'unexpected yard override in branch trial')
         if cls.case in KIROV_CASES:
             require(sec('ZEP').get('CanPassiveAquire')==sec('ZEP').get('OpportunityFire')=='yes',
                     'wrong Kirov attack settings')
@@ -427,6 +562,10 @@ class _TrialChecks:
     def check_flank(self):
         m, cls, sec, layout = self.m, self.trial, self.sec, self.layout
         orders = () if cls.case=='flank' else (RHINO_LOOP_ORDER,)
+        if cls.case in RELAY_DELAYS:
+            orders = (ORANGE_RAID,)
+            require(cls.reserve==(RELAY_DELAYS[cls.case],20,((1,'MTNK'),)) and cls.flank_responses=={1:(23,9)}
+                    and not cls.flank_restricted(1),'wrong crossing or counter raid in handoff trial')
         require(not cls.waves and cls.production.assaults==orders and len(sec('TeamTypes'))==3+len(orders),
                 'unexpected order in bridge response trial')
         north = flood(self.moves-cls.deck.keys(),m.wp[1])

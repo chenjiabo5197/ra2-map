@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 from ra2map.maplib import cell
+from missions.attack_audit import read_orders, requested_units
 from missions.checks import flood, inspect_layout, sections, trigger_tables
 from missions.pipeline import checked_generate, verify
 from missions.registry import LAB
@@ -11,6 +12,64 @@ from tests.trial_support import TrialTestCase
 
 
 class BridgeTrialTest(TrialTestCase):
+    def test_flankrelay_switches_an_active_raid_to_repeated_counterattacks(self):
+        cls = configure('flankrelay')
+        m,_,_ = checked_generate(self.path,cls)
+        baseline,_,_ = checked_generate(self.path,configure('split5guard'))
+        for key in ('Units','Structures','Infantry','Waypoints','OverlayPack','OverlayDataPack'):
+            self.assertEqual(m.sec[key],baseline.sec[key])
+        sec = sections(m)
+        tr,_,events,actions,bound,modes = trigger_tables(sec)
+        names = {row.split(',')[2]:k for k,row in tr.items()}
+        alarm, = {bound[tag] for tag in sec('CellTags').values()}
+        breach = actions[alarm][-1][2]
+        window = actions[names['Open raid window 60']][0][2]
+        self.assertEqual(sec('VariableNames')[breach],'Breach1,0')
+        self.assertEqual(sec('VariableNames')[window],'RaidWindow60,0')
+        drop, = [k for k,ops in actions.items() if any(a[0]=='80' for a in ops)]
+        self.assertEqual(events[drop],[('13','0','660')])
+        start,loop = names['Orange miners raid'],names['Orange miners raid repeat']
+        now,follow = names['Counter raid 1'],names['Counter raid 1 follow']
+        self.assertEqual(events[start],[('13','0','420'),('37','0',breach)])
+        self.assertEqual(actions[start][1][:3],('53','2',loop))
+        self.assertEqual(events[loop],[('13','0','360'),('37','0',breach)])
+        self.assertEqual(events[now],[('36','0',breach)])
+        self.assertEqual(events[follow],[('13','0','360'),('36','0',window),('36','0',breach)])
+        self.assertEqual((modes[start],modes[loop],modes[now],modes[follow]),('0','2','0','2'))
+        self.assertEqual(actions[loop],actions[start][:1])
+        self.assertEqual(actions[follow],actions[now])
+        for k,count,target in ((start,3,3),(now,4,9)):
+            team = sec(actions[k][0][2])
+            self.assertEqual((team['House'],team['Max'],team['OnlyTargetHouseEnemy']),('Arabs','1','no'))
+            self.assertEqual(sec(team['TaskForce'])['0'],f'{count},HTNK')
+            self.assertEqual(sec(team['Script'])['0'],f'0,{target}')
+        # Disallow a repeat without a breach or a regular raid after the switch.
+        for k,condition in ((loop,'37'),(follow,'36')):
+            old = k+'='+sec('Events')[k]
+            new = old.replace(f',{condition},0,{breach}',f',{condition},0,{window}')
+            self.assertNotEqual(old,new)
+            with patch.dict(m.sec,{'Events':m.sec['Events'].replace(old,new)}),self.assertRaises(ValueError):
+                cls.validator(m,LAB)
+
+    def test_flankearly_only_advances_the_crossing_and_skips_the_first_raid(self):
+        late = configure('flankrelay')
+        m,_,_ = checked_generate(self.path,late)
+        _,_,_,actions,_,_ = trigger_tables(sections(m))
+        drop, = [k for k,ops in actions.items() if any(a[0]=='80' for a in ops)]
+        expected = self.path.read_bytes().splitlines()[1:]
+        expected[expected.index(f'{drop}=1,13,0,660'.encode())] = f'{drop}=1,13,0,15'.encode()
+        early = configure('flankearly')
+        m,_,_ = checked_generate(self.path,early)
+        self.assertEqual(self.path.read_bytes().splitlines()[1:],expected)
+        with self.assertRaises(ValueError):
+            verify(self.path,late)
+        orders = {o.name:o for o in read_orders(m,early,breaches={1:30})}
+        self.assertEqual(orders['Counter raid 1'].first,30)
+        self.assertEqual(requested_units([orders['Orange miners raid']],780),(0,{}))
+        follow = orders['Counter raid 1 follow']
+        self.assertEqual((follow.first,follow.period),(420,360))
+        self.assertEqual(requested_units([follow],780),(2,{'HTNK':8}))
+
     def test_bridge_alarm_and_tower_targets_are_independent(self):
         cls = configure('intercept')
         m,_,_ = checked_generate(self.path,cls)

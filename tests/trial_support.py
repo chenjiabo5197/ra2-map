@@ -15,13 +15,16 @@ from missions.trials import configure
 class TrialTestCase(unittest.TestCase):
     feint_cases = ('bridgefeint','bridgehold','bridgepair')
     front_cases = ('bridgesentry','bridgefront')
-    loss_cases = ('bridgeloss','bridgestay','bridgerelief','bridgeshared','bridgepriority','bridgefirst','bridgeequal')
-    bridge_cases = ('flank','flankloop','flankguard','bridgewatch',*loss_cases,*front_cases,*feint_cases)
+    loss_cases = ('bridgeloss','bridgestay','bridgerelief','bridgeshared','bridgepriority','bridgelock',
+                  'bridgefirst','bridgeequal')
+    bridge_cases = ('flank','flankloop','flankguard','flankrelay','flankearly','bridgewatch',
+                    *loss_cases,*front_cases,*feint_cases)
     factory_cases = ('rebuild','powercombo','tempo','tempo40','trio','six','mixed','mixed6','heavy6','dual6','split4',
                      'rhino4','rhino4open','rhino5','split5','split5guard',
                      'v3','v3pair','v3strict','v3escort','v3follow',
+                     'branch2','branch2open','branch2split','branch2siege','branch2guard','branch2hold','branch2escort',
                      'kirov','kirovwp','kirovopen','kirovdirect','kirovloop','kirov3','kirov3loop','kirovlab',
-                     'shared','sharedguard','splitair','bridgepost')
+                     'shared','sharedguard','splitair','airclock','bridgepost')
 
     def setUp(self):
         tmp = TemporaryDirectory()

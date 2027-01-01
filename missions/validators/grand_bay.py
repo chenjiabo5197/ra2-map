@@ -6,11 +6,11 @@ from missions.validators.common import (around, flood, inspect_layout, nearby, r
                                         verify_rebuild, wide_track)
 from missions.validators.orders import verify_orders
 from missions.settings import BLUE, RED
-from ra2map.placement import FOUNDATIONS
+from ra2map.placement import FOUNDATIONS, PADS
 from ra2map.terrain import box, xy
 
 
-def verify_gate(m, land, buildings, enemies):
+def verify_gate(m, land, objects, enemies):
     # Give a hypothetical flanking unit every advantage: it can move diagonally and
     # ignore buildings, cliffs, shores, trees and LocalSize. Only deep water stops it.
     start = m.wp[98]
@@ -34,8 +34,8 @@ def verify_gate(m, land, buildings, enemies):
     for i in (0,3,12):
         x,y = m.wp[i]
         require(set(box(x-2,y-2,5,5))<=clear, f'spawn zone blocked at waypoint {i}')
-    for name,cells,_ in buildings:
-        if name in {'GACNST','GAREFN','GAWEAP','GAPILE','GAPOWR','GAAIRC'}:
+    for name,_,cells,building,house in objects:
+        if building and house=='Alliance House' and name in {'GACNST','GAREFN','GAWEAP','GAPILE','GAPOWR','GAAIRC'}:
             require(cells<=home and any(q in safe for p in cells for q in around(p)),
                     f'{name} is outside the defended area')
     rear_ore = [idx for p,(idx,_) in m.overlay.items() if p in safe]
@@ -46,7 +46,7 @@ def verify_gate(m, land, buildings, enemies):
     for kind,house,n,p,_ in m.objects:
         if house in enemies:
             require(p not in home,'enemy behind defensive line')
-        if n=='CMIN':
+        if n=='CMIN' and house=='Alliance House':
             require(p in safe,'miner outside gate')
         if n in ('ATESLA','GAPILL') and house=='Alliance House':
             require(abs(pos(p)[0])<=3 and 0<=pos(p)[1]<=5,'defense away from gate')
@@ -58,28 +58,40 @@ def verify_industry(m, sec, land, variant, country):
     red = [(k,n,p,f) for k,h,n,p,f in m.objects if h==house]
     houses = sec(house)
     require(houses['IQ']=='5' and houses['Credits']==str(variant.production.credits) and houses['Country']==country and
-            houses['TechLevel']=='10' and houses['PlayerControl']=='no','inactive Soviet economy')
+            houses['TechLevel']=='10' and houses['PlayerControl']=='no','inactive enemy economy')
     require(set(houses['Allies'].split(','))=={c+' House' for c in variant.enemy_countries},
-            'incorrect Soviet alliance')
+            'incorrect enemy alliance')
     buildings = Counter(n for k,n,_,_ in red if k=='Structures')
-    expected = Counter(n for n,u,_ in (*variant.defenses,*variant.outposts)
-                       if variant.owner_at(RED,u)==country)
-    minimum = {n:expected[n] for n in ('NAREFN','NAWEAP','NAHAND','NACNST','NARADR')}
-    require(all(buildings[n]>=count for n,count in minimum.items()),'missing Soviet production buildings')
-    order = ('NANRCT','NACNST','NAWEAP','NAHAND','NAREFN','NADEPT','NARADR')
-    verify_rebuild(m,sec,country,order)
-    miners = {p for k,n,p,_ in red if k=='Units' and n=='HARV'}
+    if country=='French':
+        miner,refinery = 'CMIN','GAREFN'
+        expected_miners = {xy(u,v,m.w) for u,v in variant.french_miners}
+        require(all(buildings[n] for n in variant.french_rebuild),'missing French support base')
+        verify_rebuild(m,sec,country,variant.french_rebuild,
+                       selected=getattr(variant,'french_batteries',()))
+    else:
+        miner,refinery = 'HARV','NAREFN'
+        expected_miners = {xy(u,v,m.w) for u,v in variant.miners if variant.owner_at(RED,u)==country}
+        expected = Counter(n for n,u,_ in (*variant.defenses,*variant.outposts)
+                           if variant.owner_at(RED,u)==country)
+        minimum = {n:expected[n] for n in ('NAREFN','NAWEAP','NAHAND','NACNST','NARADR')}
+        require(all(buildings[n]>=count for n,count in minimum.items()),'missing Soviet production buildings')
+        verify_rebuild(m,sec,country,variant.rebuild_order,
+                       selected=getattr(variant,'core_defenses',{}).get(country,()))
+    miners = {p for k,n,p,_ in red if k=='Units' and n==miner}
     drills = {p for p,n in m.terrain.items() if n=='TIBTRE01'}
-    expected_miners = {xy(u,v,m.w) for u,v in variant.miners if variant.owner_at(RED,u)==country}
-    require(miners==expected_miners and all(f[6]=='Harvest' for _,n,_,f in red if n=='HARV'),
-            'inactive Soviet miner')
+    require(miners==expected_miners and all(f[6]=='Harvest' for _,n,_,f in red if n==miner),
+            'inactive French miner' if country=='French' else 'inactive Soviet miner')
     require(len(drills)>=6 and sec('Basic')['TiberiumGrowthEnabled']=='yes' and
             sec('SpecialFlags')['TiberiumGrows']=='yes','ore regeneration disabled')
 
     serviced = set()
     for _,n,p,_ in red:
-        if n=='NAREFN':
-            area = nearby(box(*p,*FOUNDATIONS[n]),land,16)
+        if n==refinery:
+            # The refinery occupies 4x3. Its 4x4 placement pad reserves a
+            # clear exit row, which still costs one step on the mining route.
+            foundation = set(box(*p,*FOUNDATIONS[n]))
+            apron = set(box(*p,*PADS[n]))-foundation
+            area = nearby(foundation,land | apron,16)
             require(area & miners and len(area & m.overlay.keys())>=20,f'isolated refinery {p}')
             require(any(q in area for d in drills for q in around(d)),f'no ore drill near {p}')
             serviced.update(area & miners)
@@ -156,7 +168,7 @@ def inspect_echo(m, variant):
     size = (168,180,(6,10,156,160))
     require((m.w,m.h,m.local,m.theater)==(*size,'SNOW'),'unexpected map properties')
     layout = inspect_layout(m,sec,variant)
-    points = {**variant.points,**variant.rallies,**variant.oil_targets}
+    points = {**variant.points,**variant.rallies,**variant.oil_targets,**getattr(variant,'patrol_points',{})}
     points.update({wp:site for wp,(site,_) in variant.mine_posts.items()})
     require(m.wp=={wp:xy(*site,m.w) for wp,site in points.items()},'waypoint positions')
     require(sec('Alliance House').get('Allies')=='Alliance House','wrong player alliance')
@@ -165,7 +177,7 @@ def inspect_echo(m, variant):
     enemies = {c+' House' for c in variant.enemy_countries}
     for house in sec('Houses').values():
         if house in enemies:
-            continue  # Soviet base plan is checked in verify_industry.
+            continue  # Each enemy base plan is checked in verify_industry.
         require(sec(house)['NodeCount']=='0','stale AI base plan')
     land,occupied = layout.land,layout.occupied
     buildings,units = layout.buildings,layout.units
@@ -173,9 +185,14 @@ def inspect_echo(m, variant):
     reachable = flood(land,start)
     for name,footprint,_ in buildings:
         require(any(n in reachable for p in footprint for n in around(p)),f'unreachable {name}')
-    require(all(p in reachable for _,p in units),'isolated unit')
+    for name,p in units:
+        if name=='AEGIS':
+            require('French' in variant.enemy_countries and set(box(p[0]-1,p[1]-1,3,3))<=layout.sea,
+                    'cruiser outside open water')
+        else:
+            require(p in reachable,'isolated unit')
     require(all(p in reachable for p in m.overlay),'isolated ore')
-    safe = verify_gate(m, land, buildings, enemies)
+    safe = verify_gate(m, land, layout.objects, enemies)
     for country in variant.enemy_countries:
         verify_industry(m,sec,land,variant,country)
     for left,right,top,bottom in variant.expansion_plots:
@@ -188,6 +205,14 @@ def inspect_echo(m, variant):
     top,bottom = (66,102)
     lanes = [(28,57,52),(78,90,84),(102,144,139)]
     coords = {p:ml.project(*p,m.w) for p in wide_track(land)}
+    if getattr(variant,'reinforcements_at_start',()):
+        # New sentries must leave space for both northern counterattacks even if
+        # all starting vehicles and infantry hold their cells.
+        clear = land-occupied
+        centers = {p for p in clear if all(q in clear for q in box(p[0]-1,p[1]-1,3,3))}
+        convoy = flood(centers,m.wp[11])
+        require(all(m.wp[i] in convoy for i in (0,1,2,3,4,5,16,17)),
+                'stationary guards obstruct a vehicle column')
     for origin,lo,hi in [(0,6,85),(3,79,161)]:
         side = {p for p,(u,v) in coords.items() if lo<=u<=hi and v<=114}
         route = flood(side,m.wp[origin])
@@ -203,9 +228,14 @@ def inspect_echo(m, variant):
     production = variant.production
     expected = (7 + len(variant.waves) + int(variant.reserve is not None) + len(variant.counterattacks)
                 + len(enemies) + len(production.assaults) + production.loop_count + len(production.guards)
+                + sum(o.arrival_timeout is not None for o in production.assaults) + len(production.deadlines)
+                + (production.air_clock.extra_count if production.air_pair else 0)
+                + sum(g.first_at is not None for g in production.guards)
+                + len(production.raid_windows) + len(production.handoffs)
                 + int(production.watch_lab) + sum(3*g[3] for g in production.depot_groups())
                 + (len(variant.miners) if variant.scripted_miners else len(variant.mine_posts))
-                + len(variant.oil_targets) + len(variant.alarm_lines) + len(variant.flank_responses))
+                + len(variant.oil_targets) + len(variant.alarm_lines) + len(variant.flank_responses)
+                + len(variant.perimeter_patrols))
     require(len(sec('Triggers'))==expected,'trigger count')
     verify_support(m,sec,reachable,occupied,variant)
     verify_orders(m,sec,reachable,set(),variant,objective_check=check_capture)

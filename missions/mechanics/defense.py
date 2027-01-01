@@ -17,16 +17,23 @@ class Garrison:
     attack_base_threats: bool = True
     once_at: int | None = None  # A single timed order, independent of combat losses.
     priority: int = 5
+    first_at: int | None = None  # Optional phase offset. Subsequent requests keep the original period.
+    via: tuple[int, ...] = ()
 
     def __post_init__(self):
         if type(self.priority) is not int or self.priority<0:
             raise ValueError('garrison priority must be a non-negative integer')
+        if self.first_at is not None and (type(self.first_at) is not int or self.first_at<=0
+                or self.once_at is not None or self.on_loss is not None):
+            raise ValueError('first_at requires a positive opening timer and a periodic garrison')
 
     def patrol(self):
         # In bridgeloss the attack step selected another target after combat.
         steps = [f'3,{self.rally}']
         if self.attack_base_threats:
             steps.append('0,8')
+        for waypoint in self.via:
+            steps.extend(['5,2',f'3,{waypoint}'])
         return [*steps,'5,2','6,1']
 
     def relief_period(self,index):
@@ -54,6 +61,17 @@ class Support:
     force: tuple[tuple[int, str], ...]
     limit: int = 1
     only_target_house_enemy: bool = True
+
+
+@dataclass(frozen=True)
+class PerimeterPatrol:
+    period: int
+    force: tuple[tuple[int, str], ...]
+    route: tuple[int, ...]
+
+    def __post_init__(self):
+        if self.period<=0 or len(set(self.route))<2 or not self.force:
+            raise ValueError('a perimeter patrol needs a period, a force and distinct stops')
 
 
 @dataclass(frozen=True)
@@ -101,6 +119,16 @@ def register_guards(mission,offset,team):
         # A loss tag belongs only to the original vehicle and fires once.
         guard = ids.guards[i]
         period = order.relief_period(i)
+        if order.first_at is not None:
+            label = order.name+' relief'
+            loop = mission.ids.claim_block(1,label+' repeat',110)
+            owner = mission.command_for(order.rally)
+            build = act(4,key,1,team_waypoint(order.rally))
+            mission.trigger(guard,label,[(13,order.first_at)],
+                            [build,act(53,f'0100{loop:04d}',2)],owner=owner)
+            mission.trigger(loop,label+' repeat',[(13,period)],[build],owner=owner,
+                            repeat=True,disabled=True)
+            continue
         delay = order.once_at if order.once_at is not None else period
         event = (48,0) if delay is None else (13,delay)
         mission.trigger(guard,order.name+' relief',[event],
@@ -150,16 +178,28 @@ def register_support(mission,offset,team,player):
     return offset
 
 
+def on_perimeter(x, y, left, right, top, bottom=None):
+    """Two rows across a road, or a two-cell border around a base in preview UV."""
+    if bottom is None:
+        return left<=x<=right and top<=y<top+2
+    return (left<=x<=right and top<=y<=bottom
+            and min(x-left, right-x, y-top, bottom-y)<2)
+
+
 def register_intercepts(mission,offset,team,player):
     trigger = mission.trigger
     # First Allied crossing of each line requests a local intercept, once.
     first = mission.ids.claim_block(len(mission.alarm_lines),'Base perimeter',90)
     cells = {}
-    for i,(rally,left,right,v) in enumerate(mission.alarm_lines):
+    for i,(rally,*bounds) in enumerate(mission.alarm_lines):
         num = first+i
         force,direct = mission.intercepts[rally]
-        order = Support(f'Intercept {rally}',force)
+        order = Support(f'Intercept {rally}',force,
+                        only_target_house_enemy=mission.intercept_only_target_house_enemy)
         script = ['0,1'] if direct else [f'3,{rally}','0,1']
+        if len(bounds)==4:
+            # Keep the second response on its home post after the breach.
+            script = [f'3,{rally}','5,2','6,1']
         key = team(offset,order,rally,script,priority=8,direct=direct)
         offset += 1
         alarm = [act(80 if direct else 4,key,1,team_waypoint(rally))]
@@ -168,21 +208,42 @@ def register_intercepts(mission,offset,team,player):
         if rally in mission.flank_responses:
             # Signal the other house: its own factories must supply the raid.
             lane,target = mission.flank_responses[rally]
-            signal = len(mission.variables)
-            mission.variables.append(f'Breach{rally},0')
+            signal = mission.variables.index(f'Breach{rally},0')
             alarm.append(act(56,signal))
             raid = Support(f'Counter raid {rally}',((4,'HTNK'),),
-                           only_target_house_enemy=mission.flank_only_target_house_enemy)
+                           only_target_house_enemy=mission.flank_restricted(rally))
             response = team(offset,raid,lane,[f'0,{target}','0,1'],priority=8)
             offset += 1
             response_id = mission.ids.claim_block(1,raid.name,100)
-            trigger(response_id,raid.name,[(36,signal)],
-                    [act(4,response,1,team_waypoint(lane))],owner=mission.command_for(lane))
+            build = act(4,response,1,team_waypoint(lane))
+            trigger(response_id,raid.name,[(36,signal)],[build],owner=mission.command_for(lane))
+            prior = mission.production.handoffs.get(rally)
+            if prior:
+                # Keep the immediate response. Reuse its team and Max for
+                # late requests only after both the opening and the breach.
+                window = mission.variables.index(f'RaidWindow{prior.first-prior.period},0')
+                label = raid.name+' follow'
+                trigger(mission.ids.claim_block(1,label,110),label,
+                        [(13,prior.period),(36,window),(36,signal)],[build],
+                        repeat=True,owner=mission.command_for(lane))
+        # Leave the area tag one-shot. A spy crossing early now also starts
+        # a local patrol clock. Never repeat a direct reinforcement.
+        patrol = mission.perimeter_patrols.get(rally)
+        if patrol:
+            label = f'Perimeter patrol {rally}'
+            loop = mission.ids.claim_block(1,label,120)
+            alarm.append(act(53,f'0100{loop:04d}',2))
+            route = [op for wp in patrol.route for op in (f'3,{wp}','5,2')]
+            patrol_team = team(offset,Support(label,patrol.force,only_target_house_enemy=False),
+                               rally,[*route,'6,1'],defense=True,priority=7)
+            offset += 1
+            trigger(loop,label,[(13,patrol.period)],[act(4,patrol_team,1,team_waypoint(rally))],
+                    repeat=True,disabled=True,owner=mission.command_for(rally))
         trigger(num,order.name,[(1,player)],alarm,owner=mission.command_for(rally))
         kinds = ('water',) if rally in mission.naval_alarms else ('snow','grass','road','concrete','ice')
         for p,tile in mission.tiles.items():
             x,y = ml.project(*p,mission.width)
-            if not (left<=x<=right and v<=y<v+2 and tile['level']==0):
+            if tile['level'] or not on_perimeter(x,y,*bounds):
                 continue
             if p in mission.deck:
                 if rally in mission.naval_alarms:

@@ -73,7 +73,7 @@ def probe(spec,args,parser):
                 print(repr(option))
             return
         counts,waves = trial(variant,additions)
-        print(f'PASS {variant.__name__}: {counts.total()} Soviet buildings, {waves} scripted waves')
+        print(f'PASS {variant.__name__}: {counts.total()} enemy buildings, {waves} scripted waves')
         for (name,u,v),(manual,auto) in variant.armor_recruitment.items():
             print(f'{name} at UV=({u},{v}) recruitment flags: {manual},{auto}')
         for (name,u,v),health in variant.armor_health.items():
@@ -90,6 +90,8 @@ def probe(spec,args,parser):
                     when = f'once at {guard.once_at}'
                 elif guard.on_loss is not None:
                     when = f'once on loss of {guard.on_loss}'
+                elif guard.first_at is not None:
+                    when = f'first at {guard.first_at}, period {period}'
                 else:
                     when = f'period {period}'
                 print(f'Garrison: {variant.command_for(guard.rally)} {guard.factory} requests {guard.force} '
@@ -114,6 +116,8 @@ def probe(spec,args,parser):
                 print(f'Native miner target per refinery: {variant.production.miners_per_refinery}')
         for timer,start,force,route in variant.reserve_orders():
             print(f'Allied reserve at {timer}: {force} from {start} via {route}')
+            if variant.reserve_strike is not None:
+                print(f'Allied reserve: strike waypoint {variant.reserve_strike}, then move to {start}')
         if variant.reserve_target is not None:
             for _,start,_,_ in variant.reserve_orders():
                 print(f'Allied reserve: waypoint {start}, attack 0,{variant.reserve_target} after route')

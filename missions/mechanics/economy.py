@@ -22,8 +22,10 @@ class DepotRules:
 
     def place_depots(self, mission):
         groups = self.depot_groups()
-        if {g.owner for g in groups}!=set(mission.enemy_countries):
-            raise ValueError('each enemy country needs its own depot group')
+        owners = {g.owner for g in groups}
+        ordinary = set(self.without_depots)
+        if owners & ordinary or owners | ordinary != set(mission.enemy_countries):
+            raise ValueError('specify a depot group or ordinary ore income for each enemy country')
         count = sum(3*fixed for _,_,_,fixed,_ in groups)
         mission.depot_start = mission.ids.claim_block(count,'Soviet ore depots',60)
         num = mission.depot_start
@@ -38,7 +40,7 @@ class DepotRules:
                     num += 1
 
     def register_depots(self, mission, indices, trigger, act):
-        # Each producing house needs the same ore multiplier. Split the startup
+        # Each participating house needs the same ore multiplier. Split the startup
         # grant among owners so that the total difficulty budget stays constant.
         groups = self.depot_groups()
         fixed = groups[0][3]

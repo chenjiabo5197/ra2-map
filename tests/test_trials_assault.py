@@ -1,9 +1,13 @@
 """通用试验场 · 地面进攻与 V3"""
 
+from dataclasses import replace
 from unittest.mock import patch
 
 from ra2map.terrain import box
+from missions.attack_branches import verify_branches
 from missions.checks import inspect_layout, sections, trigger_tables
+from missions.experiments.assault import BRANCH_ROUNDS
+from missions.levels.rich_start import RichStart
 from missions.pipeline import checked_generate, verify
 from missions.registry import LAB
 from missions.trials import configure
@@ -11,6 +15,134 @@ from tests.trial_support import TrialTestCase
 
 
 class AssaultTrialTest(TrialTestCase):
+    def test_branch2siege_keeps_both_branches_and_adds_one_regular_orange_loop(self):
+        self.check_orange_loop('branch2split','branch2siege','Orange siege',105,6,'no',['2,V3'])
+
+    def test_branch2escort_adds_only_the_west_escort_loop_at_the_original_offset(self):
+        self.check_orange_loop('branch2hold','branch2escort','Orange escort',480,5,'yes',['3,HTNK','1,HTK'])
+        west = {o.name:o for o in RichStart.production.assaults}
+        siege,escort = configure('branch2escort').production.assaults[-2:]
+        offset = west['West escort'].first - west['West siege'].first
+        self.assertEqual(escort,replace(west['West escort'],name='Orange escort',
+                                       lane=siege.lane,first=siege.first+offset))
+
+    def check_orange_loop(self,original,combined,name,first,priority,restricted,force):
+        base,_,_ = checked_generate(self.path,configure(original))
+        m,_,_ = checked_generate(self.path,configure(combined))
+        self.assertEqual(verify_branches(m,BRANCH_ROUNDS),75)
+        old,sec = sections(base),sections(m)
+        tables = {'TeamTypes','TaskForces','ScriptTypes','Triggers','Actions','Events','Tags'}
+        for key in tables:
+            self.assertLessEqual(old(key).items(),sec(key).items(),key)
+        for key in base.sec.keys()-tables:
+            self.assertEqual(m.sec[key],base.sec[key],key)
+        new, = set(sec('TeamTypes').values())-set(old('TeamTypes').values())
+        team = sec(new)
+        self.assertEqual(m.sec.keys()-base.sec.keys(),{new,team['Script'],team['TaskForce']})
+        self.assertEqual((team['House'],team['Waypoint'],team['Max'],team['Priority']),('Arabs','X','1',str(priority)))
+        self.assertEqual((team['OnlyTargetHouseEnemy'],team['AreTeamMembersRecruitable']),(restricted,'no'))
+        self.assertEqual([v for i,v in sec(team['TaskForce']).items() if i.isdigit()],force)
+        script = sec(team['Script'])
+        self.assertEqual([v for i,v in script.items() if i.isdigit()],['0,7','0,1'])
+        tr,_,events,actions,_,modes = trigger_tables(sec)
+        names = {row.split(',')[2]:k for k,row in tr.items()}
+        start,loop = names[name],names[name+' repeat']
+        self.assertEqual(set(tr)-old('Triggers').keys(),{start,loop})
+        self.assertEqual((events[start],events[loop]),([('13','0',str(first))],[('13','0','720')]))
+        self.assertEqual((modes[start],modes[loop]),('0','2'))
+        self.assertEqual(actions[start][1][:3],('53','2',loop))
+        self.assertEqual(actions[start][:1],actions[loop])
+        self.assertEqual(actions[loop],[('4','1',new,'0','0','0','0','X')])
+
+    def test_branch2split_only_hands_timeout_v3_orders_to_orange(self):
+        base,_,_ = checked_generate(self.path,configure('branch2open'))
+        trial = configure('branch2split')
+        m,_,_ = checked_generate(self.path,trial)
+        self.assertEqual(verify_branches(m,BRANCH_ROUNDS),75)
+        self.assertEqual((m.tiles,m.overlay,m.wp),(base.tiles,base.overlay,base.wp))
+        self.assertEqual([o for o in m.objects if o[1]=='Alliance House'],
+                         [o for o in base.objects if o[1]=='Alliance House'])
+        old,sec = sections(base),sections(m)
+        self.assertEqual(old('VariableNames'),sec('VariableNames'))
+        tr,_,events,actions,_,_ = trigger_tables(sec)
+        prev,_,tests,requests,_,_ = trigger_tables(old)
+        fallbacks = {b.fallback for b in BRANCH_ROUNDS}
+        teams = list(sec('TeamTypes').values())
+        self.assertEqual(len(teams),7)
+        for key in teams:
+            data = old(key)
+            name = data['Name']
+            trigger, = [k for k,row in prev.items() if row.split(',')[2]==name]
+            self.assertEqual(events[trigger],tests[trigger])
+            self.assertEqual(sec(data['Script']),old(data['Script']))
+            self.assertEqual(sec(data['TaskForce']),old(data['TaskForce']))
+            if name in fallbacks:
+                self.assertEqual(sec(key),dict(data,House='Arabs',Waypoint='X'))
+                self.assertEqual(tr[trigger].split(',')[0],'Arabs')
+                self.assertEqual(actions[trigger],[('4','1',key,'0','0','0','0','X')])
+            else:
+                self.assertEqual(sec(key),data)
+                self.assertEqual((tr[trigger],actions[trigger]),(prev[trigger],requests[trigger]))
+        self.assertEqual(sum(sec(k)['House']=='Arabs' for k in teams),2)
+        for owner in ('Russians House','Arabs House'):
+            sites = [n for _,h,n,_,_ in m.objects if h==owner]
+            self.assertEqual((sites.count('NAWEAP'),sites.count('NARADR')),(1,1))
+        orange = next(k for k in teams if sec(k)['House']=='Arabs')
+        with patch.dict(m.sec,{orange:m.sec[orange].replace('House=Arabs','House=Russians')}),self.assertRaises(ValueError):
+            trial.validator(m,LAB)
+
+    def test_branch2open_only_relaxes_the_first_tesla_scout(self):
+        original,trial = configure('branch2'),configure('branch2open')
+        m,_,_ = checked_generate(self.path,original)
+        sec = sections(m)
+        first, = [key for key in sec('TeamTypes').values() if sec(key)['Name']==BRANCH_ROUNDS[0].scout]
+        self.assertEqual(sec(first)['OnlyTargetHouseEnemy'],'yes')
+        before = self.path.read_bytes().splitlines(keepends=True)[1:]
+        i = before.index(f'[{first}]\n'.encode())
+        index = before.index(b'OnlyTargetHouseEnemy=yes\n',i)
+        before[index] = b'OnlyTargetHouseEnemy=no\n'
+        with self.assertRaisesRegex(ValueError,'OnlyTargetHouseEnemy'):
+            verify(self.path,trial)
+        after,_,_ = checked_generate(self.path,trial)
+        self.assertEqual(before,self.path.read_bytes().splitlines(keepends=True)[1:])
+        self.assertEqual(verify_branches(after,BRANCH_ROUNDS),75)
+        with self.assertRaisesRegex(ValueError,'OnlyTargetHouseEnemy'):
+            verify(self.path,original)
+
+    def test_branch2_uses_two_clocks_on_the_same_route_and_a_late_control(self):
+        trial = configure('branch2')
+        m,paths,_ = checked_generate(self.path,trial)
+        self.assertFalse(paths)
+        self.assertEqual(verify_branches(m,BRANCH_ROUNDS),75)
+        sec = sections(m)
+        triggers,_,events,actions,_,modes = trigger_tables(sec)
+        by_name = {row.split(',')[2]:k for k,row in triggers.items()}
+        self.assertFalse(any(a[0] in ('7','80') for ops in actions.values() for a in ops))
+
+        def check_order(name,delay,unit):
+            k = by_name[name]
+            self.assertEqual((events[k][0],modes[k]),(('13','0',str(delay)),'0'))
+            team = sec(actions[k][0][2])
+            self.assertEqual((team['House'],sec(team['TaskForce'])['0']),('Russians',unit))
+            return sec(team['Script'])
+
+        for i,(branch,timeout) in enumerate(zip(BRANCH_ROUNDS,(2,160),strict=True)):
+            script = check_order(branch.scout,60+720*i,'4,TTNK')
+            self.assertEqual(script['1'],'3,1')
+            self.assertEqual(events[by_name[branch.scout+' timeout']][0],('13','0',str(timeout)))
+            check_order(branch.advance,360,'4,APOC')
+            check_order(branch.fallback,360,'2,V3')
+            self.assertEqual(branch.deadline,1139+720*i)
+        check_order('Late Rhino',1050,'1,HTNK')
+        late = by_name['Late Rhino']
+        self.assertEqual(events[late][1:],events[by_name[BRANCH_ROUNDS[0].fallback]][1:])
+        # A first-round timeout must never get the second round's longer window.
+        close = [actions[by_name[f'Close follow-ups {b.deadline}']][0][2] for b in BRANCH_ROUNDS]
+        changed = m.sec['Events'].replace(late+'='+sec('Events')[late],
+                                          late+'='+sec('Events')[late].replace('37,0,'+close[0],'37,0,'+close[1]))
+        with patch.dict(m.sec,{'Events':changed}),self.assertRaisesRegex(ValueError,'timing'):
+            trial.validator(m,LAB)
+
     def test_rhino4_requests_four_tanks_once_without_a_rally_script(self):
         trial = configure('rhino4')
         m,paths,_ = checked_generate(self.path,trial)
@@ -176,8 +308,35 @@ class AssaultTrialTest(TrialTestCase):
             verify(self.path,configure('split4'))
 
     def test_split5guard_only_adds_eight_allied_tanks_flanking_the_exit(self):
-        baseline = configure('split5')
-        guarded = configure('split5guard')
+        self.check_bridge_guards('split5','split5guard')
+
+    def test_branch2guard_keeps_all_eight_orders_and_changes_only_the_bridge_guards(self):
+        m = self.check_bridge_guards('branch2siege','branch2guard')
+        self.assertEqual(len(sections(m)('TeamTypes')),8)
+        self.assertEqual(verify_branches(m,BRANCH_ROUNDS),75)
+
+    def test_branch2hold_changes_only_the_allied_construction_yard_strength(self):
+        base,trial = configure('branch2guard'),configure('branch2hold')
+        before,_,_ = checked_generate(self.path,base)
+        self.assertNotIn('GACNST',before.sec)
+        with self.assertRaisesRegex(ValueError,'construction yard'):
+            verify(self.path,trial)
+        m,_,_ = checked_generate(self.path,trial)
+        changed = {k for k in m.sec.keys() | before.sec.keys() if m.sec.get(k)!=before.sec.get(k)}
+        self.assertEqual(changed,{'GACNST'})
+        self.assertEqual(sections(m)('GACNST'),{'Strength':'30000'})
+        self.assertEqual(verify_branches(m,BRANCH_ROUNDS),75)
+        with self.assertRaisesRegex(ValueError,'construction yard'):
+            verify(self.path,base)
+        for key,value in (('GACNST','Strength=1000'),('GACNST','Strength=30000\nArmor=wood'),
+                          ('NACNST','Strength=30000'),('GAYARD','Strength=30000')):
+            with self.subTest(key=key,value=value),patch.dict(m.sec,{key:value}):
+                with self.assertRaisesRegex(ValueError,'override'):
+                    trial.validator(m,LAB)
+
+    def check_bridge_guards(self,original,reinforced):
+        baseline = configure(original)
+        guarded = configure(reinforced)
         old,_,_ = checked_generate(self.path,baseline)
         with self.assertRaisesRegex(ValueError,'Allied tank defense'):
             verify(self.path,guarded)
@@ -197,3 +356,4 @@ class AssaultTrialTest(TrialTestCase):
         with patch.dict(m.terrain,{(60,68):'TREE06'}):
             with self.assertRaisesRegex(ValueError,'south bridge exit'):
                 guarded.validator(m,LAB)
+        return m

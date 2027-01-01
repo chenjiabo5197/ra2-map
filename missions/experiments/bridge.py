@@ -1,12 +1,18 @@
 """通用试验场 · 桥头拦截与联防"""
 
+from missions.production import Assault
 from missions.experiments.common import (
-    Experiment, BRIDGE_SENTRY, FIELD_POINTS, MINING_BUILDINGS, RHINO_LOOP_ORDER, split_bases,
+    Experiment, BRIDGE_SENTRY, BRIDGE_TANKS, FIELD_POINTS, MINING_BUILDINGS, RHINO_LOOP_ORDER, split_bases,
     bridge_crossing, bridge_alarm,
 )
 
 
-FLANK_CASES = ('flank','flankloop','flankguard')
+RELAY_DELAYS = {'flankrelay':660,'flankearly':15}
+FLANK_CASES = ('flank','flankloop','flankguard',*RELAY_DELAYS)
+# Use different forces and scripts to identify which orange order actually ran.
+# Cross either before the window (60) or between the first raid (420) and its repeat (780).
+ORANGE_RAID = Assault('Orange miners raid',23,420,360,((3,'HTNK'),),target=3,limit=1,
+                      only_target_house_enemy=False,handoff_on_breach=1)
 BRIDGE_FEINT_CASES = ('bridgefeint','bridgehold')
 BRIDGE_FRONT_CASES = ('bridgesentry','bridgefront')
 # In flankguard the sentry had acquired the undamaged tank at XY (51,68).
@@ -22,10 +28,14 @@ FLANK_LOOP_REPORT = ('保持上局速度，不建造、不调兵、不维修。\
                      '从灰熊上桥起旁观三十秒即可退出。\n战役提前结束或开局满一分钟也可停止。')
 
 
-def flank_setup(*orders):
+def flank_setup(*orders,delay=15):
     """Keep the crossing and Orange response independent of Red's regular orders."""
-    return dict(**split_bases(*orders,focus=98),**bridge_alarm(),
+    return dict(**split_bases(*orders,focus=98),**bridge_alarm(delay=delay),
                 flank_responses={1:(23,9)},flank_only_target_house_enemy=False)
+
+
+def relay_setup(case):
+    return dict(flank_setup(ORANGE_RAID,delay=RELAY_DELAYS[case]),bridge_guards=BRIDGE_TANKS)
 
 
 def with_bridge_sentry(setup,*,area_guard=True):
@@ -52,6 +62,20 @@ def bridge_pair():
 
 
 BRIDGE = {
+    'flankrelay': Experiment('越线后持续反扑', MINING_BUILDINGS,
+        ('橙方先派三辆犀牛袭击矿车。','盟军灰熊自动过桥，红方步兵拦截。',
+         '橙方改派四辆犀牛袭击电厂。','看后续批次是否继续出四辆犀牛。'),
+        '不建造、不调兵、不维修。\n越线后第二批四车接战，再看十秒。\n战役结束或开局满四分钟也可退出。',
+        relay_setup('flankrelay'),
+        subtitle='橙方三车袭矿转四车袭电',
+        footer='灰熊自动越线。金圈标出电厂，留意橙方重工。'),
+    'flankearly': Experiment('提前越线 · 持续反扑', MINING_BUILDINGS,
+        ('盟军灰熊开局自动过桥。','红方步兵拦截，橙方派四辆犀牛袭电。',
+         '看橙方能否跳过原定的三车袭矿。','第二批能否仍派四辆犀牛上桥？'),
+        '保持上局速度，不建造、不调兵、不维修。\n第二批四车接战后，再看十秒。\n战役结束或开局满两分钟也可退出。',
+        relay_setup('flankearly'),
+        subtitle='首批袭矿前越线 · 橙方连续袭电',
+        footer='只提前灰熊出发时间。金圈标出电厂，全程旁观即可。'),
     'flank': Experiment('双基地联防 · 越线反扑', MINING_BUILDINGS,
         ('盟军灰熊会自动往返木桥。','首次越线，红方兵营请求三名动员兵。',
          '橙方重工能否响应，造齐四辆犀牛？','看犀牛是否过桥，向盟军电厂进攻。'),

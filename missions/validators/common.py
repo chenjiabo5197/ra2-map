@@ -3,7 +3,7 @@ from collections import deque
 from dataclasses import dataclass
 from ra2map import maplib as ml
 from ra2map.naval import NAVAL, YARDS
-from ra2map.placement import FOUNDATIONS
+from ra2map.placement import FOUNDATIONS, PADS
 from ra2map.terrain import box, uv, xy
 
 
@@ -66,7 +66,9 @@ def verify_economy(m, sec, triggers, tags, ev, ac, variant, *, north_of=None):
     buildings = {p:(h,n,f[6]) for kind,h,n,p,f in m.objects
                  if kind=='Structures' and n in {g[1] for g in groups}}
     masks = {}
-    totals = [0,0,0]
+    ordinary = set(variant.production.without_depots)
+    require(ordinary == set(variant.enemy_countries)-{g.owner for g in groups},'unexpected depot owners')
+    totals = [sum(int(sec(c+' House')['Credits'])*100 for c in ordinary)]*3
     for owner,name,grant,fixed,sites in groups:
         silo = sec(name)
         require(silo.get('OrePurifier')=='yes' and silo.get('Powered')=='no'
@@ -74,7 +76,7 @@ def verify_economy(m, sec, triggers, tags, ev, ac, variant, *, north_of=None):
                 and silo.get('ProduceCashAmount')=='0' and silo.get('Capturable')=='no'
                 and silo.get('Unsellable')=='yes','wrong ore depot rules')
         active = [0,0,0]
-        w,h = FOUNDATIONS[name]
+        w,h = PADS[name]
         for i,(u,v) in enumerate(sites):
             x,y = xy(u,v,m.w)
             pos = x-(w-1)//2,y-(h-1)//2
@@ -100,7 +102,7 @@ def verify_economy(m, sec, triggers, tags, ev, ac, variant, *, north_of=None):
                     f'wrong economy at difficulty {level} for {owner}')
     transfers = {k for k,rows in ac.items() if any(a[0]=='14' for a in rows)}
     require(not buildings and transfers==masks.keys(),'wrong ore depot count')
-    require(tuple(totals)==variant.economy_targets,'wrong economy across Soviet bases')
+    require(tuple(totals)==variant.economy_targets,'wrong economy across enemy bases')
     return masks
 
 
@@ -136,11 +138,17 @@ def nearby(start, allowed, steps):
     return reached
 
 
-def verify_rebuild(m,sec,country,order):
+def verify_rebuild(m,sec,country,order, *, selected=()):
     house = country+' House'
     houses = sec(house)
     red = [(k,n,p,f) for k,h,n,p,f in m.objects if h==house]
     sites = {(name,pos) for kind,name,pos,_ in red if kind=='Structures' and name in order}
+    if selected:
+        extra = {(n,xy(u,v,m.w)) for n,u,v in selected}
+        require(extra <= {(n,p) for k,n,p,_ in red if k=='Structures'},
+                'rebuild plan: missing selected defense')
+        sites.update(extra)
+        order = (*order,*dict.fromkeys(n for n,_,_ in selected))
     keys = sorted(k for k in houses if k.isdigit())
     require(houses.get('NodeCount')==str(len(sites)) and
             keys==[f'{i:03d}' for i in range(len(sites))],'rebuild plan: base plan count or numbering mismatch')
@@ -168,6 +176,16 @@ class Layout:
     units: list
 
 
+def verify_foundations(objects):
+    """Check actual cells independently of any extra layout or exit clearances."""
+    physical = {}
+    for kind,_,name,p,_ in objects:
+        for q in box(*p,*FOUNDATIONS[name]) if kind=='Structures' else (p,):
+            if q in physical:
+                raise ValueError(f'foundation overlap at {q}: {physical[q]} and {name} {p}')
+            physical[q] = f'{name} {p}'
+
+
 def inspect_layout(m,sec,cls):
     require((m.w,m.h,m.local,m.theater)==(cls.width,cls.height,cls.local,'SNOW'),'map bounds')
     require(len(m.tiles)==(2*m.w-1)*m.h,'terrain count')
@@ -191,13 +209,15 @@ def inspect_layout(m,sec,cls):
         land.update(cls.deck)
         sea.difference_update(cls.deck)
     occupied = set()
+    footprints = FOUNDATIONS if getattr(cls,'strict_foundations',False) else PADS
+    verify_foundations(m.objects)
     blocked = m.overlay.keys() | m.terrain.keys()
     buildings,units = [],[]
     objects = []
     for kind,house,name,p,row in m.objects:
         require(house in sec('Houses').values(),f'unknown house {house}')
         building = kind=='Structures'
-        cells = set(box(*p,*FOUNDATIONS[name])) if building else {p}
+        cells = set(box(*p,*footprints[name])) if building else {p}
         require(cells.isdisjoint(occupied) and cells.isdisjoint(blocked),f'overlap at {name} {p}')
         area = sea if name in NAVAL else land
         require(cells<=area,f'invalid surface for {name} {p}')
@@ -221,6 +241,6 @@ def inspect_layout(m,sec,cls):
             x,y = p
             require((set(box(x-2,y-2,8,8))-cells)<=sea-occupied,'blocked shipyard exit')
         if name in ('NAWEAP','NAHAND','NAREFN','GAWEAP','GAPILE','GAREFN'):
-            w,h = FOUNDATIONS[name]
+            w,h = footprints[name]
             require(len(set(box(p[0],p[1]+h,w,1)) & (land-occupied))>=2,f'blocked exit {name}')
     return Layout(coords,flat,land,sea,occupied,objects,buildings,units)

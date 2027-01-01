@@ -1,6 +1,7 @@
 """Native RA2 production orders. Opening reinforcements remain separate from the economy."""
 from dataclasses import dataclass
 from missions.settings import BLUE, TEMPLATE, kv, lines
+from missions.mechanics.coordination import AirPair
 from missions.mechanics.economy import DepotGroup, DepotRules, configure_mining
 from missions.mechanics.defense import Garrison, MinerRestock, register_guards, register_support
 from ra2map import maplib as ml
@@ -31,8 +32,15 @@ class Assault:
     after_arrival_of: str | None = None  # First request waits for another order's last via waypoint.
     arrival_timeout: int | None = None  # Time from starting the route to reaching its last waypoint.
     after_timeout_of: str | None = None  # Alternative first request if that route times out.
+    request_deadline: int | None = None  # Absolute map timer for closing a one-shot follow-up.
+    handoff_on_breach: int | None = None  # Replace later requests with the existing cross-base raid.
 
     def __post_init__(self):
+        if self.handoff_on_breach is not None and (
+                not self.period or self.period<=0 or self.first<=self.period or self.needs_lab
+                or self.needs_war_factory or self.stop_on_allied_yard_loss or self.start_after_allied_yard_loss
+                or self.after_arrival_of is not None or self.after_timeout_of is not None):
+            raise ValueError('breach handoff needs a late, unconditional periodic order')
         if self.stop_on_allied_yard_loss and self.start_after_allied_yard_loss:
             raise ValueError('conflicting Allied yard loss conditions')
         if self.after_arrival_of is not None and self.after_timeout_of is not None:
@@ -40,6 +48,10 @@ class Assault:
         if self.arrival_timeout is not None and (
                 self.arrival_timeout <= 0 or self.period is not None or not self.via):
             raise ValueError('arrival timeout requires a positive delay and a one-shot route')
+        if self.request_deadline is not None and (
+                type(self.request_deadline) is not int or self.request_deadline <= self.first
+                or self.period is not None or not (self.after_arrival_of or self.after_timeout_of)):
+            raise ValueError('deadline requires a one-shot follow-up with time to fire')
 
 
 @dataclass(frozen=True)
@@ -59,6 +71,13 @@ class Production(DepotRules):
     miners_per_refinery: int | None = 1
     depot_plan: tuple[DepotGroup, ...] = ()
     miner_restock: MinerRestock | None = None
+    # Allies with separate starting funds and ordinary ore income, without silo transfers.
+    without_depots: tuple[str, ...] = ()
+    air_pair: AirPair | None = None
+
+    @property
+    def air_clock(self):
+        return self.air_pair.resolve(self.assaults) if self.air_pair else None
 
     @property
     def watch_lab(self):
@@ -79,6 +98,12 @@ class Production(DepotRules):
                 source = orders.get(o.after_timeout_of)
                 if source is None or source.arrival_timeout is None:
                     raise ValueError(f'no arrival timeout configured for {o.after_timeout_of}')
+            if o.request_deadline is not None:
+                source = orders.get(o.after_arrival_of or o.after_timeout_of)
+                if source is not None:
+                    earliest = source.first + o.first + (source.arrival_timeout if o.after_timeout_of else 0)
+                    if earliest >= o.request_deadline:
+                        raise ValueError(f'follow-up cannot fire before deadline: {o.name}')
         for name in sources:
             seen = set()
             while name is not None:
@@ -90,6 +115,22 @@ class Production(DepotRules):
                 order = orders[name]
                 name = order.after_arrival_of if order.after_arrival_of is not None else order.after_timeout_of
         return {o.name:f'Arrival{i}' for i,o in enumerate(self.assaults) if o.name in sources}
+
+    @property
+    def deadlines(self):
+        return sorted({o.request_deadline for o in self.assaults if o.request_deadline is not None})
+
+    @property
+    def handoffs(self):
+        orders = [o for o in self.assaults if o.handoff_on_breach is not None]
+        by_line = {o.handoff_on_breach:o for o in orders}
+        if len(by_line)!=len(orders):
+            raise ValueError('duplicate breach handoff')
+        return by_line
+
+    @property
+    def raid_windows(self):
+        return sorted({o.first-o.period for o in self.handoffs.values()})
 
     @property
     def loop_count(self):
@@ -145,6 +186,30 @@ class Production(DepotRules):
             trigger(watch,order.name+' timeout',
                     [(13,order.arrival_timeout),(36,departures[order.name]),(37,arrivals[order.name])],
                     [act(56,timeouts[order.name])],owner=mission.command_for(order.lane))
+        # Close both alternatives together, even if the scout never started.
+        # A latched flag blocks new requests without cancelling an active team.
+        closed = {}
+        for deadline in self.deadlines:
+            closed[deadline] = len(mission.variables)
+            mission.variables.append(f'Closed{deadline},0')
+            name = f'Close follow-ups {deadline}'
+            trigger(mission.ids.claim_block(1,name,52),name,[(13,deadline)],
+                    [act(56,closed[deadline])],owner=mission.player)
+
+        # Reserve the same signals the original perimeter alarms would write.
+        breaches = {}
+        for rally,*_ in mission.alarm_lines:
+            if rally in mission.flank_responses:
+                breaches[rally] = len(mission.variables)
+                mission.variables.append(f'Breach{rally},0')
+        for rally,o in self.handoffs.items():
+            if rally not in breaches or mission.flank_responses[rally][0]!=o.lane:
+                raise ValueError('breach handoff must use the responding lane')
+        for timer in self.raid_windows:
+            flag = len(mission.variables)
+            mission.variables.append(f'RaidWindow{timer},0')
+            label = f'Open raid window {timer}'
+            trigger(mission.ids.claim_block(1,label,110),label,[(13,timer)],[act(56,flag)],owner=mission.player)
 
         def team(n, order, start, script, defense=False, civilian=False, priority=5, direct=False):
             tf,sc,key = (f'03{k:02d}{n:04d}' for k in (1,2,3))
@@ -162,6 +227,7 @@ class Production(DepotRules):
                 AreTeamMembersRecruitable='yes' if getattr(order,'recruitable',False) else 'no'))
             return key
 
+        clock = self.air_clock
         for i,order in enumerate(self.assaults):
             script = [f'3,{order.lane}','14,0'] if order.load_at_rally else []
             if order.name in departures:
@@ -192,6 +258,9 @@ class Production(DepotRules):
             # Create Team (4) requests production, unlike the free Action 80 waves.
             build = act(4,key,1,team_waypoint(order.lane))
             starter,loop = ids.assaults[i]
+            if clock and clock.name==order.name:
+                clock.register(mission, (starter,loop), mission.command_for(order.lane), build, act)
+                continue
             tests = [(13,order.first)]
             if order.needs_lab:
                 tests.append((36,mission.lab_flag))
@@ -203,10 +272,14 @@ class Production(DepotRules):
                     tests.append((37,timeouts[order.after_arrival_of]))
             if order.after_timeout_of is not None:
                 tests.append((36,timeouts[order.after_timeout_of]))
+            if order.request_deadline is not None:
+                tests.append((37,closed[order.request_deadline]))
             # Event 32 uses the zero-based BuildingTypes index (NAWEAP is the 15th entry).
             conditions = [(32,14)] if order.needs_war_factory else []
             if order.stop_on_allied_yard_loss:
                 conditions.append((37,yard_lost))
+            if order.handoff_on_breach is not None:
+                conditions.append((37,breaches[order.handoff_on_breach]))
             tests.extend(conditions)
             owner = mission.command_for(order.lane)
             if loop is None:

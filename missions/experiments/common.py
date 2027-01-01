@@ -95,8 +95,8 @@ def bridge_crossing(*drops,route=(3,1,3,1,3),delay=15):
     return dict(reserve=(delay,20,((1,'MTNK'),)),waves=drops,approaches=approaches)
 
 
-def bridge_alarm(*drops):
-    return dict(**bridge_crossing(*drops),alarm_lines=(CROSSING,),alarm_origins={1:3},
+def bridge_alarm(*drops,delay=15):
+    return dict(**bridge_crossing(*drops,delay=delay),alarm_lines=(CROSSING,),alarm_origins={1:3},
                 alarm_sound='WarningAlarm',intercepts={1:(((3,'E2'),),False)})
 
 

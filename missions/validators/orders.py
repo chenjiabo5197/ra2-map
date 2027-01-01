@@ -5,19 +5,24 @@ from ra2map import maplib as ml
 from ra2map.naval import SHIPS
 from ra2map.placement import FOUNDATIONS
 from ra2map.terrain import box, uv, xy
+from missions.mechanics.defense import on_perimeter
 from missions.settings import BLUE, RED
 from missions.validators.common import flood, require, trigger_tables, verify_economy
+
+
+def production_site(unit):
+    """Factory type for a Soviet task force member, including naval transport cargo."""
+    if unit in SHIPS:
+        return 'NAYARD'
+    if unit in ('E2','FLAKT','SHK','SENGINEER','DOG'):
+        return 'NAHAND'
+    return 'NAWEAP'
 
 
 def check_production_sites(m,owner,force):
     factories = {n for k,h,n,_,_ in m.objects if k=='Structures' and h==owner+' House'}
     for _,unit in force:
-        if unit in SHIPS:
-            factory = 'NAYARD'
-        elif unit in ('E2','FLAKT','SHK','SENGINEER','DOG'):
-            factory = 'NAHAND'
-        else:
-            factory = 'NAWEAP'
+        factory = production_site(unit)
         require(factory in factories,f'{owner} lacks {factory} for {unit}')
         if unit in ('APOC','DRED','ZEP'):
             require('NATECH' in factories,f'{owner} lacks NATECH for {unit}')
@@ -25,7 +30,48 @@ def check_production_sites(m,owner,force):
             require('NARADR' in factories,f'{owner} lacks NARADR for {unit}')
 
 
-def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arrivals,departures,timeouts):
+def verify_air_clock(clock, owner, sec, triggers, events, actions, consume, lab):
+    """Check every signal, owner, phase and reference, including disabled repeats."""
+    names = {}
+    for k,row in triggers.items():
+        label = row.split(',')[2]
+        names.setdefault(label,[]).append(k)
+
+    def key(suffix):
+        hits = names.get(clock.name+suffix,[])
+        require(len(hits)==1, f'missing or duplicate air clock {suffix}')
+        return hits[0]
+
+    variables = {v:k for k,v in sec('VariableNames').items()}
+    ready, pulse = variables['AirReady,0'], variables['ArmorSlot,0']
+    build = actions[key('')][0]
+    require(build[:2]==('4','1') and sec(build[2])['Name']==clock.name, 'wrong air clock team')
+
+    def check(suffix, tests, ops, *, repeat=False, disabled=False):
+        k = key(suffix)
+        consume(k,owner,repeat,disabled)
+        require(events[k]==[(str(op),'0',str(arg)) for op,arg in tests] and actions[k]==ops,
+                f'bad air clock payload {suffix}')
+
+    def op(code,arg):
+        return (str(code),'2' if code==53 else '0',str(arg),'0','0','0','0','A')
+
+    check(' ready',[(13,clock.warmup),(36,lab)],[op(56,ready)])
+    check(' slot',[(13,clock.first)],[op(56,pulse),op(53,key(' slot repeat'))])
+    check(' slot repeat',[(13,clock.step)],[op(56,pulse)],repeat=True,disabled=True)
+    check(' discard',[(36,pulse),(37,ready)],[op(57,pulse)],repeat=True)
+    launch = [build,op(53,key(' repeat'))]
+    check(' repeat',[(13,clock.cycle)],[build],repeat=True,disabled=True)
+    for i,delta in enumerate(clock.offsets[1:],2):
+        phase = f' phase {i}'
+        launch.append(op(53,key(phase)))
+        check(phase,[(13,delta)],[build,op(53,key(phase+' repeat'))],disabled=True)
+        check(phase+' repeat',[(13,clock.cycle)],[build],repeat=True,disabled=True)
+    check('',[(36,pulse),(36,ready)],launch)
+    return key('')
+
+
+def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arrivals,departures,timeouts,closed):
     """Find each starter by order name and event. Different houses may order simultaneously."""
     production = variant.production
     owners = {name:k for k,name in sec('Countries').items()}
@@ -44,13 +90,21 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
                   [a[:3] for a in ac[k]]==[(op,'0',owners[country]) for op in ('3','13','74')]]
         require(len(starts)==1,'Soviet production not started')
         consume(starts[0],country)
+    clock = production.air_clock
+    if clock:
+        order = next(o for o in production.assaults if o.name==clock.name)
+        air_start = verify_air_clock(clock,variant.command_for(order.lane),sec,triggers,ev,ac,consume,lab)
     paired = {}
     for k,rows in ac.items():
+        # Area alarms enable their own patrols, validated with their cell tags below.
+        if k in used or (ev[k] and ev[k][0][0]=='1'):
+            continue
         refs = [a[2] for a in rows if a[0]=='53']
         if refs:
             require(len(refs)==1 and refs[0] in ac,'missing loop')
             paired[k] = refs[0]
-    require(len(paired)==len(set(paired.values()))==production.loop_count,
+    shifted = sum(g.first_at is not None for g in production.guards)
+    require(len(paired)==len(set(paired.values()))==production.loop_count-int(clock is not None)+shifted,
             'broken recurring production order')
     teams = set()
 
@@ -100,28 +154,37 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
                 tests.append(('37','0',str(timeouts[order.after_arrival_of])))
         if order.after_timeout_of is not None:
             tests.append(('36','0',str(timeouts[order.after_timeout_of])))
+        if order.request_deadline is not None:
+            tests.append(('37','0',str(closed[order.request_deadline])))
         conditions = [('32','0','14')] if order.needs_war_factory else []
         if order.stop_on_allied_yard_loss:
             conditions.append(('37','0',str(yard_lost)))
+        if order.handoff_on_breach is not None:
+            flag = f'Breach{order.handoff_on_breach},0'
+            require(flag in sec('VariableNames').values(),'missing handoff signal')
+            conditions.append(('37','0',next(k for k,v in sec('VariableNames').items() if v==flag)))
         tests.extend(conditions)
-        starters = paired if order.period is not None else (k for k in ac if k not in paired and modes[k]=='0')
-        hits = [k for k in starters if ev[k]==tests and ac[k] and ac[k][0][2] in sec('TeamTypes').values()
-                and sec(ac[k][0][2]).get('Name')==order.name]
-        require(len(hits)==1,'wrong production timing or tech condition')
-        start = hits[0]
         lane = order.lane
         owner = variant.command_for(lane)
-        consume(start,owner)
-        if order.period is None:
-            require(len(ac[start])==1 and ac[start][0][:2]==('4','1'),'broken one-shot production order')
+        if clock and order.name==clock.name:
+            start = air_start
         else:
-            loop = paired[start]
-            require(order.period>0 and ev[loop]==[('13','0',str(order.period)),*conditions],
-                    'wrong production timing or factory condition')
-            require(len(ac[start])==2 and ac[start][0][:2]==('4','1') and
-                    ac[start][1][:3]==('53','2',loop) and ac[loop]==ac[start][:1],
-                    'broken recurring production order')
-            consume(loop,owner,True,True)
+            starters = paired if order.period is not None else (k for k in ac if k not in paired and modes[k]=='0')
+            hits = [k for k in starters if ev[k]==tests and ac[k] and ac[k][0][2] in sec('TeamTypes').values()
+                    and sec(ac[k][0][2]).get('Name')==order.name]
+            require(len(hits)==1,'wrong production timing or tech condition')
+            start = hits[0]
+            consume(start,owner)
+            if order.period is None:
+                require(len(ac[start])==1 and ac[start][0][:2]==('4','1'),'broken one-shot production order')
+            else:
+                loop = paired[start]
+                require(order.period>0 and ev[loop]==[('13','0',str(order.period)),*conditions],
+                        'wrong production timing or factory condition')
+                require(len(ac[start])==2 and ac[start][0][:2]==('4','1') and
+                        ac[start][1][:3]==('53','2',loop) and ac[loop]==ac[start][:1],
+                        'broken recurring production order')
+                consume(loop,owner,True,True)
         key = ac[start][0][2]
         force,script = orders(key,False,owner,order.limit,order.recruitable,order.priority,
                               only_target_house_enemy=order.only_target_house_enemy,
@@ -189,14 +252,15 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
         require('AITriggerTypes' not in m.sec and 'AITriggerTypesEnable' not in m.sec,
                 'stale local AI rules')
     for i,g in enumerate(production.guards):
-        hits = [k for k,rows in ac.items() if rows[0][0]=='4' and rows[0][2] in sec('TeamTypes').values()
+        hits = [k for k,rows in ac.items() if k not in paired.values()
+                and rows[0][0]=='4' and rows[0][2] in sec('TeamTypes').values()
                 and sec(rows[0][2]).get('Name')==g.name]
         require(len(hits)==1,'garrison relief trigger count')
         k = hits[0]
         owner = variant.command_for(g.rally)
         period = g.relief_period(i)
         if g.on_loss is None:
-            delay = period if period is not None else g.once_at
+            delay = g.first_at or period or g.once_at
             require(ev[k]==[('13','0',str(delay))],'wrong garrison relief timing')
         else:
             require(g.period is None and ev[k]==[('48','0','0')],'wrong garrison loss event')
@@ -207,14 +271,25 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
                         if f[tag_field[kind]]==tag]
             require(attached==[('Units',owner+' House',name,xy(u,v,m.w))],
                     'garrison loss tag must be exclusive to the original vehicle')
-        consume(k,owner,period is not None)
+        consume(k,owner,period is not None and g.first_at is None)
         key = ac[k][0][2]
-        require(ac[k]==[('4','1',key,'0','0','0','0',chr(65+g.rally))],'wrong garrison request')
+        build = ('4','1',key,'0','0','0','0',chr(65+g.rally))
+        if g.first_at is not None:
+            loop = paired.get(k)
+            require(loop and ac[k]==[build,('53','2',loop,'0','0','0','0','A')]
+                    and ac[loop]==[build] and ev[loop]==[('13','0',str(period))],
+                    'wrong garrison repeat')
+            consume(loop,owner,True,True)
+        else:
+            require(ac[k]==[build],'wrong garrison request')
         force,script = orders(key,True,owner,priority=g.priority)
         require(force==g.force,'wrong garrison force')
         patrol = [f'3,{g.rally}','5,2','6,1']
         if g.attack_base_threats:
             patrol.insert(1,'0,8')
+        for waypoint in g.via:
+            require(m.wp.get(waypoint) in home,'unreachable garrison stop')
+            patrol[-2:-2] = ['5,2',f'3,{waypoint}']
         require(script==patrol,'bad garrison patrol')
         require(g.rally in m.wp and chr(65+g.rally)==ac[k][0][7]==sec(key)['Waypoint'] and
                 all((u in SHIPS)==(m.kind(m.wp[g.rally])=='water') for _,u in force),
@@ -303,7 +378,7 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
         yard_lost = len(names)
         names.append('AlliedYardLost')
         check(single_event(57,23),cls.player,[(57,23)],[act(56,yard_lost)])
-    arrivals, departures, timeouts = {}, {}, {}
+    arrivals, departures, timeouts, closed = {}, {}, {}, {}
     if cls.production:
         for name,flag in cls.production.arrival_flags().items():
             arrivals[name] = len(names)
@@ -320,7 +395,22 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
             check(watch,cls.command_for(order.lane),
                   [(13,order.arrival_timeout),(36,departures[order.name]),(37,arrivals[order.name])],
                   [notice])
+        for deadline in cls.production.deadlines:
+            closed[deadline] = len(names)
+            names.append(f'Closed{deadline}')
+            notice = act(56,closed[deadline])
+            watch = unique((k for k,rows in ac.items() if rows==[tuple(map(str,notice))]),
+                           'follow-up deadline')
+            check(watch,cls.player,[(13,deadline)],[notice])
     names.extend(f'Breach{rally}' for rally,*_ in cls.alarm_lines if rally in cls.flank_responses)
+    if cls.production:
+        for timer in cls.production.raid_windows:
+            notice = act(56,len(names))
+            names.append(f'RaidWindow{timer}')
+            watch = unique((k for k,rows in ac.items() if rows==[tuple(map(str,notice))]),'raid window')
+            check(watch,cls.player,[(13,timer)],[notice])
+        if cls.production.air_pair:
+            names.extend(('AirReady','ArmorSlot'))
     require(variables=={str(i):name+',0' for i,name in enumerate(names)},'progress flags')
     if objective_check is None:
         win = unique((k for k,rows in ac.items() if any(a[0]=='67' for a in rows)),'victory')
@@ -344,14 +434,14 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
     if cls.production:
         factory,teams = verify_factories(m,sec,triggers,ev,ac,cls,lab,home,sea,
                                          yard_lost=yard_lost,arrivals=arrivals,
-                                         departures=departures,timeouts=timeouts)
+                                         departures=departures,timeouts=timeouts,closed=closed)
         require(used.isdisjoint(factory),'overlapping trigger roles')
         used.update(factory)
     scripts = {sec(t)['Script'] for t in teams}
     forces = {sec(t)['TaskForce'] for t in teams}
 
     def team(k,owner,wp,force,script,*,direct=False,guard=False,limit=1,priority=5,recruit=False,
-             civilian=False,only_target_house_enemy=True):
+             civilian=False,only_target_house_enemy=True,airborne=False):
         key = ac[k][0][2]
         require(key in sec('TeamTypes').values() and key not in teams,'missing or reused team')
         t = sec(key)
@@ -376,10 +466,12 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
             require({i:v for i,v in sec(section).items() if i.isdigit()}==
                     {str(i):v for i,v in enumerate(expected)},
                     f'force or script mismatch {key} ({t["Name"]})')
-        require(all(n>0 and (unit in SHIPS)==(m.wp[wp] in sea) for n,unit in force),'wrong deployment surface')
+        require(all(n>0 and (airborne or (unit in SHIPS)==(m.wp[wp] in sea)) for n,unit in force),
+                'wrong deployment surface')
         return act(80 if direct else 4,key,1,t['Waypoint'])
 
     # Match by event and delivery type, including the reserve and timed counterattack.
+    announced = set()
     def reinforcement(t,wp,force,via,role='wave'):
         friendly = role=='reserve'
         owner = BLUE if friendly else cls.command_for(wp)
@@ -388,14 +480,28 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
                    f'{role} timing at {t} from {wp}')
         attack = '0,1' if cls.production else '0,0'
         area = sea if force[0][1] in SHIPS else home
-        require(all(m.wp[v] in area for v in (wp,*via)),f'unreachable route from {wp}')
         target = cls.reserve_target if friendly else None
         if friendly:
             attack = '5,1' if target is None else f'0,{target}'
-        script = [*(f'3,{v}' for v in via),attack]
-        ops = [team(k,owner,wp,force,script,direct=True,only_target_house_enemy=target is None)]
+        strike = cls.reserve_strike if friendly else None
+        # Only an all-aircraft strike may use sea cells for both entry and turns.
+        airborne = strike is not None and all(unit=='BEAG' for _,unit in force)
+        if airborne:
+            area = home | sea
+        require(all(m.wp[v] in area for v in (wp,*via)),f'unreachable route from {wp}')
+        script = [f'3,{v}' for v in via]
+        if strike is not None:
+            require(strike in m.wp and target is None,'invalid reserve strike waypoint')
+            script.extend([f'1,{strike}',f'3,{wp}'])
+        else:
+            script.append(attack)
+        ops = [team(k,owner,wp,force,script,direct=True,airborne=airborne,
+                    only_target_house_enemy=target is None and strike is None)]
         if friendly:
-            ops.extend([act(17,wp),act(21,'EVA_ReinforcementsHaveArrived',6)])
+            ops.append(act(17,wp))
+            if t not in announced:
+                ops.append(act(21,'EVA_ReinforcementsHaveArrived',6))
+                announced.add(t)
         check(k,owner,[(13,t)],ops)
 
     for t,wp,force in cls.waves:
@@ -459,12 +565,12 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
         check(k,owner,[(44,owners[BLUE])],ops)
 
     alarm = {ml.cell(p):tag for p,tag in sec('CellTags').items()} if 'CellTags' in m.sec else {}
-    for wp,left,right,v in cls.alarm_lines:
+    for wp,*bounds in cls.alarm_lines:
         area = sea if wp in cls.naval_alarms else home
         start = cls.alarm_origins.get(wp)
         occupied = {p for kind,_,_,p,_ in m.objects if kind!='Structures'}
         owner = cls.command_for(wp)
-        cells = {p for p in area-occupied if left<=uv(p,m.w)[0]<=right and v<=uv(p,m.w)[1]<v+2}
+        cells = {p for p in area-occupied if on_perimeter(*uv(p,m.w),*bounds)}
         require(cells and cells<=alarm.keys() and (start is None or
                 m.wp[wp] not in flood(area-cells,m.wp[start],diagonal=True)),
                 'alarm bypass')
@@ -473,7 +579,11 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
         k = bound[tag]
         force,direct = cls.intercepts[wp]
         script = ['0,1'] if direct else [f'3,{wp}','0,1']
-        ops = [team(k,owner,wp,force,script,priority=8,direct=direct)]
+        if len(bounds)==4:
+            require(not direct, 'inner defense must use a local factory')
+            script = [f'3,{wp}','5,2','6,1']
+        ops = [team(k,owner,wp,force,script,priority=8,direct=direct,
+                    only_target_house_enemy=cls.intercept_only_target_house_enemy)]
         if cls.alarm_sound:
             ops.append(act(19,cls.alarm_sound,7))
         if wp in cls.flank_responses:
@@ -483,8 +593,27 @@ def verify_orders(m,sec,home,sea,cls,*,objective_check=None):
             response = single_event(36,signal)
             other = cls.command_for(lane)
             build = team(response,other,lane,((4,'HTNK'),),[f'0,{target}','0,1'],priority=8,
-                         only_target_house_enemy=cls.flank_only_target_house_enemy)
+                         only_target_house_enemy=cls.flank_restricted(wp))
             check(response,other,[(36,signal)],[build])
+            order = cls.production.handoffs.get(wp)
+            if order:
+                require(lane==order.lane,'wrong breach handoff lane')
+                window = names.index(f'RaidWindow{order.first-order.period}')
+                follow = unique((t for t,rows in ac.items() if t!=response and rows==ac[response]),
+                                'counter raid follow')
+                check(follow,other,[(13,order.period),(36,window),(36,signal)],[build],repeat=True)
+        patrol = cls.perimeter_patrols.get(wp)
+        if patrol:
+            label = f'Perimeter patrol {wp}'
+            loop = unique((i for i,row in triggers.items() if row.split(',')[2]==label),label)
+            ops.append(act(53,loop,2))
+            steps = []
+            for stop in patrol.route:
+                require(m.wp.get(stop) in home-occupied,'blocked patrol stop')
+                steps.extend([f'3,{stop}','5,2'])
+            build = team(loop,owner,wp,patrol.force,[*steps,'6,1'],priority=7,
+                         guard=True,only_target_house_enemy=False)
+            check(loop,owner,[(13,patrol.period)],[build],repeat=True,disabled=True)
         check(k,owner,[(1,owners[BLUE])],ops)
     require(not alarm and used==triggers.keys(),'unexpected alarms or triggers')
     for name,keys in (('TeamTypes',teams),('ScriptTypes',scripts),('TaskForces',forces)):

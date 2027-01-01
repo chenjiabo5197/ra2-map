@@ -19,6 +19,12 @@ from tests.trial_support import TrialTestCase
 
 
 class CommonTrialTest(TrialTestCase):
+    feint_raids = ('guardfeint','guarddeep','guardopen','guardthree','guardlate')
+    fort_cases = ('guardfort','guardcoil',*feint_raids)
+    eagle_cases = ('airguard','airsolo','airpair','airfront','airflank','airnear','aireast','aircoast',
+                   'airgroup','airlayer','airten','airsplit')
+    defense_cases = ('guard8','guard8mine',*fort_cases,*eagle_cases)
+
     def test_catalog_preserves_order_and_rejects_duplicates_across_topics(self):
         base = {'base': CASES['base']}
         self.assertEqual(list(collect_cases(base, {'oil': CASES['oil']})), ['base', 'oil'])
@@ -45,7 +51,9 @@ class CommonTrialTest(TrialTestCase):
                 self.assertEqual(for_class(cls).out,LAB.out)
                 m,routes,times = checked_generate(self.path,cls)
                 owners = {country+' House' for country in cls.enemy_countries}
-                reinforced = ('split5guard','kirovloop','kirov3','kirov3loop','kirovlab','shared','sharedguard','splitair')
+                reinforced = ('split5guard','branch2guard','branch2hold','branch2escort',
+                              'flankrelay','flankearly','kirovloop','kirov3','kirov3loop','kirovlab',
+                              'shared','sharedguard','splitair','airclock')
                 self.assertEqual(bool(cls.bridge_guards),case in reinforced)
                 guarded_raids = ('isleraid','yardrebuild','yardcut')
                 island_raids = (*guarded_raids,'yardclear','landcut','landonce','landcheck','landresume','yardhold')
@@ -57,7 +65,8 @@ class CommonTrialTest(TrialTestCase):
                 self.assertEqual(fixed(m,owners,cls.bridge_guards+cls.naval_guards),
                                  fixed(base,owners,island=cls.naval_island))
                 extra_points = {24:(51,68)} if case in (*self.feint_cases,*self.loss_cases) else {}
-                landing = ('landfall','landraid','landraid3','landv3','landv3loop','searaid','seareturn','seareuse',
+                landing = ('landfall','landraid','landraid3','landv3','landv3loop','landv3near',
+                           'searaid','seareturn','seareuse',
                            *coast_landings,*island_raids)
                 if case=='embark' or case in landing:
                     extra_points[24] = (56,35)
@@ -71,6 +80,15 @@ class CommonTrialTest(TrialTestCase):
                     extra_points.update({26:(86,51),27:(84,67),28:(76,65)})
                 if case in ('bridgepost','bridgewatch',*self.loss_cases):
                     extra_points[25] = (44,65)
+                if case in ('guard8','guard8mine'):
+                    extra_points.update({20:(66,71),21:(68,69),22:(70,67),23:(72,65),0:(68,73),
+                                         10:(70,71),14:(72,69),15:(74,67),24:(42,69),25:(44,65)})
+                if case in self.fort_cases:
+                    extra_points.update({20:(66,71),21:(68,69),22:(70,67),23:(72,65),0:(74,63),
+                                         10:(76,61),11:(68,73),13:(70,71),14:(72,69),15:(74,67),
+                                         9:(40,63),24:(42,69),25:(44,65)})
+                if case in self.feint_raids:
+                    extra_points.update({26:(51,68) if case=='guardfeint' else (47,68),27:(51,66)})
                 self.assertEqual(m.wp,{**base.wp,**extra_points})
                 if case=='intercept':
                     self.assertEqual((routes,times),([[19,3],[22,3]],[180,270]))
@@ -81,7 +99,8 @@ class CommonTrialTest(TrialTestCase):
                     (case in island_raids and case!='isleraid'))
                 self.assertEqual(sections(m)('Russians House')['NodeCount'],str(nodes))
                 buildings = {n for k,h,n,_,_ in m.objects if k=='Structures' and h=='Russians House'}
-                self.assertEqual(buildings,{'NACNST','NANRCT',*CASES[case].buildings,*extra})
+                self.assertEqual(buildings,{'NACNST','NANRCT',*CASES[case].buildings,*extra}
+                                 | ({'NAFLAK'} if case in self.eagle_cases else set()))
 
     def test_single_response_and_no_carryover(self):
         for case in ('miners','intercept','restock','recovery','economy','oil','base'):
@@ -140,15 +159,18 @@ class CommonTrialTest(TrialTestCase):
 
     def test_ready_to_observe_without_base_building(self):
         for case,wp in [('base',98),('oil',21),('mineguard',4),('minesentry',4),('minecombo',4),('minezero',4),
-                        ('mineshared',4),*((name,98) for name in self.bridge_cases),
+                        ('mineshared',4),*((name,98) for name in self.defense_cases),
+                        *((name,98) for name in self.bridge_cases),
                         ('miners',4),('staggered',4),('manual',4),('orders',4),('intercept',98),
                         ('economy',1),('recovery',4),('restock',4),*((name,8) for name in self.factory_cases)]:
             with self.subTest(case=case):
                 m,_,_ = checked_generate(self.path,configure(case))
                 sec = sections(m)
                 self.assertEqual(sec('Alliance House')['Credits'],'160')
-                split = case in ('split4','split5','split5guard','splitair','bridgepost') + self.bridge_cases
-                funds = '500' if split else '1000' if case in self.factory_cases else '400'
+                split = case in ('split4','split5','split5guard','splitair','airclock','branch2split',
+                                 'branch2siege','branch2guard','branch2hold','branch2escort','bridgepost') + self.bridge_cases
+                defense = case in self.defense_cases
+                funds = '500' if split or defense else '1000' if case in self.factory_cases else '400'
                 self.assertEqual(sec('Russians House')['Credits'],funds)
                 for diff in ('Easy','Hard'):
                     self.assertEqual(sec('General')['CampaignMoneyDelta'+diff],'0')
