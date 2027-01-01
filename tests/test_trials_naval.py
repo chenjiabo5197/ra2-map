@@ -708,7 +708,7 @@ class NavalTrialTest(TrialTestCase):
         with patch.dict(m.tiles[57,35],index=314):
             with self.assertRaisesRegex(ValueError,'blocked transport pickup'):
                 load.validator(m,LAB)
-        with patch.dict(m.tiles[40,50],index=314):
+        with patch.dict(m.tiles[41,50],index=314):
             with self.assertRaisesRegex(ValueError,'blocked Rhino route'):
                 load.validator(m,LAB)
         with patch.dict(m.sec,{'HTNK':'Size=1'}):

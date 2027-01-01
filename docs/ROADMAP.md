@@ -128,6 +128,8 @@
 | 能力 | 代码 | 检查 |
 |---|---|---|
 | `.map` 读写、LZO / Format80 编解码、覆盖层解包 | [ra2map/maplib.py](../ra2map/maplib.py) | `tests/test_echo.py` |
+| 成品与配图一致性、实机记录版本追溯 | [发布清单](../ra2map/publication.py)、[版本记录](../ra2map/recording/identity.py) | 6 个正式版本和当前试验场读回通过。版本记录已用合成样本验证，仍待下次新局核对 |
+| 南湾纵深防守的越线巡逻、重工排队与空地推演 | [订单](../missions/simulation/orders.py)、[队列](../missions/simulation/factories.py)、[推演结果](snow-echo.md#纵深防守版) | 已区分一次拦截、直接增援和六条巡逻。实际出车、接敌和防空效果待实机验证 |
 | 原版 1.006 战役存档的只读分析、对照地图、两次存档净变化 | [存档读取](../ra2map/savegame.py)、[命令](../ra2map/savecheck.py)、[使用方法](skill/references/editing.md#只读分析原版存档) | [合成样本测试](../tests/test_savegame.py)。本地 7 份存档可读，5 份开局样本的 175 辆载具与地图吻合。存档只反映保存时刻 |
 | 原版 1.006 单人战役记录 AI 账目、矿车、生产与小队，压缩后离线复查 | [记录器](../ra2map/live.py)、[回放](../ra2map/live_report.py)、[使用方法](skill/references/editing.md#原版战役自动记录)、[合成测试](../tests/test_live.py) | 已实测第三轮读档、矿车清零及犀牛出厂。`unload` 整局回放核对 4 个在造编号和 8 次普通矿卸货入账。其他矿槽、排队和脚本步位的动态含义仍待校准，未记录引擎决策过程 |
 | 等距投影与保留半格的 PNG 渲染，支持 `--local`、`--viewport`、`--terrain-only` | [ra2map/render_minimap.py](../ra2map/render_minimap.py) | 预览输出与 [格式记录](skill/references/format-notes.md) |
@@ -135,7 +137,7 @@
 | 盟军雪地关卡共享目标、波次、生产、经济、补防和拦截，统一试放、导出与只读校验 | [Campaign](../missions/core.py)、[命令](../missions/build.py)、[生成与校验](../missions/pipeline.py) | [模块组合测试](../tests/test_modules.py)，包括临时关卡的简报和命令 |
 | 通用试验场共用一张河道木桥小图，支持混编、双重工、双基地、条件空袭、地空共用重工与布防对照，也保留重建、补车、占井和过桥拦截配置 | [底图](../missions/trials.py)、[配置](../missions/experiments/)和[使用说明](skill/references/editing.md#通用试验场) | [公共试验场测试](../tests/test_trials_common.py)和各主题测试检查重建节点、桥面、矿路、油井归属、计时、生产订单、守军站位、配置隔离和单一输出。实测状态见[分项结论](#已有记录与整关待验收项) |
 | 海军生产、登陆、返航、重工缺位时暂停登陆和目标船厂失守后切换任务 | [海军配置](../missions/experiments/naval.py)与[订单参数](skill/references/editing.md#按战况切换订单) | [海军试验场测试](../tests/test_trials_naval.py)覆盖航路、载员容量、返航与成员招募、生产条件和触发器读回 |
-| 先遣队沿指定路线出发、到位和超时后选择不同的后续订单 | [生产逻辑](../missions/mechanics/production.py)、[订单校验](../missions/validators/orders.py) | 到位信号实机通过。[超时后改派双 V3](experiments/naval.md#coasttimeout-记录)已实测，[按时到位对照](experiments/naval.md#coastontime-记录)通过 |
+| 先遣队沿指定路线出发、到位和超时后选择不同的后续订单 | [生产逻辑](../missions/mechanics/production.py)、[工厂订单校验](../missions/validators/factories.py) | 到位信号实机通过。[超时后改派双 V3](experiments/naval.md#coasttimeout-记录)已实测，[按时到位对照](experiments/naval.md#coastontime-记录)通过 |
 | [按队放宽选敌和两轮战术分支](mission-patterns.md#选敌与两轮分支) | [协同进攻版](../missions/levels/rich_assault.py)采用[分支生成器](../missions/attack_branches.py)逐轮独立计时，`request_deadline` 关闭过期跟进 | 75 种条件组合离线通过。[单厂](experiments/assault.md#branch2open-记录)和[跨基地](experiments/assault.md#branch2split-记录)两轮分支均实测通过。[南湾首局](snow-echo.md#整局进攻与天启延误)两次按时到位，跟进晚。正式图超时分支和截止同帧顺序待验 |
 | 驻防队可按周期增兵、定时请求一次或在原车损失后请求一次，支持到位后直接警戒 | [Garrison](../missions/mechanics/defense.py)、[原车标签](../missions/core.py)与[驻防配置对照](experiments/garrison.md#驻防订单与战后行为) | [订单校验](../missions/validators/orders.py)和[驻防测试](../tests/test_trials_garrison.py)核对触发方式、原车归属、编队与脚本。实机结果见[当前实测顺序](#当前实测顺序) |
 | 工厂进攻队可只下单一次或循环下单，可逐队调整选敌限制 | [Assault](../missions/mechanics/production.py) 的 `period=None` 只发首单，`only_target_house_enemy` 默认开启 | [订单校验](../missions/validators/orders.py)和[攻坚测试](../tests/test_trials_assault.py)检查单次与循环订单共存、触发器引用及选敌设置 |

@@ -5,7 +5,7 @@ from missions.mechanics.economy import DepotGroup
 from missions.mechanics.production import Assault, Garrison, Production
 from missions.core import Campaign
 from missions.mechanics.objectives import Objectives
-from missions.settings import LEGACY_HEADER, RED
+from missions.settings import RED
 from ra2map.terrain import box, uv, xy
 
 WEST, NORTH = 'Arabs', RED
@@ -30,7 +30,7 @@ class Mission02(Campaign):
 
     number = 2
     variant = 'default'
-    header = LEGACY_HEADER
+    header = '; Strait Blockade | Allied mission 02\n; Protect the harbor and destroy the coastal defenses and shipyard.\n\n'
     width, height, local = 184, 180, (6,10,172,160)
     seed = 24002
     credits = 80

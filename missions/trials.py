@@ -11,8 +11,6 @@ from missions.experiments.common import (
 )
 from missions.experiments.air import LAB_SITE
 from missions.experiments import CASES
-from missions.validators.trials import validate_trial
-from missions.rendering.trials import field_chart
 
 
 class ProvingGround(Campaign):
@@ -142,10 +140,12 @@ class ProvingGround(Campaign):
 
     @classmethod
     def validator(cls,m,spec):
+        from missions.validators.trials import validate_trial
         validate_trial(m, cls, LAB_SITE)
 
     @classmethod
     def charts(cls,spec,m,preview,paths,times):
+        from missions.rendering.trials import field_chart
         yield '作战简报.png', field_chart(m,cls,preview)
 
 

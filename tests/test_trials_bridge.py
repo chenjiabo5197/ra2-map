@@ -356,7 +356,7 @@ class BridgeTrialTest(TrialTestCase):
         parked = layout.land-(layout.occupied-{(44,65)})-{(46,66)}
         for lane in (67,68):
             route = parked-{p for p in trial.deck if p[1]!=lane}
-            self.assertTrue({(40,50),(46,56),m.wp[1],m.wp[23]}<=flood(route,m.wp[19]))
+            self.assertTrue({(41,50),(47,56),m.wp[1],m.wp[23]}<=flood(route,m.wp[19]))
 
     def test_flankguard_rejects_changes_to_factory_team_recruitment(self):
         trial = configure('flankguard')

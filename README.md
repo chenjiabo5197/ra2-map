@@ -6,7 +6,7 @@
 
 ## 统一入口
 
-用 `python -m missions.build --list` 查看所有关卡、版本和输出路径。`--probe` 在临时目录生成并校验，`--verify` 只读已发布的地图。省略这两个参数和试放选项时会更新所选版本的地图和 PNG。第一关默认生成南湾防线。加 `--variant rich-start` 选择 [AI 富资金版](docs/snow-echo.md#ai-富资金版)，可与 `--probe` 或 `--verify` 组合。旧命令 `python -m missions.build_echo` 和 `python -m missions.build_echo --large` 均指向南湾默认版。旧入口也会解析参数，查看帮助、只读校验或传入未知参数都不会生成地图。
+用 `python -m missions.build --list` 查看所有关卡、版本和输出路径。`--probe` 在临时目录生成并校验，`--verify` 只读已发布的地图和配套文件。省略这两个参数和试放选项时会更新所选版本的地图和 PNG。第一关默认生成南湾防线。加 `--variant rich-start` 选择 [AI 富资金版](docs/snow-echo.md#ai-富资金版)，可与 `--probe` 或 `--verify` 组合。旧命令 `python -m missions.build_echo` 和 `python -m missions.build_echo --large` 均指向南湾默认版。旧入口也会解析参数，查看帮助、只读校验或传入未知参数都不会生成地图。
 
 [新关清单](docs/new-mission.md)提供了可运行的例子。普通关卡只需新增一个配置文件，在注册表和成品测试各加一项。地形、目标、波次、生产、经济、警戒和测试可按需复用。
 
@@ -59,11 +59,16 @@ $python = '.\.venv\Scripts\python.exe'
 | [missions/mechanics](missions/mechanics/) | 目标、波次、生产、经济、补防与拦截 |
 | [missions/validators](missions/validators/) | 关卡设置、编队、路线、胜负和各关专用检查 |
 | [missions/rendering](missions/rendering/) | 简报、据点图和各关配图 |
+| [missions/simulation](missions/simulation/) | 读回工厂订单，推演生产队列、资金、路径和空地交战 |
+| [missions/analysis](missions/analysis/) | 按实际游戏采样核对出击和接战 |
+| [ra2map/recording](ra2map/recording/) | 记录入口地图摘要和本局观测到的队伍定义 |
 | [tests](tests/) | 地图与关卡回归、试验场对照、记录器和存档分析测试 |
 | [docs](docs/) | [关卡设计准则](docs/design-principles.md)、[功能状态与路线](docs/ROADMAP.md)、[新建下一关清单](docs/new-mission.md)、[当前关卡玩法](docs/snow-echo.md)、[地图设计知识库](docs/mission-patterns.md)、[资料保存规范](docs/artifact-policy.md)、[挑战 24 关与经济标准](docs/challenge-comparison.md)、[征服与持续进攻设计](docs/conquest-comparison.md)和早期任务设计草案 |
 | [data](data/) | 入库的小体积调查索引（`pack-survey/maps.csv`），由 `python -m ra2map.pack_survey` 生成 |
 | [AGENTS.md](AGENTS.md) 和 [项目 Skill](docs/skill/SKILL.md) | AI 接手说明、[改图手册](docs/skill/references/editing.md)与格式记录 |
 | `新关卡/` | 本地生成的地图、预览、历史样品和战役运行记录，均不入库 |
+
+每次正式导出会把地图、试玩副本和同批 PNG 的 SHA-256 写入同目录的 `manifest.json`。`--verify` 会检查图文是否同批，旧目录没有清单时保留原有地图校验。单独运行分析命令生成的图不在清单内。
 
 ## 修改与验证
 
@@ -103,6 +108,8 @@ $python = '.\.venv\Scripts\python.exe'
 Windows 上在项目根目录双击 [开启RA2记录.cmd](开启RA2记录.cmd)，之后照常进入原版 RA2 1.006 单人战役。无需手动存档。记录器只读已校准的游戏版本，启动脚本使用项目的 `.venv`。可在游戏前或中途开启。用 [停止RA2记录.cmd](停止RA2记录.cmd) 结束记录器，不影响游戏。脚本自身不设置开机启动。
 
 `新关卡/运行记录/` 里的 `状态.txt` 显示等待、游戏帧、文件大小和读取异常。每局先看 TXT 中的脚本定义和变化摘要，再查 CSV 中各 AI 的账目、矿车轨迹、重工和船厂生产。新版同时保存本地压缩记录 `.r2log`，用 [live_report](ra2map/live_report.py) 离线按帧复查矿车、舰艇和运输艇载员，不需要游戏或手动存档。详见[实测方法与限制](docs/skill/references/editing.md#原版战役自动记录)。
+
+新局还有同名 `.meta.json`，把磁盘入口的 SHA-256 和匹配到的版本与实机读到的初始资金、队伍定义分开保存。载入旧存档时要以局内证据为准。缺少该文件不影响旧记录回放。
 
 ## 排查原版单人存档
 

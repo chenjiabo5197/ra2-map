@@ -1,210 +1,27 @@
 """离线核对正式关卡的工厂请求。只读成品或在临时目录生成，不发布地图。"""
 import argparse
 from collections import Counter, defaultdict
-from dataclasses import dataclass, replace
-from heapq import heappop, heappush
-from itertools import combinations
-from math import dist, gcd, inf, lcm, sqrt
+from dataclasses import replace
+from math import inf, lcm
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from missions.air_audit import check_air_timing, sync_trial
 from missions.attack_branches import branch_trial, response_trial, verify_branches
-from missions.factory_audit import (FRAMES, FactoryLoss, budget, factories, loss_impact, missing,
-                                    production_queue, report_pressure, shift_starts)
+from missions.simulation.economy import budget
+from missions.simulation.factories import (FRAMES, FactoryLoss, factories, loss_impact, missing,
+                                           report_pressure, shift_starts)
 from missions.pipeline import checked_generate, verify_published
-from missions.registry import lookup, variants
-from missions.validators.common import inspect_layout, sections, trigger_tables
-from missions.validators.orders import production_site
-
-
-# Historical open-targeting observations. Match both composition and the entire
-# script. In particular, a V3 power raid is not the tested V3 siege order.
-OPEN_CASES = {
-    (('4,HTNK',), ('0,1',)): 'rhino4open',
-    (('5,HTNK',), ('0,1',)): 'rhino5',
-    (('1,ZEP',), ('0,2', '0,1')): 'kirovdirect',
-    (('3,ZEP',), ('0,2', '0,1')): 'kirov3',
-    (('2,V3',), ('0,7', '0,1')): 'v3pair',
-    (('4,HTNK',), ('0,9', '0,1')): 'flankloop',
-}
-
-
-@dataclass(frozen=True)
-class Order:
-    name: str
-    owner: str
-    role: str
-    first: int | None  # None means the start depends on an unknown event.
-    period: int | None  # None means one request.
-    force: tuple[str, ...]
-    script: tuple[str, ...]
-    restricted: bool
-    stop: int | None = None  # Exclusive. A breach closes future requests only.
-
-    @property
-    def sites(self):
-        return {production_site(row.split(',')[1]) for row in self.force}
-
-    @property
-    def contrast(self):
-        return OPEN_CASES.get((self.force, self.script)) if self.restricted else None
-
-
-def read_orders(m, cls, lab_at=None, *, breaches=None):
-    """Read a validated project map. Collapse the starter and its action 53 loop."""
-    sec = sections(m)
-    triggers, _, events, actions, _, modes = trigger_tables(sec)
-    assaults = {o.name for o in cls.production.assaults} if cls.production else set()
-    clock = cls.production.air_clock if cls.production else None
-    lab = next((i for i, v in sec('VariableNames').items() if v == 'AlliedLabSeen,0'), None)
-    breaches = breaches or {}
-    variables = sec('VariableNames')
-    alarms = {i:int(v[6:-2]) for i,v in variables.items() if v.startswith('Breach')}
-    windows = {i:int(v[10:-2]) for i,v in variables.items() if v.startswith('RaidWindow')}
-
-    def numbered(key):
-        table = sec(key)
-        return tuple(table[i] for i in sorted((i for i in table if i.isdigit()), key=int))
-
-    for key, rows in actions.items():
-        if triggers[key].split(',')[3] != '0':  # disabled loops are read via their starter
-            continue
-        for op, _, team_id, *_ in rows:
-            if op != '4':
-                continue
-            team = sec(team_id)
-            if team['House'] not in cls.enemy_countries:
-                continue
-            name = team['Name']
-            role = '补防' if team['Reinforce'] == 'yes' else '进攻' if name in assaults else '支援'
-            loop = next((arg for action, _, arg, *_ in rows if action == '53'), None)
-            if modes[key] == '2':
-                loop = key  # periodic garrisons repeat from the opening
-            period = int(events[loop][0][2]) if loop and events[loop][0][0] == '13' else None
-            first = None
-            stop = None
-            event, *conditions = events[key]
-            if (event[0]=='13' and len(conditions)==1 and conditions[0][0]=='37'
-                    and conditions[0][2] in alarms):
-                first = int(event[2])
-                stop = breaches.get(alarms[conditions[0][2]])
-            elif (event[0]=='13' and len(conditions)==2 and conditions[0][2] in windows
-                  and conditions[1][2] in alarms):
-                crossed = breaches.get(alarms[conditions[1][2]])
-                if crossed is None:
-                    continue
-                name += ' follow'
-                role = '进攻'
-                first = max(windows[conditions[0][2]],crossed)+int(event[2])
-            elif event[0]=='36' and event[2] in alarms:
-                first = breaches.get(alarms[event[2]])
-            elif event[0]=='1' and name.startswith('Intercept '):
-                first = breaches.get(int(name.split()[-1]))
-            elif event[0] == '13' and (not loop or len(events[loop]) == 1):
-                if not conditions:
-                    first = int(event[2])
-                elif lab_at is not None and conditions == [('36', '0', lab)]:
-                    # Observed in kirovlab. This is a scenario, not a battle prediction.
-                    first = lab_at + int(event[2])
-            order = Order(name, team['House'], role, first, period, numbered(team['TaskForce']),
-                          numbered(team['Script']), team['OnlyTargetHouseEnemy'] == 'yes',stop)
-            if clock and clock.name==name and lab_at is not None:
-                for i,tick in enumerate(clock.starts(lab_at),1):
-                    label = name if i==1 else f'{name} phase {i}'
-                    yield replace(order,name=label,first=tick,period=clock.cycle)
-            else:
-                yield order
-
-
-def requested_units(orders, until):
-    """Count nominal attack slots through an inclusive timer, before any queue or team limits."""
-    units = Counter()
-    requests = 0
-    for order in orders:
-        end = min(until,order.stop-1) if order.stop is not None else until
-        if order.role != '进攻' or order.first is None or order.first > end:
-            continue
-        count = 1 + (end-order.first)//order.period if order.period else 1
-        requests += count
-        for row in order.force:
-            n, unit = row.split(',')
-            units[unit] += count*int(n)
-    return requests, units
-
-
-def first_overlap(a, b):
-    """First equal timer value, including late repeats and one-off requests."""
-    tick = _unbounded_overlap(a,b)
-    if tick is not None and all(o.stop is None or tick<o.stop for o in (a,b)):
-        return tick
-    return None
-
-
-def _unbounded_overlap(a, b):
-    if a.first is None or b.first is None:
-        return None
-    if b.period is None:
-        a, b = b, a
-    if a.period is None:
-        if a.first == b.first or (b.period and a.first > b.first and (a.first-b.first) % b.period == 0):
-            return a.first
-        return None
-    # Solve a.first + n*a.period = b.first (mod b.period), then skip any
-    # solution before b's first request. No arbitrary simulation horizon.
-    step = gcd(a.period, b.period)
-    delta = b.first - a.first
-    if delta % step:
-        return None
-    modulus = b.period // step
-    n = (delta // step * pow(a.period // step, -1, modulus)) % modulus
-    tick = a.first + n*a.period
-    cycle = lcm(a.period, b.period)
-    return tick + max(0, (b.first-tick+cycle-1)//cycle)*cycle
-
-
-def overlaps(orders):
-    """Group by actual producing house and factory type, not by lane."""
-    by_site = defaultdict(list)
-    for order in orders:
-        if order.first is not None:
-            for site in order.sites:
-                by_site[order.owner, site].append(order)
-    for (owner, site), group in by_site.items():
-        for a, b in combinations(group, 2):
-            tick = first_overlap(a, b)
-            if tick is not None:
-                yield tick, owner, site, a.name, b.name
-
-
-def relief_gap(period, order):
-    """Minimum distance between period, 2*period, ... and a known schedule."""
-    if order.period is None and order.first < period:
-        return period - order.first
-    step = gcd(period, order.period) if order.period else period
-    return min(order.first % step, -order.first % step)
-
-
-def stagger(orders, window):
-    """Vary periodic relief only. Other relief orders always share a future multiple."""
-    orders = list(orders)
-    changes = {}
-    for guard in orders:
-        if guard.role != '补防' or not guard.period or guard.first != guard.period:
-            continue
-        peers = [o for o in orders if o.owner == guard.owner and o.first is not None
-                 and o.sites & guard.sites and not (o.role == '补防' and o.period)]
-        if not any(first_overlap(guard, o) is not None for o in peers):
-            continue
-
-        def score(period):
-            return min(relief_gap(period, o) for o in peers), -abs(period-guard.period), period
-
-        candidates = range(max(1, guard.period-window), guard.period+window+1)
-        gap, _, best = max(map(score, candidates))
-        if gap:
-            changes[guard.name] = best
-    return changes
+from missions.registry import coordinated_keys, lookup, variants
+from missions.validators.common import sections
+from missions.simulation.orders import OPEN_CASES, Order, read_orders, requested_units
+from missions.simulation.timing import (
+    first_overlap, _unbounded_overlap, overlaps, relief_gap, stagger, resolve_trips,
+    northern_batches, response_timing,
+)
+from missions.simulation.routes import (
+    land_distances, factory_routes, paired_air,
+)
 
 
 def trial(cls, changes, targets=(), *, first_only=False):
@@ -250,71 +67,6 @@ def verify_trial(original, alternate, changes, targets, *, first_only=False):
         raise ValueError('临时方案改变了预期之外的地图字段')
 
 
-def land_distances(land, goal):
-    """Geometric distances to a shared landmark. No corner cuts or terrain speeds."""
-    if goal not in land:
-        return {}
-    best = {goal: 0.0}
-    queue = [(0.0, goal)]
-    steps = [(dx, dy, sqrt(2) if dx and dy else 1)
-             for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
-    while queue:
-        cost, (x, y) = heappop(queue)
-        if cost > best[x, y]:
-            continue
-        for dx, dy, length in steps:
-            pos = x+dx, y+dy
-            if pos not in land or cost+length >= best.get(pos, inf):
-                continue
-            if dx and dy and ((x+dx, y) not in land or (x, y+dy) not in land):
-                continue
-            best[pos] = cost+length
-            heappush(queue, (best[pos], pos))
-    return best
-
-
-def factory_routes(m, cls, attacks, waypoint=6):
-    """Compare possible factories by owner. A team is not tied to one factory."""
-    if waypoint not in m.wp:
-        raise ValueError(f'缺少比较路点 {waypoint}')
-    layout = inspect_layout(m, sections(m), cls)
-    goal = m.wp[waypoint]
-    free = land_distances(layout.land, goal)
-    occupied = land_distances(layout.land-layout.occupied, goal)
-    ground, air = set(), set()
-    for order in attacks:
-        for row in order.force:
-            unit = row.split(',')[1]
-            if production_site(unit) == 'NAWEAP':
-                (air if unit == 'ZEP' else ground).add(order.owner)
-    for kind, house, name, (x, y), _ in m.objects:
-        owner = house.removesuffix(' House')
-        if kind != 'Structures' or name != 'NAWEAP' or owner not in ground | air:
-            continue
-        # The vehicle at (+4,+1) in dual6 is still on the last foundation
-        # column. Start the walk on the first free tile outside that edge.
-        exit_cell = x+5, y+1
-        yield (owner, layout.coords[x+1, y+1],
-               free.get(exit_cell, inf) if owner in ground else None,
-               occupied.get(exit_cell, inf) if owner in ground else None,
-               dist((x+2, y), goal) if owner in air else None)
-
-
-def paired_air(air, armor, lead):
-    """One hypothetical cycle, anchored to armor without advancing the air unlock."""
-    if (air.first is None or armor.first is None or not air.period or not armor.period
-            or air.period < armor.period):
-        return ()
-    cycle = lcm(armor.period, air.period)
-    first = armor.first-lead
-    if first < air.first:
-        first += (air.first-first+armor.period-1)//armor.period * armor.period
-    # Snap each ideal interval to the preceding armor slot. The cycle retains
-    # exactly the original number of requests, including the wraparound interval.
-    return tuple(replace(air, first=first + t//armor.period * armor.period, period=cycle)
-                 for t in range(0, cycle, air.period))
-
-
 def report_routes(m, cls, orders, lead):
     attacks = [o for o in orders if o.role == '进攻']
     print('到路点 6 的参考距离（格）  重工 UV  陆路 / 开局单位不动 / 飞艇直线')
@@ -350,46 +102,6 @@ def report_routes(m, cls, orders, lead):
                      and o.sites & air.sites and any(first_overlap(p, o) is not None for p in plan)}
             print(f'    假设空袭比装甲早 {lead}  原首单 {air.first}  候选 {starts}  循环间隔 {gaps}  '
                   f'同方同类工厂同刻请求（已知排期） {", ".join(sorted(peers)) or "无"}')
-
-
-def resolve_trips(m, cls, orders, trips, *, dual=True, triple=False):
-    """Resolve the two follow-ups in order, letting the first delay the second scout.
-
-    Times are projected from completed production plus six assembly ticks.
-    Travel is supplied separately. Never guess the order of simultaneous events.
-    """
-    tr,_,ev,_,_,_ = trigger_tables(sections(m))
-    timers = {v.split(',')[2]:int(ev[k][0][2]) for k,v in tr.items() if ev[k][0][0]=='13'}
-    resolved = list(orders)
-    notes = []
-    for branch,trip in zip(cls.rounds,trips,strict=True):
-        scout = next(o for o in resolved if o.name==branch.scout)
-        group = factories(resolved)[scout.owner]
-        queue = production_queue(group,scout.first,dual,triple=triple)
-        finish = next(end for o,_,_,end in queue if o==scout)
-        depart = (finish+FRAMES-1)//FRAMES+6
-        timeout = timers[branch.scout+' timeout']
-        if trip<0 or trip==timeout:
-            raise ValueError('行军时长要非负，抵达与超时同刻的先后未知')
-        name = branch.advance if trip<timeout else branch.fallback
-        due = depart+min(trip,timeout)+timers[name]
-        if due==branch.deadline:
-            raise ValueError('跟进与截止同刻的先后未知')
-        if due>branch.deadline:
-            name = '已过截止'
-        resolved = [replace(o,first=due) if o.name==name else o for o in resolved
-                    if o.name not in (branch.advance,branch.fallback) or o.name==name]
-        notes.append((depart,trip,name,due))
-    return resolved,notes
-
-
-def northern_batches(m, cls, orders, trips, until):
-    """Recompute branch times under the three-factory assumption, before filtering the queue."""
-    plan,notes = resolve_trips(m,cls,orders,trips,dual=False,triple=True)
-    owner = next(o.owner for o in plan if o.name==cls.rounds[0].scout)
-    group = factories(plan)[owner]
-    queue = list(production_queue(group,until,triple=True))
-    return notes,queue
 
 
 def report_northern_batches(m, cls, orders, trips, until):
@@ -485,21 +197,6 @@ def report_sync(path, cls, lead, lab_at, until):
     return candidate
 
 
-def response_timing(groups, line, until, loss=None):
-    """First interception, counter and follow-up. Only the local base loses a factory."""
-    intercept = f'Intercept {line}'
-    raid = f'Counter raid {line}'
-    first = {}
-    for group in groups.values():
-        local = any(o.name==intercept for o in group)
-        if not local and not any(o.name==raid for o in group):
-            continue
-        for o,request,start,end in production_queue(group,until,True,loss=loss if local else None):
-            if o.name in (intercept,raid,raid+' follow') and o.name not in first:
-                first[o.name] = tuple((t+FRAMES-1)//FRAMES for t in (request,start,end))
-    return {name:first[name] for name in (intercept,raid,raid+' follow') if name in first}
-
-
 def report_shore(orders, sites, line, loss, until):
     owner = next(o.owner for o in orders if o.name==f'Intercept {line}')
     groups = factories(orders)
@@ -546,9 +243,11 @@ def report(spec, *, published=False, lab_at=None, window=0, routes=False, lead=N
         sites = Counter((house, unit) for kind, house, unit, _, _ in m.objects if kind == 'Structures')
         print(f'\n{spec.out.name}  |  {"成品读回" if published else "源码试生成"}')
         if breaches:
-            where = '两岸外线' if react_line is None else f'外线 {react_line}'
+            where = '两岸外线' if react_line is None else f'警戒线 {react_line}'
             print(f'假设在 {react_at} 首次越过{where}，越线优先。即时拦截和反扑单列为支援。')
             for o in orders:
+                if o.name.startswith('Perimeter patrol ') and o.first is not None:
+                    print(f'  {o.name}  首单 {o.first}  周期 {o.period}  编制 {" / ".join(o.force)}')
                 if o.stop is not None or o.name.endswith(' follow'):
                     stop = o.stop if o.stop is not None else '—'
                     print(f'  {o.name}  首单 {o.first}  周期 {o.period}  停止 {stop}')
@@ -639,7 +338,7 @@ def report(spec, *, published=False, lab_at=None, window=0, routes=False, lead=N
             report_pressure(orders, updated, sites, until)
         if queue and trips is not None and sites['Russians House','NAWEAP']==3:
             report_northern_batches(m,cls,original_orders,trips,until)
-        if react_line is not None and (queue or loss is not None):
+        if react_line in cls.flank_responses and (queue or loss is not None):
             report_shore(orders,sites,react_line,loss,until)
         if sync_air is not None:
             cls = report_sync(path, cls, sync_air, lab_at, until)
@@ -662,7 +361,7 @@ def main(argv=None):
     parser.add_argument('--open-targets', action='store_true', help='临时放宽有同编制同脚本接战对照的进攻和跨区反扑')
     parser.add_argument('--branch-timeout', type=int, metavar='N', help='富资金版临时替换北岭前两轮，出发后 N 超时')
     parser.add_argument('--react-at', type=int, metavar='N', help='分别在 N 越过两岸外线，富资金原版临时生成持续反扑')
-    parser.add_argument('--react-line', type=int, choices=(14,15), help='协同进攻版只过西岸 14 或东岸 15，配合 --react-at')
+    parser.add_argument('--react-line', type=int, help='选择单条警戒线，配合 --react-at。纵深版也支持内线和北岭')
     parser.add_argument('--loss-at', type=int, metavar='N', help='在 N 拆掉越线当地一座重工，需 --react-line 和 --until，含 --queue')
     parser.add_argument('--restore-at', type=int, metavar='N', help='假设被拆重工在 N 重建完成')
     parser.add_argument('--trips', nargs=2, type=int, metavar=('FIRST','SECOND'),
@@ -681,9 +380,9 @@ def main(argv=None):
         parser.error('--lead 需要 --lab-at')
     if args.lead is not None and args.sync_air is not None:
         parser.error('--lead 仅用于试算，生成候选时请单独指定 --sync-air')
-    coordinated = args.mission==1 and args.variant in ('rich-assault','rich-sortie')
+    coordinated = args.mission==1 and args.variant in coordinated_keys()
     if args.trips is not None and not coordinated:
-        parser.error('--trips 需要第一关 rich-assault 或 rich-sortie')
+        parser.error('--trips 需要第一关协同进攻系列')
     alternate = any((args.open_targets,args.stagger,args.shift_first,args.sync_air is not None,
                      args.lead is not None))
     if coordinated and alternate:
@@ -691,12 +390,16 @@ def main(argv=None):
     if args.react_at is not None and (not (coordinated or (args.mission,args.variant)==(1,'rich-start')) or args.react_at<0):
         parser.error('--react-at 需要南湾富资金版或协同进攻版和非负计时')
     if args.react_line is not None and (not coordinated or args.react_at is None):
-        parser.error('--react-line 需要第一关 rich-assault 或 rich-sortie 和 --react-at')
+        parser.error('--react-line 需要第一关协同进攻系列和 --react-at')
+    if args.react_line is not None:
+        cls = lookup(1,args.variant).cls
+        if args.react_line not in cls.flank_responses and args.react_line not in cls.perimeter_patrols:
+            parser.error('当前版本没有这条反应路线')
     if args.restore_at is not None and args.loss_at is None:
         parser.error('--restore-at 需要 --loss-at')
     loss = None
     if args.loss_at is not None:
-        if args.react_line is None or not args.until:
+        if args.react_line not in (14,15) or not args.until:
             parser.error('--loss-at 需要 --react-line 和正数 --until')
         if not 0 <= args.loss_at <= args.until or args.react_at > args.until:
             parser.error('越线与拆厂计时应在统计范围内')
@@ -719,7 +422,7 @@ def main(argv=None):
         print(f'按试验场晚建情形推演，实验室计时 {args.lab_at}，正式大图未实测。')
     failures = []
     for spec in selected:
-        if spec.key in ('rich-assault','rich-sortie') and alternate:
+        if spec.key in coordinated_keys() and alternate:
             print(f'{spec.cls.title}已包含这些调整，临时方案只比较原始版本。')
             continue
         try:

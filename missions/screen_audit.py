@@ -6,7 +6,7 @@ from math import cos, dist, sin, tau
 
 from ra2map.terrain import box, uv, xy
 from .breach_audit import Airspace, EAST_SHIPS, HIT
-from .combat_audit import HP, approaches, through, windows
+from .simulation.air import HP, approaches, through, windows
 from .levels.rich_start import RichStart
 from .validators.common import inspect_layout, sections
 
@@ -110,7 +110,7 @@ def main():
     import argparse
     from .breach_audit import Battle, Grid
     from .pipeline import verify_published
-    from .prism_audit import Corridor
+    from .simulation.ground import Corridor
     from .registry import lookup
     from .settings import OUTPUT_ROOT
 
@@ -156,7 +156,7 @@ def main():
         flank.advance(10)
         print('地面先遣后可拆炮位',[uv(s.target,m.w) for s in flank.soften(2,12)])
     if args.chart:
-        from .rendering.rich_start import screen_chart
+        from .rendering.combat import screen_chart
         out = OUTPUT_ROOT/'分析'/'南湾东岸舰位对照.png'
         out.parent.mkdir(parents=True,exist_ok=True)
         screen_chart(m,results).save(out)

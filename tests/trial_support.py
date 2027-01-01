@@ -119,7 +119,7 @@ class TrialTestCase(unittest.TestCase):
         with patch.dict(m.sec,{'Arabs House':m.sec['Arabs House'].replace('Russians House,','')}):
             with self.assertRaisesRegex(ValueError,'trial alliance'):
                 trial.validator(m,LAB)
-        for exit_cell in ((40,50),(46,56)):
+        for exit_cell in ((41,50),(47,56)):
             with patch.dict(m.terrain,{exit_cell:'TREE06'}):
                 with self.assertRaisesRegex(ValueError,'blocked factory route'):
                     trial.validator(m,LAB)

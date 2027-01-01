@@ -14,7 +14,7 @@ from missions.checks import sections, trigger_tables
 from missions.core import Campaign
 from missions.mechanics.coordination import AirPair
 from missions.objectives import Objectives
-from missions.pipeline import checked_generate
+from missions.pipeline import checked_generate, verify_published
 from missions.production import Assault, Garrison, MinerRestock, Production
 from missions.registry import MISSIONS, Variant
 
@@ -125,11 +125,22 @@ class ModulesTest(unittest.TestCase):
             paths = {p.name:p.read_bytes() for p in self.folder.iterdir()}
             main(['90','--verify'])
             self.assertEqual(paths,{p.name:p.read_bytes() for p in self.folder.iterdir()})
-        self.assertEqual(set(paths),{'trial.map','作战简报.png','preview.png','完整地图.png','地形与资源.png'})
+        self.assertEqual(set(paths),{'manifest.json','trial.map','作战简报.png','preview.png','完整地图.png','地形与资源.png'})
         self.assertTrue(paths['trial.map'].startswith(Outpost.header.encode('ascii')))
         for p in self.folder.glob('*.png'):
             with Image.open(p) as im:
                 im.verify()
+
+    def test_published_preview_must_match_its_map(self):
+        with redirect_stdout(StringIO()):
+            main(['90'])
+        spec = next(iter(MISSIONS[90].values()))
+        (self.folder/'preview.png').write_bytes(b'other revision')
+        with self.assertRaisesRegex(ValueError,'preview.png'):
+            verify_published(spec)
+        # Legacy folders without a manifest still receive normal map validation.
+        (self.folder/'manifest.json').unlink()
+        verify_published(spec)
 
     def test_new_level_has_no_implicit_teams_or_economy(self):
         m,sec = self.export(Outpost)

@@ -215,7 +215,7 @@ class ProductionTrialTest(TrialTestCase):
             verify(self.path,baseline)
         with self.assertRaisesRegex(ValueError,'NADEPT pad'):
             configure('dual6',('NADEPT',))
-        for p in ((40,50),(46,56)):
+        for p in ((41,50),(47,56)):
             with patch.dict(m.terrain,{p:'TREE06'}):
                 with self.assertRaisesRegex(ValueError,'blocked factory route'):
                     trial.validator(m,LAB)

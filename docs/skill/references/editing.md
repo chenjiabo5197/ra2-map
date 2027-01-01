@@ -6,7 +6,7 @@
 
 从[新关清单](../../new-mission.md)选择组件。`python -m missions.build --list` 列出版本。以南湾大图为例，`python -m missions.build 1 --variant large --probe` 临时试跑，换成 `--verify` 只读已发布的地图，去掉 `--probe` 正式导出。旧命令保留。常规新关使用 [Campaign](../../../missions/core.py)、[Objectives](../../../missions/mechanics/objectives.py) 和[默认简报](../../../missions/rendering/briefing.py)。
 
-遇到地形、重建、经济错误先查 [公共校验](../../../missions/validators/common.py)，遇到编队、增援、胜负错误查 [orders.py](../../../missions/validators/orders.py)。[生产](../../../missions/mechanics/production.py)、[经济](../../../missions/mechanics/economy.py)和[支援](../../../missions/mechanics/defense.py)可分别配置。补车、护矿和占井不依赖越线警戒。启动生产不自动配置三档经济。工厂队和直接增援的出发点都使用 0–25。
+遇到地形、重建、经济错误先查 [公共校验](../../../missions/validators/common.py)，遇到编队、增援、胜负错误查 [orders.py](../../../missions/validators/orders.py)。工厂、生产时钟和兵种前置检查在 [factories.py](../../../missions/validators/factories.py)，试验场路线与厂外出口在 [trial_routes.py](../../../missions/validators/trial_routes.py)。[生产](../../../missions/mechanics/production.py)、[经济](../../../missions/mechanics/economy.py)和[支援](../../../missions/mechanics/defense.py)可分别配置。补车、护矿和占井不依赖越线警戒。启动生产不自动配置三档经济。工厂队和直接增援的出发点都使用 0–25。
 
 用 `python -m unittest tests.test_modules -v` 测试各组件组合，`python -m unittest tests.test_golden -v` 遍历注册表、读回地图并比较字节数和 SHA-256。新增地图时检查 [GOLDEN](../../../tests/test_golden.py) 的关卡编号和版本键。旧成品头两行注释按原样保留，第二关也带第一关的旧注释。判断任务编号请读 `[Basic] Name`。新地图可自定义 `header`。
 
@@ -82,6 +82,8 @@ python -m missions.build --lab powercombo --verify
 3. 在 CSV 按所属方、帧、重工和车辆编号核对。先看初始标签和损失，再看逐厂队列参考、在造编号和进度，最后核对同编号在场、血量、任务、小队、矿槽、目的地及矿厂血量。非玩家盟友也在统计内。尚在生产的车辆排除在在场统计外。检查同格停留前后的矿槽、任务、离开和全阵营账目。即使造车扣款同时发生，也可用相邻样本的现金差额加累计支出增量检查其他净变动。油井、奖励、退款等也会改变结果。
 4. 先看相邻采样帧差、一次采样跨过多少帧、期间读取失败次数和扩展缺读。基础对象不一致时跳过并留下失败提示，扩展项读取异常时保留基础行，缺读不作零处理。没有读取失败也可能错过采样间的短暂动作。可用[格式说明](format-notes.md#原版战役实时采样)和[测试](../../../tests/test_live.py)复核。
 
+**核对版本。** 记录器首次有效采样后生成同名 `.meta.json`，包含原版游戏版本、启动时可取得的 Git 提交、首帧、各方初始资金和实际读到的规则。入口地图只读取一次，记录文件名、SHA-256、建筑数量，并按本地发布清单匹配版本。规则变化会更新该文件。磁盘入口不能证明旧存档内容，若开局资金、脚本或所属方与预期不符，应单列差异。缺失或损坏的版本记录不妨碍读取 `.r2log`。详见[版本识别](../../../ra2map/recording/identity.py)。
+
 **离线回放。** 新版同名 `.r2log` 只保存在本地，含已采集游戏对象的数据及本局引用。默认只看变化与同格停留至少 60 帧的片段，此门槛只用于筛选。第二条命令里的编号和帧区间按第一条的输出替换。只查看旧日志时按测试时间指定文件，避免误选重启后的单帧记录。
 
 ~~~powershell
@@ -119,7 +121,7 @@ python -m ra2map.live_report 新关卡/运行记录/RA2-20261230-224428-794684.r
 2. **出车。** 按所属方和车号连接在造、首次在场、入队和转队。缺车时同时查重工是否完好、是否有在造车、资金和电力。车已在场仍需核对兵种和在队人数。
 3. **接战。** 依次记录满编、抵近入口、首次指向玩家目标和目标血量。比较同一采样内地面队与飞艇是否同场。另查小队消失后 90 帧内目标血量，记录提前结束要注明观察不足。
 
-用 [sortie_report](../../../missions/sortie_report.py) 读取已结束的整关记录。参考图取[协同进攻版](../../snow-echo.md#整局进攻与天启延误)或[驻军独立版](../../snow-echo.md#驻军独立版)项目成品。手动指定本局日志，避免读错记录。
+用 [sortie_report](../../../missions/sortie_report.py) 读取已结束的整关记录。参考图取[协同进攻版](../../snow-echo.md#整局进攻与天启延误)、[驻军独立版](../../snow-echo.md#驻军独立版)或[纵深防守版](../../snow-echo.md#纵深防守版)项目成品。优先用显式 `--variant`，否则按同名版本记录选择，缺少匹配信息时默认 `rich-assault`。手动指定本局日志，避免读错记录。
 
 ~~~powershell
 python -m missions.sortie_report 新关卡/运行记录/RA2-20270101-191746-915907.r2log --variant rich-assault
@@ -224,6 +226,8 @@ $python = '.\.venv\Scripts\python.exe'
 ~~~
 
 [生成流程](../../../missions/pipeline.py) 在临时目录里生成、读回校验和画图，全部完成后[更新内容有变化的文件](../../../ra2map/publication.py)。若替换时发生文件占用等写入错误，会尝试恢复本次已替换的文件。海峡封锁的 `--verify` 还会对比战役和独立试玩入口。试生成和正式导出共用 [checked_generate](../../../missions/pipeline.py)。只改一版时，试放、生成和检查使用同一个版本参数。单元测试覆盖所有版本，无需版本参数。
+
+同批次的地图、独立试玩副本和 PNG 摘要保存在 `manifest.json`。`--verify` 逐一比对已列文件，旧目录没有清单时只做原有校验。单独生成的 `集群推演.png` 等分析图需要另跑对应命令。建筑锚点和历史撒树留位仍用 `PADS`，所有地图读回校验、警戒格排除和重工出口均按 [FOUNDATIONS](../../../ra2map/placement.py) 计算。苏军重工尺寸为 5×3，沿 X 正向离厂时，原始坐标偏移 (+4,+1) 仍在建筑边缘，(+5,+1) 为厂外第一格。
 
 ## 试放苏军建筑
 

@@ -161,7 +161,11 @@ class AssaultTrialTest(TrialTestCase):
         self.assertEqual([v for k,v in force.items() if k.isdigit()],['4,HTNK'])
         self.assertEqual([v for k,v in script.items() if k.isdigit()],['0,1'])
         self.assertFalse(any(n=='HTNK' for _,_,n,_,_ in m.objects))
+        # The fifth factory column is occupied. The next cell is the exit.
         with patch.dict(m.terrain,{(40,50):'TREE06'}):
+            with self.assertRaisesRegex(ValueError,'overlap at NAWEAP'):
+                trial.validator(m,LAB)
+        with patch.dict(m.terrain,{(41,50):'TREE06'}):
             with self.assertRaisesRegex(ValueError,'blocked factory route'):
                 trial.validator(m,LAB)
 

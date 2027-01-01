@@ -251,6 +251,9 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
         self.busy.update(self.deck)
         self.place_objects()
         masks = self.scatter()
+        # Preserve the random stream and remove only decorative trees inside
+        # physical buildings which extend beyond their original scatter pads.
+        self.clear_foundation_trees()
         # Keep the random sequence independent of infill. Pave before LAT transitions.
         for name,u,v in self.outposts:
             self.structure(RED,name,u,v)
@@ -358,6 +361,8 @@ def generate(path, variant):
     mission = variant()
     masks = mission.layout()
     mission.finish_ground(masks)
+    # Map cell tags must follow physical obstacles, never legacy padding.
+    mission.busy = mission.physical_cells()
     mission.triggers_for_mission()
     mission.write(path)
     return mission

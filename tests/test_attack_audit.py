@@ -18,6 +18,7 @@ from missions import sortie_report
 from missions.air_audit import check_air_timing, sync_trial
 from missions.pipeline import checked_generate, verify
 from missions.registry import lookup
+from missions.simulation.orders import times
 from missions.trials import configure
 from missions.validators.common import sections, trigger_tables
 from ra2map.terrain import xy
@@ -225,6 +226,43 @@ class TimingTest(unittest.TestCase):
             self.assertNotEqual(error.exception.code, 0)
             self.assertEqual(errors.getvalue().count('校验失败'), 2)
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+
+class PatrolAuditTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = lookup(1,'rich-defense')
+        with TemporaryDirectory() as tmp:
+            cls.map,_,_ = checked_generate(Path(tmp)/cls.spec.filename,cls.spec.cls)
+
+    def test_alarm_enables_separate_patrol_even_after_direct_reinforcement(self):
+        idle = list(audit.read_orders(self.map,self.spec.cls))
+        patrols = [o for o in idle if o.name.startswith('Perimeter patrol ')]
+        self.assertEqual(len(patrols),6)
+        self.assertTrue(all(not times(o,10000) for o in patrols))
+        orders = list(audit.read_orders(self.map,self.spec.cls,breaches={14:3000,17:3000,24:3600}))
+        by_name = {o.name:o for o in orders}
+        intercept = by_name['Intercept 14']
+        self.assertEqual((intercept.force,list(times(intercept,5000))),(('4,HTNK',),[3000]))
+        patrol = by_name['Perimeter patrol 14']
+        self.assertEqual((patrol.force,list(times(patrol,4080))),(('3,HTNK',),[3540,4080]))
+        self.assertNotIn('Intercept 17',by_name)
+        north = by_name['Perimeter patrol 17']
+        self.assertEqual((north.force,north.first,north.period),(('2,TTNK',),3660,660))
+        dogs = by_name['Perimeter patrol 24']
+        self.assertEqual(dogs.sites,{'NAHAND'})
+        self.assertEqual(audit.budget([dogs],4319,399),({},None))
+        self.assertEqual(audit.budget([dogs],4320,399),({'补防':400},4320))
+        self.assertNotIn(dogs,factory.factories(orders)[dogs.owner])
+
+    def test_readback_reports_correct_queue_and_rejects_inland_shore_loss(self):
+        args = ['1','--variant','rich-defense','--published','--queue','--trips','180','130',
+                '--react-at','3000','--react-line','24','--lab-at','600','--until','4300']
+        with patch.object(audit,'verify_published',return_value=(self.map,[],[])), redirect_stdout(StringIO()) as out:
+            audit.main(args)
+        self.assertIn('Perimeter patrol 24  首单 3720  周期 720  编制 2,DOG',out.getvalue())
+        with redirect_stderr(StringIO()),self.assertRaises(SystemExit):
+            audit.main([*args,'--loss-at','3300'])
 
 
 class CoastalAuditTest(unittest.TestCase):

@@ -6,7 +6,7 @@ from shutil import copyfile
 from ra2map import maplib as ml, render_minimap as rm
 from ra2map.naval import NAVAL, SHIPS
 from ra2map.terrain import xy
-from ra2map.publication import publish_files
+from ra2map.publication import publish_files, verify_manifest, write_manifest
 from missions.validators.common import around, flood, inspect_layout, require, sections, verify_rebuild, verify_settings
 from missions.core import generate
 from missions.validators.orders import verify_orders
@@ -24,6 +24,7 @@ def verify_published(spec):
         entry = spec.out/PLAYTEST_ENTRY
         require(entry.is_file(),f'missing playtest entry: {entry}')
         require(path.read_bytes()==entry.read_bytes(),f'playtest map mismatch: {entry}')
+    verify_manifest(spec.out,spec.cls.number,spec.key,spec.filename,getattr(spec.cls,'case',None))
     return result
 
 
@@ -115,6 +116,7 @@ def publish(spec, *, output=None):
             entry = tmp/PLAYTEST_ENTRY
             entry.parent.mkdir()
             copyfile(path,entry)
+        write_manifest(tmp,spec.cls.number,spec.key,spec.filename,getattr(spec.cls,'case',None))
         publish_files(tmp,folder)
     print(f'{folder} | {len(m.tiles)} tiles, {len(m.objects)} objects, '
           f'{len(m.overlay)-len(spec.cls.deck)} resources, {len(paths)} scripted waves')

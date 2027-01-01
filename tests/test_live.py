@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from ra2map.publication import digest, write_manifest
+from ra2map.recording.identity import identify_entry, metadata_path, read_metadata
 from ra2map import live as l
 from ra2map import live_details as d, live_report, trace
 
@@ -99,6 +101,60 @@ class LiveTest(unittest.TestCase):
         self.data[0x91000] = record(100,{0:l.BUILDING_TYPE,36:'NAFLAK'})
         self.change(0x83000,16,99)
         self.change(0x83000,552,0x95000)
+
+    def test_recording_identity_keeps_entry_distinct_from_observed_rules(self):
+        self.expanded()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game,logs = root/'installed',root/'logs'
+            game.mkdir()
+            logs.mkdir()
+            entry = game/'ALL01T.MAP'
+            entry.write_bytes(b'[Basic]\nName=Example\n[Structures]\n0=French House,GTGCAN,256\n')
+            write_manifest(game,1,'rich-defense',entry.name)
+            self.assertIsNone(identify_entry(game,'../ALL01T.MAP',root))
+            logger = l.Recorder(logs,game=game,revision='abc')
+            try:
+                snapshot,extra = l.capture(self.detailed)
+                logger.record(snapshot,extra)
+                path = Path(logger.file.name).with_suffix('.r2log')
+                info = read_metadata(path)
+                self.assertEqual(info['recorder_commit'],'abc')
+                self.assertEqual(info['first_frame'],150)
+                self.assertEqual(info['entry']['variant'],'rich-defense')
+                self.assertEqual(info['entry']['sha256'],digest(entry))
+                self.assertEqual(info['entry']['structures'],{'GTGCAN':1})
+                self.assertFalse(info['entry_is_evidence_of_loaded_save'])
+                self.assertTrue(extra.rules)
+                self.assertEqual(info['observed_rules'],extra.rules)
+                entry.write_bytes(b'changed after startup')
+                self.change(l.FRAME,0,151)
+                snapshot,extra = l.capture(self.detailed)
+                extra.rules['later'] = 'new rule'
+                logger.record(snapshot,extra)
+                updated = read_metadata(path)
+                self.assertEqual(updated['entry'],info['entry'])
+                self.assertEqual(updated['observed_rules']['later'],'new rule')
+            finally:
+                logger.close()
+            metadata_path(path).write_text('{',encoding='utf8')
+            self.assertEqual(read_metadata(path),{})
+            metadata_path(path).unlink()
+            self.assertEqual(read_metadata(path),{})
+            self.assertEqual(len(list(live_report.replay(path))),2)
+
+    def test_metadata_error_does_not_interrupt_recording(self):
+        self.expanded()
+        with tempfile.TemporaryDirectory() as tmp:
+            logger = l.Recorder(Path(tmp))
+            try:
+                with patch.object(l,'save_metadata',side_effect=OSError('simulated')):
+                    status = logger.record(*l.capture(self.detailed))
+                self.assertIn('版本记录失败',status)
+                path = Path(logger.file.name).with_suffix('.r2log')
+            finally:
+                logger.close()
+            self.assertEqual(len(list(live_report.replay(path))),1)
 
     def test_single_eagle_and_flak_target_survive_replay(self):
         self.single_eagle()

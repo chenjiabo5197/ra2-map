@@ -23,6 +23,7 @@ Thumbs.db
 *.yrm
 *.sav
 *.r2log
+RA2-*.meta.json
 *.except.txt
 *.png
 /新关卡/

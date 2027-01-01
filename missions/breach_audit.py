@@ -9,13 +9,14 @@ from itertools import combinations
 
 from ra2map.render_minimap import center
 from ra2map.terrain import uv, xy
-from .combat_audit import (AA, HP, LANES, AirModel, approaches, front, lane,
+from .simulation.air import (AA, HP, LANES, AirModel, approaches, front, lane,
                            network, screen, through, weapon, windows)
-from .defense_audit import AIR, GROUND, LOAD, power
-from .factory_audit import COST, report_budget
+from .simulation.defense import AIR, GROUND, LOAD, power
+from .simulation.economy import COST
+from .factory_audit import report_budget
 from .levels.rich_start import EAST, FRANCE, NORTH, WEST, RichStart
 from .pipeline import verify_published
-from .prism_audit import Corridor, GroundModel
+from .simulation.ground import Corridor, GroundModel
 from .registry import lookup
 from .validators.common import sections
 

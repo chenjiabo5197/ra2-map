@@ -39,6 +39,15 @@ def variants():
         yield from group.values()
 
 
+def bay_keys(base=RichStart):
+    """Registered South Bay editions sharing the requested set of mechanics."""
+    return tuple(k for k,spec in MISSIONS[1].items() if issubclass(spec.cls,base))
+
+
+def coordinated_keys():
+    return bay_keys(RichAssault)
+
+
 def lookup(number, key='default'):
     if number==1 and key=='default':
         key = 'large'

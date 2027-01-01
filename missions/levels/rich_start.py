@@ -1,5 +1,5 @@
 """South Bay with four independent economies and overlapping artillery batteries."""
-from ra2map.placement import FOUNDATIONS, PADS, anchor
+from ra2map.placement import FOUNDATIONS, anchor
 from ra2map.terrain import box, xy
 from missions.levels.bay_defenses import (AIR_SCREEN, CORE, CRUISERS, FORTIFICATIONS, FRENCH_BASE,
                                          FRENCH_GUARDS, FRENCH_MINERS, POSTS, RESERVES)
@@ -7,7 +7,7 @@ from missions.mechanics.defense import Garrison
 from missions.mechanics.economy import DepotGroup, rebuild_nodes
 from missions.levels.grand_bay import GrandBay
 from missions.mechanics.production import Assault, Production
-from missions.settings import GRAY, OUTPUT_ROOT, RED
+from missions.settings import OUTPUT_ROOT, RED
 
 OUT = OUTPUT_ROOT / 'AI富资金版'
 RICH = 2_000  # Credits are stored in hundreds, per independent AI house.
@@ -35,13 +35,9 @@ class RichStart(GrandBay):
     reactor_rules = GrandBay.reactor_rules+'\nPrerequisite=NACNST'
     oil_targets = {}
     scripted_miners = False
-    outposts = [('NAWEAP',128,44) if site==('NAWEAP',128,45) else site
-                for site in GrandBay.outposts] + [('NACNST',35,47),('NACNST',139,41)]
-    # Keep the full hospital and outpost footprints off the convoy routes.
-    late_neutral = {('CATHOSP',56,58):(56,57), ('CAOUTP',81,86):(81,91)}
-    strict_foundations = True
+    outposts = GrandBay.outposts + [('NACNST',35,47),('NACNST',139,41)]
     # Keep village footprints, reserving CAFARM01 exclusively for northern silos.
-    neutral = [('CAHSE02' if (u,v)==(116,44) else 'CAHSE03' if n=='CAFARM01' else n,u,v)
+    neutral = [('CAHSE03' if n=='CAFARM01' else n,u,v)
                for n,u,v in GrandBay.neutral
                if n!='CAOILD' or (u,v) not in GrandBay.oil_targets.values()]
     # Rally site and starting miner coordinates. Tag the miners, not the ground.
@@ -106,9 +102,6 @@ class RichStart(GrandBay):
 
     def __init__(self):
         super().__init__()
-        self.neutral = [site for site in self.neutral if site not in self.late_neutral]
-        for name,u,v in self.late_neutral:
-            self.protected.update(box(*anchor(name,u,v,self.width),*PADS[name]))
         # Preserve the original scatter sequence without placing northern oil.
         for site in GrandBay.oil_targets.values():
             self.protected.update(box(*xy(*site,self.width),2,2))
@@ -136,16 +129,9 @@ class RichStart(GrandBay):
 
     def layout(self):
         masks = super().layout()
-        for (name,_,_),site in self.late_neutral.items():
-            self.structure(GRAY,name,*site)
         # Infill after the original mines, trees and troops, preserving the player side.
         self.place_sites(self.additional_sites())
-        # Alarm lines need the physical footprint in both directions. A spare
-        # pad cell skipped here would be an untagged route past the sentries.
-        self.busy = set(self.deck)
-        for row in (*self.buildings,*self.units,*self.troops):
-            _,name,_,x,y,*_ = row.split(',')
-            self.busy.update(box(int(x),int(y),*FOUNDATIONS.get(name,(1,1))))
+        self.busy = self.physical_cells()
         self.placement_sizes = FOUNDATIONS
         self.place_sites(self.infill_sites())
         return masks

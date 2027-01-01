@@ -6,13 +6,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ra2map.terrain import uv, xy
-from .attack_audit import overlaps, read_orders, trial
+from .attack_audit import trial
+from .simulation.orders import read_orders
+from .simulation.timing import overlaps
 from .breach_audit import Airspace, Battle, EAST_SHIPS, Grid, HIT
-from .combat_audit import HP, LANES, through
-from .factory_audit import factories, pressure, shift_starts
+from .simulation.air import HP, LANES, through
+from .simulation.factories import factories, pressure, shift_starts
 from .levels.rich_start import EAST, FRANCE, NORTH, WEST, RichStart
 from .pipeline import checked_generate, verify_published
-from .prism_audit import Corridor
+from .simulation.ground import Corridor
 from .registry import lookup
 from .screen_audit import holdout
 
@@ -110,7 +112,7 @@ def packed(base):
 
 def compare(base):
     """Use only the last, unselected route set to compare the three layouts."""
-    from .rendering.rich_start import candidate_chart
+    from .rendering.combat import candidate_chart
     from .settings import OUTPUT_ROOT
     rows = []
     for version in range(3):

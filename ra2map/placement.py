@@ -31,6 +31,11 @@ def anchor(name,u,v,width):
     return x-(w-1)//2,y-(h-1)//2
 
 
+def factory_exit(x,y):
+    """First clear tile past the east edge of a Soviet vehicle factory."""
+    return x+FOUNDATIONS['NAWEAP'][0],y+1
+
+
 class Placement:
     placement_sizes = PADS
 
@@ -72,6 +77,19 @@ class Placement:
                 t = self.tiles.get(p)
                 if t and not t['index'] and not t['level'] and p not in self.ore and p not in self.trees:
                     self.set_tile(p,734)
+
+    def physical_cells(self):
+        cells = set(self.deck)
+        for row in (*self.buildings,*self.units,*self.troops):
+            _,name,_,x,y,*_ = row.split(',')
+            cells.update(box(int(x),int(y),*FOUNDATIONS.get(name,(1,1))))
+        return cells
+
+    def clear_foundation_trees(self):
+        for row in self.buildings:
+            _,name,_,x,y,*_ = row.split(',')
+            for p in box(int(x),int(y),*FOUNDATIONS[name]):
+                self.trees.pop(p,None)
 
     def unit_cell(self,name,p):
         if name in SHIPS:

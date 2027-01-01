@@ -12,6 +12,7 @@ from . import air_tracking, trace
 from .live_details import BUILDING_TYPE, FACTORY, UNIT_TYPE, Evidence, label, number, ore_slots, vector
 from .naval import SHIPS, YARDS
 from .ra2process import CampaignProcess, game_image
+from .recording.identity import begin_run, recorder_revision, save_metadata
 
 OUTPUT = Path(__file__).resolve().parents[1] / '新关卡' / '运行记录'
 MODE, FRAME, PLAYER, SCENARIO = 0xA3D298, 0xA40D2C, 0xA35DB4, 0xA3D290
@@ -270,7 +271,11 @@ def capture(read):
 
 class Recorder:
     """Keep one file per run, including zeros after a side loses its last asset."""
-    def __init__(self, directory):
+    def __init__(self, directory, *, game=None, revision=None):
+        self.game = game
+        self.revision = revision
+        self.metadata = None
+        self.metadata_error = ""
         self.directory = directory
         self.file = None
         self.events = None
@@ -298,6 +303,8 @@ class Recorder:
         if self.events:
             self.events.close()
         self.events = None
+        self.metadata = None
+        self.metadata_error = ""
         self.seen.clear()
         self.file = self.previous = None
         self.active.clear()
@@ -392,8 +399,17 @@ class Recorder:
             self.writer.writerow(COLUMNS)
         if self.failed:
             print(f'第{frame}帧  读取恢复，期间失败 {self.failed} 次', file=self.events)
+        changed = evidence and any(self.rules.get(k)!=v for k,v in evidence.rules.items())
         if evidence:
             self.save_details(now, frame, evidence)
+        if not self.metadata_error and (self.metadata is None or changed):
+            try:
+                if self.metadata is None:
+                    self.metadata = begin_run(self.game,self.directory.parent,self.revision,snapshot)
+                save_metadata(self.file.name,self.metadata,self.rules)
+            except (OSError,ValueError) as exc:
+                self.metadata_error = f'版本记录失败 {exc}'
+                print(self.metadata_error,file=self.events,flush=True)
         gap = frame - self.previous[0] if self.previous else ''
         for side in sides:
             if side.name in self.active:
@@ -435,11 +451,11 @@ class Recorder:
         if self.archive:
             size = self.file.tell() + self.events.tell() + self.archive.file.tell()
             state += f'  本段共 {size/1048576:.2f} MiB'
-        return '  '.join(s for s in (state, self.warning, ' / '.join(sorted(self.errors))) if s)
+        return '  '.join(s for s in (state, self.warning, self.metadata_error, ' / '.join(sorted(self.errors))) if s)
 
 
 def watch(image, directory):
-    recorder = Recorder(directory)
+    recorder = Recorder(directory,game=image.parent if image else None,revision=recorder_revision())
     process = None
     state = directory / '状态.txt'
     last = 0

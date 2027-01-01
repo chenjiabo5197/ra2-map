@@ -191,7 +191,7 @@ class GarrisonTrialTest(TrialTestCase):
         starts = {m.wp[wp] for _,wp,_,_ in trial.reserve_orders()}
         for p in starts:
             self.assertIn(m.wp[1],flood(free-(starts-{p}),p))
-        for exit_cell in ((40,50),(46,56)):
+        for exit_cell in ((41,50),(47,56)):
             self.assertIn(m.wp[9],flood(free-trial.deck.keys(),exit_cell))
             self.assertIn(m.wp[19],flood(free-set(box(39,62,3,3)),exit_cell))
 
@@ -254,7 +254,7 @@ class GarrisonTrialTest(TrialTestCase):
         for lost,standing in [(24,25),(25,24)]:
             x,y = m.wp[standing]
             clear = (free | {m.wp[lost]})-trial.deck.keys()-set(box(x-1,y-1,3,3))
-            self.assertIn(m.wp[lost],flood(clear,(40,50)))
+            self.assertIn(m.wp[lost],flood(clear,(41,50)))
 
     def test_guard8mine_changes_only_two_area_guard_positions(self):
         control,trial = configure('guard8'),configure('guard8mine')
@@ -275,7 +275,7 @@ class GarrisonTrialTest(TrialTestCase):
         clear = layout.land-layout.occupied-trial.deck.keys()
         # The raiders passed along this column in guard8. Leave it open to both sides.
         self.assertTrue({(48,y) for y in range(48,61)}<=flood(clear,m.wp[1]))
-        self.assertIn((48,46),flood(clear,(40,50)))
+        self.assertIn((48,46),flood(clear,(41,50)))
 
     def test_guard8_rejects_staggered_raids_weaker_intercept_and_recruitable_rear(self):
         trial = configure('guard8')
@@ -320,8 +320,8 @@ class GarrisonTrialTest(TrialTestCase):
         self.assertEqual(op,('4','1',team,'0','0','0','0','Z'))
         layout = inspect_layout(m,sec,trial)
         moves = layout.land-layout.occupied
-        self.assertIn(m.wp[25],flood(moves-trial.deck.keys(),(40,50)))
-        self.assertIn(m.wp[19],flood(moves-set(box(43,64,3,3)),(40,50)))
+        self.assertIn(m.wp[25],flood(moves-trial.deck.keys(),(41,50)))
+        self.assertIn(m.wp[19],flood(moves-set(box(43,64,3,3)),(41,50)))
 
     def test_bridgepost_rejects_preplaced_armor_or_changes_to_the_factory_order(self):
         trial = configure('bridgepost')
@@ -374,8 +374,8 @@ class GarrisonTrialTest(TrialTestCase):
                                    ['3,3','3,1','3,3','3,1','3,3','5,1'])
         layout = inspect_layout(m,sec,trial)
         moves = layout.land-layout.occupied
-        self.assertIn(m.wp[25],flood((moves | {m.wp[25]})-trial.deck.keys(),(40,50)))
-        self.assertIn(m.wp[19],flood(moves-set(box(43,64,3,3)),(40,50)))
+        self.assertIn(m.wp[25],flood((moves | {m.wp[25]})-trial.deck.keys(),(41,50)))
+        self.assertIn(m.wp[19],flood(moves-set(box(43,64,3,3)),(41,50)))
 
     def test_bridgeloss_rejects_wrong_tags_repeat_timer_and_direct_reinforcement(self):
         trial = configure('bridgeloss')

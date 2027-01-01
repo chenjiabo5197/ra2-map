@@ -209,7 +209,6 @@ def inspect_layout(m,sec,cls):
         land.update(cls.deck)
         sea.difference_update(cls.deck)
     occupied = set()
-    footprints = FOUNDATIONS if getattr(cls,'strict_foundations',False) else PADS
     verify_foundations(m.objects)
     blocked = m.overlay.keys() | m.terrain.keys()
     buildings,units = [],[]
@@ -217,7 +216,7 @@ def inspect_layout(m,sec,cls):
     for kind,house,name,p,row in m.objects:
         require(house in sec('Houses').values(),f'unknown house {house}')
         building = kind=='Structures'
-        cells = set(box(*p,*footprints[name])) if building else {p}
+        cells = set(box(*p,*FOUNDATIONS[name])) if building else {p}
         require(cells.isdisjoint(occupied) and cells.isdisjoint(blocked),f'overlap at {name} {p}')
         area = sea if name in NAVAL else land
         require(cells<=area,f'invalid surface for {name} {p}')
@@ -241,6 +240,6 @@ def inspect_layout(m,sec,cls):
             x,y = p
             require((set(box(x-2,y-2,8,8))-cells)<=sea-occupied,'blocked shipyard exit')
         if name in ('NAWEAP','NAHAND','NAREFN','GAWEAP','GAPILE','GAREFN'):
-            w,h = footprints[name]
+            w,h = FOUNDATIONS[name]
             require(len(set(box(p[0],p[1]+h,w,1)) & (land-occupied))>=2,f'blocked exit {name}')
     return Layout(coords,flat,land,sea,occupied,objects,buildings,units)

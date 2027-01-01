@@ -1,6 +1,7 @@
 """Snow Echo, Allied mission 01: defend South Bay and capture the Soviet lab."""
 import math
 
+from ra2map.placement import PADS, anchor
 from ra2map.terrain import box, uv, xy
 from missions.core import Campaign
 from missions.settings import BLUE, GRAY, LEGACY_HEADER, OUTPUT_ROOT, RED
@@ -130,7 +131,7 @@ class GrandBay(Campaign):
         ('NAREFN',25,53),('NAWEAP',41,48),('NADEPT',37,43),('NARADR',29,44),
         ('NAHAND',46,55),('NAFLAK',43,52),('NALASR',23,55),('NALASR',34,41),('NAFLAK',37,61),
         # East bank: a workshop behind the garrison and barracks towards the junction.
-        ('NAREFN',144,41),('NAWEAP',128,45),('NADEPT',134,38),('NAHAND',140,49),
+        ('NAREFN',144,41),('NAWEAP',128,44),('NADEPT',134,38),('NAHAND',140,49),
         ('NAHAND',129,57),('NAFLAK',128,51),('NALASR',130,42),('NALASR',147,54),('NAFLAK',139,58),
         # Northern headquarters and gem refinery. Keep the three reactors as sole suppliers.
         ('NAREFN',91,23),('NAWEAP',69,19),('NAHAND',68,26),('NACNST',83,13),
@@ -156,6 +157,8 @@ class GrandBay(Campaign):
                (74,26),(81,17),(46,69),(128,70),(91,27)]
     dogs = [(86,49),(94,47),(137,52),(32,55),(78,24)]
 
+    # Reserve the original pads during scatter, then clear the road and convoy.
+    late_neutral = {('CATHOSP',56,58):(56,57), ('CAOUTP',81,86):(81,91)}
     neutral = [
         # Southern industrial basin and satellite settlements.
         ('CAOILD',66,145),('CAOILD',32,152),('CAOILD',130,146),
@@ -173,7 +176,7 @@ class GrandBay(Campaign):
         ('CATHOSP',56,58),('CATHOSP',109,63),('CAOUTP',81,86),
         ('CAOILD',21,57),('CAOILD',151,54),('CAOILD',100,26),
         ('CAHSE04',49,47),('CAHSE01',52,50),('CAFARM01',52,44),
-        ('CAHSE03',116,44),('CAHSE02',122,46),('CAFARM01',118,39),
+        ('CAHSE02',116,44),('CAHSE02',122,46),('CAFARM01',118,39),
         ('CAHSE02',66,32),('CAHSE04',63,29),('CAHSE01',107,35),
     ]
     deposits = [
@@ -208,6 +211,9 @@ class GrandBay(Campaign):
 
     def __init__(self):
         super().__init__()
+        self.neutral = [site for site in self.neutral if site not in self.late_neutral]
+        for name,u,v in self.late_neutral:
+            self.protected.update(box(*anchor(name,u,v,self.width),*PADS[name]))
         # The rallies are fitted to existing clearings after the original random layout.
         self.points = {**self.points,**self.rallies,**self.oil_targets}
         # Hold two large contiguous plots for the player, and clear the rally corridor.
@@ -246,6 +252,8 @@ class GrandBay(Campaign):
         for i,(u,v) in enumerate(self.sentries):
             self.unit(RED,'FLAKT' if i%2 else 'E2',u,v,foot=True,recruitment=self.sentry_recruitment)
         self.production.place_depots(self)
+        for (name,_,_),site in self.late_neutral.items():
+            self.structure(GRAY,name,*site)
         return masks
 
     def tree_zone(self,u,v):

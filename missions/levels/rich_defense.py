@@ -65,7 +65,7 @@ class RichDefense(RichAssault):
 
     @classmethod
     def validator(cls,m,spec):
-        from missions.defense_audit import power
+        from missions.simulation.defense import power
         result = super().validator(m,spec)
         for country,load,total in power(m,cls):
             require(total-load>(0 if country==FRANCE else 2000),f'no spare power in {country}')
