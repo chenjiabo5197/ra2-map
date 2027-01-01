@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image, ImageColor, ImageDraw
 from . import maplib as ml
 from .naval import SHIPS
+from .placement import FOUNDATIONS
 
 PALETTE = dict(snow='#dbe6ea', ground='#adbc93', grass='#97b9ae', rock='#9eafbc',
                cliff='#596c7b', ramp='#afbdca', road='#798897', concrete='#a2b1bf',
@@ -15,14 +16,7 @@ HOUSES = dict(Alliance='#0075c8', Americans='#1577c4', Russians='#d23532',
               British='#2e9589', French='#3da2d3', Germans='#68902e', Africans='#ec6c23')
 TECH = {'CAOILD','CAOUTP','CATHOSP','CAAIRP'}
 DEFENSE = {'GAPILL','NALASR','NAFLAK','TESLA','NASAM','ATESLA','GTGCAN'}
-FOOTPRINT = {'GAYARD':(4,4),'NAYARD':(4,4),
-             'GACNST':(4,4),'GAPOWR':(2,2),'GAREFN':(4,3),'GAPILE':(2,3),
-             'GAAIRC':(4,3),
-             'NANRCT':(4,4),'NATECH':(3,3),'NARADR':(2,2),'NAHAND':(2,2),
-             'NAWEAP':(3,4),'CAOILD':(2,2),'CAOUTP':(3,3),'CATHOSP':(3,3),
-             'NACNST':(4,4),'NAREFN':(4,3),'NADEPT':(3,3),'GATECH':(3,3),
-             'GAWEAP':(3,4),'NAPOWR':(2,2),'CAAIRP':(4,3),'CAFARM01':(3,3),'CAFARM02':(1,1),
-             **{f'CAHSE0{n}':(2,2) for n in range(1,5)}}
+FOOTPRINT = {**FOUNDATIONS,'GATECH':(3,3)}
 
 
 def color(house):

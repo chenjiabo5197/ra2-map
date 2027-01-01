@@ -2,27 +2,46 @@
 from .terrain import box, uv, xy
 from .naval import SHIPS, YARDS, open_water
 
-# Conservative placement bounds for buildings and the refinery/war factory exits.
-FOUNDATIONS = {'GAYARD':(4,4),'NAYARD':(4,4),
+# Layout pads also define how legacy UV coordinates map to the upper left
+# corner. Do not use these estimates alone to determine physical occupancy.
+PADS = {'GAYARD':(4,4),'NAYARD':(4,4),
                'GACNST':(4,4),'GAPOWR':(2,2),'GAREFN':(4,4),'GAPILE':(2,3),'GAPILL':(1,1),
                'NACNST':(4,4),'NADEPT':(4,4),'NAREFN':(4,4),
-               'NANRCT':(4,4),'NATECH':(3,3),'NARADR':(2,2),'NAHAND':(3,3),'NAWEAP':(4,4),
+               'NANRCT':(4,4),'NAPOWR':(2,2),'NATECH':(3,3),'NARADR':(2,2),'NAHAND':(3,3),'NAWEAP':(4,4),
                'NAFLAK':(1,1),'NALASR':(1,1),'TESLA':(1,1),'CAOILD':(2,2),'CAOUTP':(3,3),
                'CATHOSP':(3,3),'CAAIRP':(5,4),'CAFARM01':(3,3),
-               'GAWEAP':(4,5),'ATESLA':(1,1),'GAAIRC':(4,4),'NASAM':(2,2),'CAFARM02':(1,1),
+               'GAWEAP':(4,5),'ATESLA':(1,1),'GAAIRC':(4,4),'NASAM':(2,2),'GTGCAN':(2,2),'CAFARM02':(1,1),
                **{f'CAHSE0{n}':(3,3) for n in range(1,5)}}
+
+# Stock RA2 1.006 art.ini Foundation, after resolving rules.ini Image aliases.
+# Coordinates are raw X,Y. NASAM occupies one cell, even though we reserve four.
+FOUNDATIONS = {
+    **PADS,
+    'GAREFN':(4,3), 'GAPILE':(3,2), 'NADEPT':(4,3), 'NAREFN':(4,3),
+    'NAPOWR':(3,2), 'NAHAND':(2,2), 'NAWEAP':(5,3), 'CAOUTP':(4,3),
+    'CATHOSP':(6,4), 'CAAIRP':(3,3), 'CAFARM01':(2,2), 'GAWEAP':(5,3),
+    'GAAIRC':(3,2), 'NASAM':(1,1), 'CAHSE01':(3,2), 'CAHSE02':(3,2),
+    'CAHSE03':(3,4), 'CAHSE04':(3,2),
+}
+
+
+def anchor(name,u,v,width):
+    w,h = PADS[name]
+    x,y = xy(u,v,width)
+    return x-(w-1)//2,y-(h-1)//2
 
 
 class Placement:
+    placement_sizes = PADS
+
     def available(self, p):
         t = self.tiles.get(p)
         return (t and t['level']==0 and t['index'] in (0,293,294,734,298,299,300,301,302,303,305,306)
                 and p not in self.busy)
 
     def foundation(self, name, u, v):
-        w,h = FOUNDATIONS[name]
-        x,y = xy(u,v,self.width)
-        x,y = x-(w-1)//2,y-(h-1)//2
+        w,h = self.placement_sizes[name]
+        x,y = anchor(name,u,v,self.width)
         left,top,width,height = self.local
         for p in box(x,y,w,h):
             a,b = uv(p,self.width)

@@ -36,6 +36,15 @@ class CampaignStatsTest(unittest.TestCase):
         self.assertEqual(r['重工方最高Credits原值'], 200)
         self.assertEqual(r['重工方NodeCount合计'], 0)
 
+    def test_fixed_defenses_exclude_transfers_walls_and_factories(self):
+        self.m.objects.extend(('Structures', side+' House', name, None, [])
+                              for side in ('Red', 'Green', 'Blue', 'Neutral')
+                              for name in ('NAWALL', 'GAPILL', 'GTGCAN', 'NALASR',
+                                           'TESLA', 'ATESLA', 'NASAM', 'NAFLAK'))
+        result = measure(self.m)
+        self.assertEqual(result['对地固定防御'], 5)
+        self.assertEqual(result['防空炮及爱国者'], 2)
+
     def test_count_triggers_once_by_team_owner(self):
         r = measure(self.m)
         self.assertEqual(r['非友军调兵触发'], 2)
