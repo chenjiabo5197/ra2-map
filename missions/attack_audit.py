@@ -247,7 +247,7 @@ def report(spec, *, published=False, lab_at=None, window=0, routes=False, lead=N
             print(f'假设在 {react_at} 首次越过{where}，越线优先。即时拦截和反扑单列为支援。')
             for o in orders:
                 if o.name.startswith('Perimeter patrol ') and o.first is not None:
-                    print(f'  {o.name}  首单 {o.first}  周期 {o.period}  编制 {" / ".join(o.force)}')
+                    print(f'  {o.name}  单次 {o.first}  编制 {" / ".join(o.force)}')
                 if o.stop is not None or o.name.endswith(' follow'):
                     stop = o.stop if o.stop is not None else '—'
                     print(f'  {o.name}  首单 {o.first}  周期 {o.period}  停止 {stop}')

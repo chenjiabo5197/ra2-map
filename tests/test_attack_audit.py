@@ -64,6 +64,23 @@ class TimingTest(unittest.TestCase):
         self.assertIn('跳过先后比较',result.getvalue())
         self.assertIn('早 31 帧',result.getvalue())
 
+    def test_building_damage_only_counts_adjacent_observations_of_the_same_id(self):
+        from missions.analysis.sorties import BuildingDamage, summarize
+        damage = BuildingDamage()
+        damage.observe(1,[('Tower#1',600),('Plant#2',750)])
+        damage.observe(4,[('Tower#1',450),('Plant#2',0)])
+        damage.observe(8,[('Tower#1',600),('Plant#2',350)])
+        damage.observe(9,[('Tower#1',500),('Plant#3',100)])
+        damage.observe(10,[])
+        damage.observe(11,[('Tower#1',200)])
+        self.assertEqual(damage.drops,{'Tower#1':(4,9,450)})
+        runs = [sortie_report.Sortie('West armor',1,full=3,near={4,5},target=(3,'Tower#1')),
+                sortie_report.Sortie('West armor',8)]
+        with redirect_stdout(StringIO()) as result:
+            summarize(runs,damage)
+        self.assertIn('West armor 2 1 1 1',result.getvalue())
+        self.assertIn('Tower#1 4 9 450 200',result.getvalue())
+
     def test_exclusive_stop_closes_only_not_yet_requested_teams(self):
         stopped = replace(ARMOR,stop=420)
         once = replace(ARMOR,first=420,period=None)
@@ -235,6 +252,24 @@ class PatrolAuditTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             cls.map,_,_ = checked_generate(Path(tmp)/cls.spec.filename,cls.spec.cls)
 
+    def test_no_surviving_defenders_can_trigger_an_infinite_queue(self):
+        cls = self.spec.cls
+        breaches = {wp:0 for wp in cls.perimeter_patrols}
+        orders = list(audit.read_orders(self.map,cls,600,breaches=breaches))
+        guards = [o for o in orders if o.role=='补防']
+        self.assertEqual(len(guards),33)
+        self.assertTrue(all(o.period is None for o in guards))
+        self.assertEqual(sum(o.first is None for o in guards),9)
+        def slots(o):
+            return sum(int(row.split(',')[0]) for row in o.force)
+        self.assertEqual(sum(map(slots,guards)),131)
+        for horizon in (8000,16000,32000):
+            self.assertEqual(sum(len(times(o,horizon))*slots(o) for o in guards),95)
+        self.assertEqual(len({o.script[0] for o in guards}),33)
+        self.assertEqual(sum(o.force==('4,E2','2,FLAKT') for o in guards),12)
+        self.assertTrue(all(any(o.name==name and o.period for o in orders)
+                            for name in ('West armor','East armor','North heavy','North air')))
+
     def test_alarm_enables_separate_patrol_even_after_direct_reinforcement(self):
         idle = list(audit.read_orders(self.map,self.spec.cls))
         patrols = [o for o in idle if o.name.startswith('Perimeter patrol ')]
@@ -245,14 +280,14 @@ class PatrolAuditTest(unittest.TestCase):
         intercept = by_name['Intercept 14']
         self.assertEqual((intercept.force,list(times(intercept,5000))),(('4,HTNK',),[3000]))
         patrol = by_name['Perimeter patrol 14']
-        self.assertEqual((patrol.force,list(times(patrol,4080))),(('3,HTNK',),[3540,4080]))
+        self.assertEqual((patrol.force,list(times(patrol,32000))),(('3,HTNK',),[3180]))
         self.assertNotIn('Intercept 17',by_name)
         north = by_name['Perimeter patrol 17']
-        self.assertEqual((north.force,north.first,north.period),(('2,TTNK',),3660,660))
+        self.assertEqual((north.force,north.first,north.period),(('2,TTNK',),3220,None))
         dogs = by_name['Perimeter patrol 24']
         self.assertEqual(dogs.sites,{'NAHAND'})
-        self.assertEqual(audit.budget([dogs],4319,399),({},None))
-        self.assertEqual(audit.budget([dogs],4320,399),({'补防':400},4320))
+        self.assertEqual(audit.budget([dogs],3839,399),({},None))
+        self.assertEqual(audit.budget([dogs],3840,399),({'补防':400},3840))
         self.assertNotIn(dogs,factory.factories(orders)[dogs.owner])
 
     def test_readback_reports_correct_queue_and_rejects_inland_shore_loss(self):
@@ -260,7 +295,7 @@ class PatrolAuditTest(unittest.TestCase):
                 '--react-at','3000','--react-line','24','--lab-at','600','--until','4300']
         with patch.object(audit,'verify_published',return_value=(self.map,[],[])), redirect_stdout(StringIO()) as out:
             audit.main(args)
-        self.assertIn('Perimeter patrol 24  首单 3720  周期 720  编制 2,DOG',out.getvalue())
+        self.assertIn('Perimeter patrol 24  单次 3240  编制 2,DOG',out.getvalue())
         with redirect_stderr(StringIO()),self.assertRaises(SystemExit):
             audit.main([*args,'--loss-at','3300'])
 

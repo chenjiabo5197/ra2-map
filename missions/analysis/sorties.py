@@ -12,6 +12,7 @@ from missions.validators.common import require, sections
 
 CHECKS = {
     ('Russians','APOC'): ('北岭天启',('Heavy follow 1','Heavy follow 2')),
+    ('Arabs','HTK'): ('西岸护航',('West escort','West escort')),
     ('Confederation','HTK'): ('东岸护航',('East escort','East escort')),
 }
 
@@ -135,9 +136,46 @@ def readiness(sorties, products):
             print(f'  第一队满编比第二队首见{"早" if delta>0 else "晚"} {abs(delta)} 帧。')
 
 
+class BuildingDamage:
+    """Adjacent positive HP observations only. A disappearance does not identify a kill."""
+    def __init__(self):
+        self.previous = {}
+        self.drops = {}
+
+    def observe(self, frame, buildings):
+        current = {key:hp for key,hp in buildings if hp>0}
+        for key,hp in current.items():
+            if hp < self.previous.get(key,hp):
+                first,_,low = self.drops.get(key,(frame,frame,hp))
+                self.drops[key] = first,frame,min(low,hp)
+        self.previous = current
+
+
+def player_buildings(row, detail, player):
+    for address,label in detail.objects.items():
+        obj = row.records.get((address,1056))
+        if obj and number(obj,436)==player and live.cell(obj):
+            yield label.partition('(')[0],number(obj,108)
+
+
+def summarize(sorties, buildings):
+    groups = defaultdict(list)
+    for s in sorties:
+        groups[s.name].append(s)
+    print('进攻队  首见实例数  满编数  抵近数  有玩家目标数')
+    for name,group in groups.items():
+        print(name,len(group),sum(s.full is not None for s in group),
+              sum(bool(s.near) for s in group),sum(s.target is not None for s in group))
+    print('玩家建筑  首次掉血帧  最后掉血帧  掉血后最低生命  末帧生命')
+    for label,values in buildings.drops.items():
+        print(label,*values,buildings.previous.get(label,'未见'))
+    print('只比较相邻采样仍在场的同号建筑。未归因于特定队伍，可能遗漏瞬毁或采样间修复。')
+
+
 def report(path, spec, radius=8):
     m = Map(spec.out/spec.filename)
     tracker = None
+    damage = BuildingDamage()
     stations = {(spec.cls.owner_at(RED,u),kind,xy(u,v,m.w))
                 for kind,u,v in (*spec.cls.armor,*spec.cls.reserve_armor)}
     original,assigned,products = {},{},{}
@@ -153,6 +191,7 @@ def report(path, spec, radius=8):
         last = frame
         failures += row.failed
         partial += bool(detail.errors)
+        damage.observe(frame,player_buildings(row,detail,player))
         houses = {s.owner:s.name.removesuffix(' House') for s in sides}
         for side in sides:
             for _,kind,_ in side.in_progress.values():
@@ -184,6 +223,7 @@ def report(path, spec, radius=8):
         print(s.name,s.first,s.peak,s.full or '—',min(s.near,default='—'),s.target or '—')
     print(f'首样本原位匹配 {len(original)}/{len(stations)} 辆驻军，可识别的同方小队引用',assigned or '未见')
     readiness(tracker.sorties,products)
+    summarize(tracker.sorties,damage)
     print('空地同次采样抵近入口，仅按在队成员统计，不代表命中。')
     for air in tracker.sorties:
         if air.name=='North air':

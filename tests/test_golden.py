@@ -19,7 +19,7 @@ GOLDEN = {
     1: {
         'rich-start': ('1de71487ecd469d81885e80b7c34b0f13504a73190c94463bc65008c38bd60ef',630673),
         'rich-assault': ('587cf498d619a161ad9a1bfe503a2d7399c1a0fe6c9d042227bfaea478e600b3',637202),
-        'rich-defense': ('6affc97618b7ef8c9ed9c1cf081cc7c393efab43f602d981ce32baa8b1401c01',658295),
+        'rich-defense': ('30e56bf7e25e197ccfa78389fd23270c7c2865e30856a6b3aba323228dc8f78f',687074),
         'rich-sortie': ('b2c5ccade50748b6992ee888a526d191f3f0af3a9b2a34960746ca61470801fe',637201),
         'large': ('9a2248963f620c2f8c191a16ad3ead0d9e17bd4d32215c24501169097e3d5be3', 505020),
     },

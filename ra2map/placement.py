@@ -28,7 +28,10 @@ FOUNDATIONS = {
 def anchor(name,u,v,width):
     w,h = PADS[name]
     x,y = xy(u,v,width)
-    return x-(w-1)//2,y-(h-1)//2
+    # A pair of half steps in preview UV also maps to a whole game cell.
+    if x!=int(x) or y!=int(y):
+        raise ValueError(f'building {name} at {u,v} is between map cells')
+    return int(x)-(w-1)//2,int(y)-(h-1)//2
 
 
 def factory_exit(x,y):

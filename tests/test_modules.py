@@ -32,6 +32,13 @@ class Outpost(Campaign):
 
 
 class ModulesTest(unittest.TestCase):
+    def test_foundation_center_accepts_only_whole_game_cells(self):
+        from ra2map.placement import anchor
+        self.assertEqual(anchor('NASAM',78.5,100.5,168),(180,190))
+        self.assertTrue(all(type(v) is int for v in anchor('NASAM',78.5,100.5,168)))
+        with self.assertRaisesRegex(ValueError,'between map cells'):
+            anchor('NASAM',78,100.5,168)
+
     def test_air_clock_rejects_unsupported_orders_and_preserves_mean_period(self):
         air = Assault('Air',0,1890,1200,((1,'ZEP'),),target=2,needs_lab=True)
         armor = Assault('Column',0,1050,450,((4,'HTNK'),))

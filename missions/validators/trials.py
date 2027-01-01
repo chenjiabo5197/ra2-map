@@ -1,4 +1,5 @@
 """Map checks specific to the proving ground."""
+from dataclasses import replace
 from ra2map.maplib import cell
 from ra2map.naval import SHIPS
 from ra2map.terrain import box, uv, xy
@@ -18,6 +19,7 @@ from missions.experiments.air import (
 from missions.experiments.mines import MINE_RAIDS
 from missions.experiments.bridge import FLANK_CASES, BRIDGE_FEINT_CASES, BRIDGE_FRONT_CASES
 from missions.experiments.garrison import (
+    LIMIT_POINTS, LIMIT_GUARDS, LIMIT_PATROL,
     BASE_ARMOR, FRONT_POSTS, RAID_STARTS, FORT_FRONT, FORT_PRISMS, FORT_GUARD, FORT_ATTACK,
     FORT_CASES, FORT_TURNS, BRIDGE_RELIEF_HEALTH, BRIDGE_FIRST_CASES, BRIDGE_SHARED_CASES,
     BRIDGE_RELIEF_CASES, BRIDGE_LOCK_ORDER, BRIDGE_LOSS_CASES, BRIDGE_POST_CASES,
@@ -338,21 +340,32 @@ class _TrialChecks:
                 return 72+delay,wp,force,(27,)
             return 60+delay,wp,force,(3,26,3) if feint else ()
 
-        delays = {'guardthree':(0,90,180), 'guardlate':(0,90,275)}.get(cls.case,(0,))
+        limited = cls.case=='guardlimit'
+        delays = {'guardthree':(0,90,180), 'guardlimit':(0,90,180), 'guardlate':(0,90,275)}.get(cls.case,(0,))
         expected = {expected_raid(wp,delay) for delay in delays for wp in sites}
         require(len(starts)==len(sites) and starts<=south-m.overlay.keys()
                 and {wp:m.wp[wp] for _,wp,_,_ in runs}=={wp:xy(*p,m.w) for wp,p in sites.items()}
                 and len(runs)==len(expected) and set(runs)==expected
                 and cls.reserve_target==(3 if feint else 1),'wrong Allied raid on the south bank')
+        attack = replace(FORT_ATTACK,recruitable=False) if limited else FORT_ATTACK
         require(cls.alarm_lines==(CROSSING,) and cls.intercepts=={1:(((4,'HTNK'),),False)}
-                and cls.intercept_only_target_house_enemy==(cls.case not in ('guardopen','guardthree','guardlate'))
-                and len(sec('CellTags'))==12 and len(sec('TeamTypes'))==len(runs)+(5 if fortified else 3)
-                and cls.production.assaults==((FORT_ATTACK,) if fortified else ())
+                and cls.intercept_only_target_house_enemy==(cls.case not in ('guardopen','guardthree','guardlate','guardlimit'))
+                and len(sec('CellTags'))==12 and len(sec('TeamTypes'))==len(runs)+(9 if limited else 5 if fortified else 3)
+                and cls.production.assaults==((attack,) if fortified else ())
                 and not cls.waves and not cls.counterattacks
                 and not {'HTNK','MTNK','SREF','TESLA','NAFLAK','NALASR'}.intersection(m.sec),
                 'wrong intercept, production or combat rules for the base defense')
         front = {wp:xy(*s[1:],m.w) for wp,s in FRONT_POSTS.items()}
         guards = cls.production.guards
+        if limited:
+            require(guards[-3:]==LIMIT_GUARDS and cls.perimeter_patrols=={1:LIMIT_PATROL},
+                    'wrong dispersed guard or patrol orders')
+            guards = guards[:-3]
+            clear = flood(self.moves-cls.deck.keys(),m.wp[1])-m.overlay.keys()
+            for wp,site in LIMIT_POINTS.items():
+                x,y = xy(*site,m.w)
+                require(m.wp.get(wp)==(x,y) and set(box(x-1,y-1,3,3))<=clear,
+                        'blocked or displaced trial guard destination')
         if fortified:
             buildings = [n for k,h,n,_,_ in m.objects if k=='Structures' and h in self.setups]
             coil = (36,63) if cls.case=='guardfort' else (46,63)
@@ -384,7 +397,7 @@ class _TrialChecks:
         m, cls = self.m, self.trial
         # Reserve space for a full post before checking through traffic.
         for guard in cls.production.guards:
-            x,y = m.wp[guard.rally]
+            x,y = m.wp[guard.destination]
             post = set(box(x-1,y-1,3,3))
             # The original guard vacates exactly one cell before its replacement is requested.
             vacant = self.moves | {xy(*guard.on_loss[1:],m.w)} if guard.on_loss else self.moves

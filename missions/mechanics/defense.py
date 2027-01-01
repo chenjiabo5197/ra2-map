@@ -19,6 +19,7 @@ class Garrison:
     priority: int = 5
     first_at: int | None = None  # Optional phase offset. Subsequent requests keep the original period.
     via: tuple[int, ...] = ()
+    station: int | None = None  # Script destination, independent of the team creation waypoint.
 
     def __post_init__(self):
         if type(self.priority) is not int or self.priority<0:
@@ -27,9 +28,13 @@ class Garrison:
                 or self.once_at is not None or self.on_loss is not None):
             raise ValueError('first_at requires a positive opening timer and a periodic garrison')
 
+    @property
+    def destination(self):
+        return self.rally if self.station is None else self.station
+
     def patrol(self):
         # In bridgeloss the attack step selected another target after combat.
-        steps = [f'3,{self.rally}']
+        steps = [f'3,{self.destination}']
         if self.attack_base_threats:
             steps.append('0,8')
         for waypoint in self.via:
@@ -65,13 +70,13 @@ class Support:
 
 @dataclass(frozen=True)
 class PerimeterPatrol:
-    period: int
+    delay: int
     force: tuple[tuple[int, str], ...]
     route: tuple[int, ...]
 
     def __post_init__(self):
-        if self.period<=0 or len(set(self.route))<2 or not self.force:
-            raise ValueError('a perimeter patrol needs a period, a force and distinct stops')
+        if self.delay<=0 or len(set(self.route))<2 or not self.force:
+            raise ValueError('a perimeter patrol needs a positive delay, a force and distinct stops')
 
 
 @dataclass(frozen=True)
@@ -110,9 +115,9 @@ class MinerRestock:
         mission.sections['AITriggerTypesEnable'] = kv({rule:'yes'})
 
 
-def register_guards(mission,offset,team):
+def register_guards(mission,offset,team,orders):
     ids = mission.production_ids
-    for i,order in enumerate(mission.production.guards):
+    for i,order in orders:
         key = team(offset,order,order.rally,order.patrol(),defense=True,priority=order.priority)
         offset += 1
         # Action 4 can create another team while the previous one is still alive.
@@ -226,19 +231,19 @@ def register_intercepts(mission,offset,team,player):
                 trigger(mission.ids.claim_block(1,label,110),label,
                         [(13,prior.period),(36,window),(36,signal)],[build],
                         repeat=True,owner=mission.command_for(lane))
-        # Leave the area tag one-shot. A spy crossing early now also starts
-        # a local patrol clock. Never repeat a direct reinforcement.
+        # Only the route loops. Repeating the factory request stacks living
+        # patrols indefinitely, even with Max=1 on the TeamType.
         patrol = mission.perimeter_patrols.get(rally)
         if patrol:
             label = f'Perimeter patrol {rally}'
-            loop = mission.ids.claim_block(1,label,120)
-            alarm.append(act(53,f'0100{loop:04d}',2))
+            dispatch = mission.ids.claim_block(1,label,120)
+            alarm.append(act(53,f'0100{dispatch:04d}',2))
             route = [op for wp in patrol.route for op in (f'3,{wp}','5,2')]
             patrol_team = team(offset,Support(label,patrol.force,only_target_house_enemy=False),
                                rally,[*route,'6,1'],defense=True,priority=7)
             offset += 1
-            trigger(loop,label,[(13,patrol.period)],[act(4,patrol_team,1,team_waypoint(rally))],
-                    repeat=True,disabled=True,owner=mission.command_for(rally))
+            trigger(dispatch,label,[(13,patrol.delay)],[act(4,patrol_team,1,team_waypoint(rally))],
+                    disabled=True,owner=mission.command_for(rally))
         trigger(num,order.name,[(1,player)],alarm,owner=mission.command_for(rally))
         kinds = ('water',) if rally in mission.naval_alarms else ('snow','grass','road','concrete','ice')
         for p,tile in mission.tiles.items():

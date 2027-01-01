@@ -47,7 +47,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     flank_only_target_house_enemy = True
     flank_target_overrides = {}  # Per breached rally, independent of the local intercept.
     intercepts = {}
-    perimeter_patrols = {}  # First entry enables recurring local factory requests.
+    perimeter_patrols = {}  # First entry enables one local team with a looping route.
     intercept_only_target_house_enemy = True
     miner_rally = None
     oil_rallies = {}

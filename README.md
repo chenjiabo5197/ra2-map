@@ -2,7 +2,7 @@
 
 用 Python 生成、检查和预览红警 2 单人任务地图。正式关卡均为大图，包括第一关[「雪原回声 · 南湾防线」](docs/snow-echo.md)和第二关[「海峡封锁」](docs/strait-blockade.md)。地图所需的基础设置保存在 [allied.ini](missions/allied.ini)，首次生成无需原始地图或游戏目录。
 
-当前复验用[南湾纵深防守版](docs/snow-echo.md#纵深防守版)，运行 `python -m missions.build 1 --variant rich-defense` 生成，追加 `--verify` 读回。每家 AI 启动金 20 万，三路共 95 门巨炮，越线后由当地工厂持续组织巡逻。[南湾攻防复盘](docs/snow-echo.md#南湾攻防复盘)区分旧版实测、[新旧路线对照](docs/snow-echo.md#西岸路线对照)和[本轮待验项](docs/ROADMAP.md#当前实测顺序)。
+当前复验用[南湾纵深防守版](docs/snow-echo.md#纵深防守版)，运行 `python -m missions.build 1 --variant rich-defense` 生成，追加 `--verify` 读回。每家 AI 启动金 20 万，三路共 95 门巨炮。当前[分区补防](docs/snow-echo.md#分区补防)按战损增派预备队，各警戒区首次越线只请求一支巡逻队。[试验场自动演示](docs/experiments/garrison.md#guardlimit-记录)已验证分岗、巡逻和两轮出击，[南湾长局](docs/snow-echo.md#分区补防长局复验)推进至第 167377 帧，未复现持续降速或崩溃，矿车未经过原出错位置。下一项是[八架黑鹰直袭中路前沿左炮](docs/snow-echo.md#前沿防空加强)。[南湾攻防复盘](docs/snow-echo.md#南湾攻防复盘)区分旧版实测、[新旧路线对照](docs/snow-echo.md#西岸路线对照)和[本轮待验项](docs/ROADMAP.md#当前实测顺序)。
 
 ## 统一入口
 

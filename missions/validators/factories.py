@@ -278,11 +278,14 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
             require(ac[k]==[build],'wrong garrison request')
         force,script = orders(key,True,owner,priority=g.priority)
         require(force==g.force,'wrong garrison force')
-        patrol = [f'3,{g.rally}','5,2','6,1']
+        station = g.destination
+        area = sea if g.factory=='NAYARD' else home
+        require(m.wp.get(station) in area,'unreachable garrison station')
+        patrol = [f'3,{station}','5,2','6,1']
         if g.attack_base_threats:
             patrol.insert(1,'0,8')
         for waypoint in g.via:
-            require(m.wp.get(waypoint) in home,'unreachable garrison stop')
+            require(m.wp.get(waypoint) in area,'unreachable garrison stop')
             patrol[-2:-2] = ['5,2',f'3,{waypoint}']
         require(script==patrol,'bad garrison patrol')
         require(g.rally in m.wp and chr(65+g.rally)==ac[k][0][7]==sec(key)['Waypoint'] and

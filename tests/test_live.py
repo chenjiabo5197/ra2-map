@@ -1,6 +1,7 @@
 """Synthetic campaign snapshots only. No Windows installation, game or save required."""
 import csv
 from pathlib import Path
+from types import SimpleNamespace
 import struct
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from ra2map.publication import digest, write_manifest
 from ra2map.recording.identity import identify_entry, metadata_path, read_metadata
+from ra2map.recording import posts
 from ra2map import live as l
 from ra2map import live_details as d, live_report, trace
 
@@ -47,6 +49,32 @@ def fixture():
 
 
 class LiveTest(unittest.TestCase):
+    def test_post_report_backfills_only_continuous_motionless_moves(self):
+        def sample(frame,stamp,*,x=4500,step=0,target=0,missing=False):
+            foot = record(1452,{16:7,108:100,136:x,140:9000,152:2,436:100,552:target,1220:88})
+            records = {(d.INFANTRY,20):record(20,{4:111,8:1,16:1}),
+                       (111,4):record(4,{0:222}),(222,1452):foot}
+            row = trace.Frame(stamp,frame,0,0,records)
+            sides = [SimpleNamespace(owner=100,vehicles={'HTNK':3})]
+            detail = SimpleNamespace(
+                teams={88:(100,f'AAA 实例=58 步位参考=S@{step} 编组参考=1'),
+                       89:(100,'BBB 实例=59'),90:(100,'BBB 实例=5A')},
+                rules={'AAA':'E2×4 FLAKT×2 脚本 S [3,28→5,2→6,1]',
+                       'BBB':'HTNK×3 脚本 T [3,31→5,2→3,32→5,2→6,1]'},
+                errors={'步兵缺读'} if missing else set())
+            return row,(frame,0,'',sides),detail
+        lines = []
+        posts.report([sample(1,0),sample(11,200000),sample(21,4500000),sample(31,4700000,target=5)],
+                     lines.append,window=20,minimum=20)
+        self.assertIn('1–11  50.00  4.0  1.0  1.0  1',lines)
+        self.assertIn('21–31  50.00  4.0  1.0  0.5  1',lines)
+        self.assertIn('多点巡逻 BBB  同型队伍同时存在峰值 2',lines)
+        for change in (dict(missing=True),dict(x=4501),dict(step=1),dict(target=5)):
+            lines = []
+            posts.report([sample(1,0),sample(11,200000,**change),sample(21,400000)],
+                         lines.append,minimum=20)
+            self.assertIn('1–21  50.00  4.0  1.0  0.0  0',lines)
+
     def setUp(self):
         self.data = fixture()
 

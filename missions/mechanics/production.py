@@ -289,8 +289,17 @@ class Production(DepotRules):
             trigger(loop,order.name+' repeat',[(13,order.period),*conditions],[build],
                     repeat=True,owner=owner,disabled=True)
 
-        offset = register_guards(mission,offset,team)
+        # Append extra squads at an existing rally after support, keeping the
+        # original patrol and counterattack team IDs usable in older replays.
+        first, extra = {}, []
+        for index,guard in enumerate(self.guards):
+            if guard.rally in first:
+                extra.append((index,guard))
+            else:
+                first[guard.rally] = index,guard
+        offset = register_guards(mission,offset,team,first.values())
         if any(unit=='ZEP' for order in self.assaults for _,unit in order.force):
             sections['ZEP'] = kv(dict(CanPassiveAquire='yes',OpportunityFire='yes'))
         configure_mining(mission,self.miners_per_refinery)
-        return register_support(mission,offset,team,indices[BLUE])
+        offset = register_support(mission,offset,team,indices[BLUE])
+        return register_guards(mission,offset,team,extra)

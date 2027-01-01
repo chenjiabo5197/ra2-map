@@ -6,7 +6,7 @@ from missions.validators.common import (around, flood, inspect_layout, nearby, r
                                         verify_rebuild, wide_track)
 from missions.validators.orders import verify_orders
 from missions.settings import BLUE, RED
-from ra2map.placement import FOUNDATIONS, PADS
+from ra2map.placement import FOUNDATIONS, PADS, factory_exit
 from ra2map.terrain import box, xy
 
 
@@ -126,6 +126,29 @@ def check_capture(m,cls,bound,ev,ac,check):
         require(won==all(state),'bad victory combination')
 
 
+def verify_dispersal(m,cls,clear):
+    """Even with no casualties, parked squads must leave the attack routes open."""
+    stops = [wp for p in cls.perimeter_patrols.values() for wp in p.route]
+    parked = set()
+    for guard in cls.production.guards:
+        require(guard.once_at is not None or guard.on_loss is not None,
+                'unbounded garrison in defense in depth')
+        stops.extend((guard.destination,*guard.via))
+        if not guard.via:
+            x,y = m.wp[guard.destination]
+            pad = set(box(x-1,y-1,3,3))
+            require(not pad & parked and len((pad & clear)-m.overlay.keys())>=8,
+                    'crowded garrison station')
+            parked.update(pad)
+    destinations = {m.wp[i] for i in stops}
+    require(len(destinations)==len(stops) and destinations<=clear-m.overlay.keys(),
+            'shared or obstructed guard destination')
+    passage = flood(clear-parked,m.wp[6])
+    exits = {factory_exit(*p) for _,_,n,p,_ in m.objects if n=='NAWEAP'}
+    require(exits<=passage and destinations-parked<=passage and
+            all(m.wp[i] in passage for i in cls.rallies),'guards block factory or patrol route')
+
+
 def verify_support(m,sec,reachable,occupied,cls):
     require(sec('IQ').get('Harvester')=='1' and
             sec('General').get('HarvestersPerRefinery')==str(cls.production.miners_per_refinery),
@@ -139,6 +162,8 @@ def verify_support(m,sec,reachable,occupied,cls):
     bypass = flood(reachable-alarms,m.wp[6],diagonal=True)
     require(all(m.wp[i] not in bypass for i in cls.rallies),'uncovered perimeter route')
     require({g.rally for g in cls.production.guards}==set(cls.rallies),'missing garrison rally')
+    if cls.perimeter_patrols:
+        verify_dispersal(m,cls,reachable-occupied)
     for rally in cls.rallies:
         x,y = m.wp[rally]
         require(set(box(x-1,y-1,3,3))<=reachable-occupied and ml.project(x,y,m.w)[1]<65,

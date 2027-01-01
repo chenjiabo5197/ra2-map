@@ -89,7 +89,9 @@ def assault_chart(m, cls, preview):
         text(left+9,y,value,17,color,True)
 
     sec = sections(m)
-    outer = {k for k,row in sec('Tags').items() if row.split(',')[1] in ('Intercept 14 1','Intercept 15 1')}
+    lines = (14,15,17) if cls.perimeter_patrols else (14,15)
+    labels = {f'Intercept {wp} 1' for wp in lines}
+    outer = {k for k,row in sec('Tags').items() if row.split(',')[1] in labels}
     for key,tag in sec('CellTags').items():
         if tag in outer:
             x,y = pos(cell(key))
@@ -104,14 +106,18 @@ def assault_chart(m, cls, preview):
         elif name=='GACNST' and owner==cls.player+' House':
             mark(center(p,name),'盟军基地',blue)
     if cls.perimeter_patrols:
-        mark(m.wp[26],'上局抢修点',mint,False)
-        reactor = next(p for _,_,n,p,_ in m.objects if n=='NAPOWR' and p==(93,194))
-        mark(center(reactor,'NAPOWR'),'电厂与爱国者',mint)
+        # Use the same cannon for the overview and the close-up. Its twin
+        # to the east is only two UV columns away.
+        target = next(center(p,n) for _,_,n,p,_ in m.objects
+                      if n=='GTGCAN' and project(*p,m.w)==(78,97))
+        mark(m.wp[26],'西岸前哨',mint,False)
+        mark(target,'空袭目标',gold,False)
+        mark(m.wp[30],'东岸前哨',mint)
     else:
         mark(m.wp[cls.rounds[0].waypoint],'先遣汇合点',mint,False)
     d.line((40,812,72,812),mint,4)
-    text(83,812,'两岸外线',18,mint,True)
-    text(205,812,'穿过标线会引发本地拦截和对岸反扑。',18,muted)
+    text(83,812,'三路外线' if cls.perimeter_patrols else '两岸外线',18,mint,True)
+    text(205,812,'越线会引发拦截，从东西岸突破还会引发对岸反扑。',17,muted)
 
     x = 705
     text(x,151,'守住南湾，夺取北岭实验室',31,white,True)
@@ -129,15 +135,21 @@ def assault_chart(m, cls, preview):
          '西岸派犀牛袭击矿车。反扑接替该方向的定时袭击。'),
     )
     if cls.perimeter_patrols:
-        guns = sum(n=='GTGCAN' for _,_,n,_,_ in m.objects)
         topics = (
-            ('先用间谍探路','越过外线会启动装甲巡逻。内圈还有警犬，',
-             '清掉第一队后，当地工厂仍会接到补防订单。'),
-            ('沿西岸推进',f'三路共 {guns} 门巨炮。试用闪电风暴打开缺口，',
-             '带维修车和光棱坦克，观察在老位置能否安全抢修。'),
-            ('复查上局中断位置','如能进入西岸腹地，连续拆掉标出的电厂和爱国者，',
-             '再交战 30 秒，观察游戏能否继续运行。'),
+            ('新开盟军战役，选中等难度','正常守住南岸。开局已有一座机场，再建一座，',
+             '造齐八架黑鹰。保留敌方电力、舰艇和前沿防空。'),
+            ('瞄准中路前沿的左炮','找中路正面偏左、并排的两门巨炮。',
+             '打金圈里的左炮，先别用航母清场。'),
+            ('八架同时直飞，只打一轮','选中八架满弹黑鹰，直接点同一门巨炮。留意是否投弹、',
+             '炮有没有掉血、几架返航。返航或全灭后再等约 10 秒。'),
         )
+        # The preview uses 12 pixels per UV column in the export pipeline.
+        sx,sy = pixels(m,target,preview.width//m.local[2],True)
+        page.paste(preview.crop((sx-72,sy-56,sx+128,sy+62)), (1120,490))
+        d.rectangle((1120,490,1319,607),outline=muted,width=1)
+        for radius,color,width in ((13,ink,5),(13,gold,3)):
+            d.ellipse((1192-radius,546-radius,1192+radius,546+radius),outline=color,width=width)
+        d.polygon([(1185,522),(1199,522),(1192,532)],fill=gold,outline=ink)
     for i,(heading,one,two) in enumerate(topics):
         y = 332+i*145
         d.line((x,y,1320,y),'#304d60',2)
@@ -148,7 +160,7 @@ def assault_chart(m, cls, preview):
     note = ('28 辆原驻军保留警戒，观察天启和护航队能否更早出击。'
             if cls.variant=='rich-sortie' else '工厂下单后还需生产和行军，实际接战时间待验证。')
     if cls.perimeter_patrols:
-        note = '若车队被拦住或游戏报错，可提前结束本次测试。'
+        note = '本轮到此即可结束，无需通关。若报错或持续卡顿可提前停止。'
     text(x,812,note,19,mint)
     return page
 
@@ -167,7 +179,8 @@ def defense_chart(m, cls):
     text(1640,40,version+'     ·     开局满电     ·     离线检查',23,cyan,True,'ra')
     text(40,92,'金色区域为前沿巨炮射程，颜色越浓，覆盖越多。法国与当地苏军分开供电，共同守住三路。',23,muted)
     scale = 16
-    chart = Image.new('RGB',(156*scale,101*scale),'#102b49')
+    rows = 112 if cls.perimeter_patrols else 101
+    chart = Image.new('RGB',(156*scale,rows*scale),'#102b49')
     pen = ImageDraw.Draw(chart)
     pt = lambda p: pixels(m,p,scale,True)
     colors = {'NALASR':'#ffab6d','TESLA':'#ff536b','NAFLAK':'#bda0ff','NAPOWR':cyan,
@@ -236,13 +249,15 @@ def defense_chart(m, cls):
             x,y = pt(center(p,n))
             pen.text((x,y-24),'法国建造厂',fill=gold,font=font(32,True),anchor='mb',stroke_width=6,stroke_fill=ink)
     for x,h,label in ((490,'Arabs','西路'),(1250,'Russians','中路'),(1860,'Confederation','东路')):
-        pen.text((x,1500),f'{label}   {lanes[h]} 门',fill=gold,font=font(36,True),anchor='mm',stroke_width=7,stroke_fill=ink)
+        pen.text((x,chart.height-116),f'{label}   {lanes[h]} 门',fill=gold,font=font(36,True),anchor='mm',stroke_width=7,stroke_fill=ink)
     for wp,label in [(7,'西岸核电'),(8,'东岸核电'),(9,'北岭核电'),(10,'实验室')]:
         x,y = pt(m.wp[wp])
         pen.ellipse((x-13,y-13,x+13,y+13),gold,ink,width=4)
         pen.text((x,y-22),label,fill=white,font=font(34,True),anchor='mb',stroke_width=6,stroke_fill=ink)
-    page.paste(chart.resize((1248,808),Image.Resampling.LANCZOS),(40,130))
-    d.rectangle((40,130,1287,937),outline='#496576',width=2)
+    width = round(808*156/rows)
+    left = 40+(1248-width)//2
+    page.paste(chart.resize((width,808),Image.Resampling.LANCZOS),(left,130))
+    d.rectangle((left,130,left+width-1,937),outline='#496576',width=2)
     x = 1320
     text(x,150,'固定工事',24,muted,True)
     text(x,190,str(sum(count[n] for n in GROUND|AIR))+' 座',42,white,True)

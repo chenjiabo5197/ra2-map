@@ -23,7 +23,7 @@ def combat_chart(m,stats,results,cls=None):
     title = cls.title if cls and cls.variant!='rich-start' else "AI 富资金版"
     label(48,59,'南湾防线    /    集群攻坚推演',43,white,True)
     label(1470,60,title+'     ·     开局满电     ·     离线模型',23,mint,True,'rm')
-    sample = f"共测试 {stats['routes']:,} 组航线与目标。" if 'routes' in stats else ''
+    sample = f"常规组共 {stats['routes']:,} 条航线。" if 'routes' in stats else ''
     label(49,118,f'海陆屏障有 {len(ships)} 艘神盾巡洋舰、{len(tracks)} 辆防空履带车。三路共 {len(guns)} 门前沿巨炮。{sample}',24,gray)
     d.rectangle((46,162,936,591),panel)
     label(73,205,'黑鹰集中攻击一门满血巨炮',27,white,True)
@@ -32,9 +32,11 @@ def combat_chart(m,stats,results,cls=None):
     for i,name in enumerate(LANES):
         label(325+i*195,258,name,20,colors[i],True,'mm')
     label(875,258,'合计',20,gray,True,'mm')
-    rows = [('撤屏障 · 8 架',stats['原布防']), ('本版 · 8 架',stats[8]),
-            ('16 架',stats[16]), ('32 架',stats[32]), ('连续两轮各 8 架',stats['x2']),
+    rows = [('撤舰车 · 8 架',stats['撤去神盾和前沿履带车']), ('常规 · 8 架',stats[8]),
+            ('常规 · 16 架',stats[16]), ('常规 · 32 架',stats[32]), ('连续两轮各 8 架',stats['x2']),
             ('先攻地再出 8 架',[item[3] for item in results])]
+    if 'stress' in stats:
+        rows[4] = ('同帧 · 16 架',stats['tight16'])
     for j,(title,counts) in enumerate(rows):
         y = 306+j*49
         label(73,y,title,20,mint if j==1 else white,j==1)
@@ -46,19 +48,28 @@ def combat_chart(m,stats,results,cls=None):
                 d.rectangle((a,y-10,a+round(step*.65),y+10),colors[i] if k<n else blue)
             label(x+151,y,n,20,colors[i] if n else mint,True,'mm')
         label(877,y,f'{sum(counts)} / {len(guns)}',21,mint if not sum(counts) else white,True,'mm')
-    label(979,201,'8 架黑鹰能拆多少炮位',27,white,True)
-    pairs = [('仅增配履带车','只加车辆'),('仅增配神盾','只加舰艇'),
-             ('海陆协同',8),('协同，首击延迟增加','慢速防空'),('协同，机间距减半','密集编队')]
+    if 'stress' in stats:
+        label(979,201,'八机能投弹的炮位数',27,white,True)
+        pairs = [('常规编队','八机'),('同时进入射程','同时进入'),('撤去全部神盾','撤去神盾'),
+                 ('撤去前沿防空车','撤去前沿履带车'),('失去两处主力防空','移除两处主力防空')]
+        counts = stats['stress']
+    else:
+        label(979,201,'8 架黑鹰能拆多少炮位',27,white,True)
+        pairs = [('仅增配履带车','只加车辆'),('仅增配神盾','只加舰艇'),
+                 ('海陆协同',8),('协同，首击延迟增加','慢速防空'),('协同，机间距减半','密集编队')]
+        counts = {key:sum(stats[key]) for _,key in pairs}
     for j,(title,key) in enumerate(pairs):
         y = 266+j*54
-        n = sum(stats[key])
+        n = counts[key]
         label(980,y,title,21,gray)
         d.rectangle((1207,y-7,1404,y+7),blue)
         if n:
             d.rectangle((1207,y-7,1207+round(n*197/len(guns)),y+7),gold)
         label(1463,y,n,24,mint if not n else gold,True,'rm')
     label(980,543,'各炮位单独测试，取进攻方最有利航线。',20,gray)
-    label(980,576,'地空配合先用 10 辆光棱坦克清防空车。',20,gray)
+    note = (f"同帧与右表共测 {stats['stress_samples']:,} 组。投弹未必能拆炮。"
+            if 'stress' in stats else '地空配合先用 10 辆光棱坦克清防空车。')
+    label(980,576,note,20,gray)
     d.line((46,626,1474,626),fill='#35576b',width=2)
     label(49,676,'光棱坦克连续推进',29,white,True)
     label(1470,676,'各路独立测试    /    连攻三波保留战损    /    不计补兵与重建',21,gray,False,'rm')
@@ -72,7 +83,7 @@ def combat_chart(m,stats,results,cls=None):
                str(sum(w.destroyed['GTGCAN'] for w in chain))+' 门',f'{min(w.closest for w in chain):.1f} 格']
         for j,((x,_),msg) in enumerate(zip(headers,row)):
             label(x,y,msg,23,colors[i] if not j else white,True,'mm')
-    label(48,953,'推演假设    黑鹰每架按一次有效命中计算，间隔 6 帧。光棱坦克射程 10 格，巨炮射程 15 格，近身 3 格为盲区。',20,gray)
+    label(48,953,'推演假设    黑鹰每架按一次有效命中计算，常规间隔 6 帧。光棱坦克射程 10 格，巨炮射程 15 格，近身 3 格为盲区。',20,gray)
     label(48,992,'待实机确认    舰艇选敌、巨炮转向与命中、预备队出动、补防速度，以及密集交战时的流畅性。',20,gold)
     return page
 

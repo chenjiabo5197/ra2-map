@@ -201,3 +201,55 @@ def losses(m, hits, threshold=5):
 
 def front(m, sites):
     return [p for p,n in sites.items() if n=='GTGCAN' and uv(p,m.w)[1]>=70]
+
+
+def stress_front(m, ground_losses):
+    """Worst releases per gun under independent changes to the opening defense.
+
+    ground_losses maps each scenario to the losses on each of the three lanes.
+    Reuse each path's contact windows. These models change firing delay or
+    spacing only. A change in speed would need its own contact windows.
+    """
+    sites = network(m)
+    ships,tracks = screen(m,sites)
+    batteries = {p:n for p,n in sites.items() if n in AA}
+    airport, = [center(p,n) for _,h,n,p,_ in m.objects
+                if h==RichStart.player+' House' and n=='GAAIRC']
+    model = AirModel()
+    grids = {country:{center(p,n) for _,h,n,p,_ in m.objects if n in AIR and h==country+' House'}
+             for country in RichStart.enemy_countries}
+    scenarios = [
+        ('单机',1,model,()), ('八机',8,model,()), ('十六机',16,model,()),
+        ('间隔三帧',8,AirModel(interval=3),()), ('同时进入',8,AirModel(interval=0),()),
+        ('十六机同时进入',16,AirModel(interval=0),()),
+        ('同时进入且首伤六十帧',8,AirModel(interval=0,flak_delay=60,sam_delay=60),()),
+        ('首伤延迟六十帧',8,AirModel(flak_delay=60,sam_delay=60),()),
+        ('撤去神盾',8,model,ships), ('撤去前沿履带车',8,model,tracks),
+        *((country+' 固定防空断电',8,model,off) for country,off in grids.items()),
+    ]
+    peaks = {label:Counter() for label,_,_,_ in scenarios}
+    peaks.update({label:Counter() for label in ground_losses})
+    peaks['移除两处主力防空'] = Counter()
+    samples = 0
+    for p in front(m,sites):
+        sector = lane(m,p)
+        combined = [(label,8,model,losses[sector]) for label,losses in ground_losses.items()]
+        for alternate in (False,True):
+            for _,path in approaches(m,airport,p,alternate):
+                contacts = list(windows(path,batteries,model))
+                samples += 1
+                # Select the two batteries with most potential damage before
+                # the last plane releases. This is one targeted loss scenario.
+                potential = Counter()
+                for q,n,entry,last in contacts:
+                    delay,period,hit = weapon(n,model)
+                    shots = 1+(last+7*model.interval-entry-delay)//period
+                    potential[q] += max(0,shots)*hit
+                pair = {q for q,v in potential.most_common(2) if v}
+                for label,size,flight,lost in (*scenarios,*combined,('移除两处主力防空',8,model,pair)):
+                    if p in lost:
+                        continue  # A destroyed gun cannot be attacked again.
+                    hits = through(contacts,size,flight,lost)
+                    best = peaks[label]
+                    best[p] = max(best[p],hits)
+    return samples,peaks

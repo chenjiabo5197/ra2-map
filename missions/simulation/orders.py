@@ -89,7 +89,7 @@ def read_orders(m, cls, lab_at=None, *, breaches=None):
             if key in patrols:
                 crossed = breaches.get(patrols[key])
                 if crossed is not None:
-                    first = crossed + period
+                    first = crossed + int(event[2])
             elif (event[0]=='13' and len(conditions)==1 and conditions[0][0]=='37'
                     and conditions[0][2] in alarms):
                 first = int(event[2])

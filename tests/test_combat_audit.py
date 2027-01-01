@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from missions.combat_audit import (AirModel, front, network, raids, ranking, screen,
-                                   through, windows)
+                                   stress_front, through, windows)
 from missions.experiments.air import FIRST_FLAK_PAIR, FLAK_SCREEN, FORWARD_FLAK_PAIR
 from missions.levels.rich_start import RichStart
 from missions.pipeline import checked_generate
@@ -49,6 +49,27 @@ class CombatTest(unittest.TestCase):
         self.assertFalse(list(windows([(0,0),(30,0)],{(37,0):'NAFLAK'},model)))
         self.assertEqual(through(direct,1),0)
         self.assertEqual(through(direct,1,lost=gun),1)
+
+    def test_stress_uses_live_targets_and_counts_both_route_sets(self):
+        from types import SimpleNamespace
+        from missions.simulation.air import approaches, buildings
+        from ra2map.render_minimap import center
+
+        house = RichStart.enemy_countries[0]+' House'
+        m = SimpleNamespace(w=168,inside=lambda p:True,objects=[
+            ('Structures',RichStart.player+' House','GAAIRC',xy(76,142,168),()),
+            ('Structures',house,'GTGCAN',xy(80,97,168),()),
+            ('Structures',house,'GTGCAN',xy(130,91,168),()),
+        ])
+        middle,east = buildings(m)
+        lost = (set(),{middle},set())
+        samples,hits = stress_front(m,{'首轮后':lost})
+        airport = center(m.objects[0][3],'GAAIRC')
+        self.assertEqual(samples,sum(1 for target in (middle,east) for alt in (False,True)
+                                     for _ in approaches(m,airport,target,alt)))
+        self.assertEqual(hits['八机'],{middle:8,east:8})
+        self.assertEqual(hits['十六机同时进入'],{middle:16,east:16})
+        self.assertEqual(hits['首轮后'],{east:8})
 
     def test_ground_routes_cannot_cut_a_corner(self):
         with self.assertRaises(ValueError):

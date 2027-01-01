@@ -209,8 +209,15 @@ def main():
     parser.add_argument('--unit-teams', nargs='+', type=str.upper, default=(),
                         help='另列指定车型的在场编组变化，例如 HTNK HTK APOC')
     parser.add_argument('--verbose', action='store_true', help='逐样本输出矿车、舰艇和在造状态')
+    parser.add_argument('--posts', action='store_true', help='单独统计推进速度、补防步兵滞留和多点巡逻队峰值')
     args = parser.parse_args()
     try:
+        if args.posts:
+            if args.miner is not None or args.unit_teams or args.verbose:
+                parser.error('--posts 是独立报告，可与 --start、--end 合用')
+            from .recording import posts
+            posts.report(replay(args.path,args.start,args.end))
+            return
         report(args.path, args.start, args.end, args.miner, verbose=args.verbose, unit_teams=args.unit_teams)
     except (OSError, ValueError) as exc:
         parser.exit(1, f'记录读取中止。{exc}\n')

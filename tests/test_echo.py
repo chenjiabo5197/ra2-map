@@ -212,13 +212,88 @@ class EchoTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'force or script mismatch'):
             RichDefense.validator(m,lookup(1,'rich-defense'))
 
+    def test_depth_depots_leave_the_observed_chrono_miner_route_clear(self):
+        from ra2map.placement import FOUNDATIONS
+        from ra2map.terrain import box
+        m,_,_ = checked_generate(self.path,RichDefense)
+        # Full CMIN #1075503, frames 46479–46575. Raw XY, including both
+        # sampled cells on the old repair pad and the last destination.
+        route = {(123,141),(124,140),(125,139),(126,138),(125,137),(127,137)}
+        depots = [p for _,owner,n,p,_ in m.objects if owner=='Russians House' and n=='NADEPT']
+        self.assertEqual(len(depots),3)
+        for p in depots:
+            self.assertTrue(route.isdisjoint(box(*p,*FOUNDATIONS['NADEPT'])))
+        plan = sections(m)('Russians House').values()
+        self.assertCountEqual([v for v in plan if v.startswith('NADEPT,')],
+                              [f'NADEPT,{x},{y}' for x,y in depots])
+
+    def test_depth_reserved_station_cannot_cut_off_a_factory_or_reuse_a_stop(self):
+        from missions.validators.grand_bay import verify_dispersal
+        from missions.validators.common import inspect_layout
+        m,_,_ = checked_generate(self.path,RichDefense)
+        layout = inspect_layout(m,sections(m),RichDefense)
+        free = layout.land-layout.occupied
+        for wp,site,reason in ((59,(44,53),'block factory'),(52,(141,50),'block factory'),
+                               (76,(84,76),'shared')):
+            with self.subTest(wp=wp):
+                before = m.wp[wp]
+                m.wp[wp] = xy(*site,m.w)
+                with self.assertRaisesRegex(ValueError,reason):
+                    verify_dispersal(m,RichDefense,free)
+                m.wp[wp] = before
+
+    def test_depth_air_cover_keeps_the_old_guns_and_covers_each_approach(self):
+        from missions.simulation.air import AirModel, front, network, raids, ranking, losses, screen
+        from ra2map.placement import factory_exit
+        from missions.validators.common import inspect_layout
+
+        class Previous(RichDefense):
+            air_reinforcements = {}
+
+        old = checked_generate(self.path,Previous)[0]
+        current = checked_generate(self.path,RichDefense)[0]
+        for section in ('CellTags','Triggers','Actions','Events','Tags','TeamTypes','Waypoints'):
+            self.assertEqual(old.sec[section],current.sec[section],section)
+        self.assertEqual((old.overlay,old.terrain),(current.overlay,current.terrain))
+        def objects(m):
+            return Counter((k,h,n,p,tuple(row)) for k,h,n,p,row in m.objects)
+        self.assertFalse(objects(old)-objects(current))
+        extra = objects(current)-objects(old)
+        self.assertTrue(all(h in {c+' House' for c in RichDefense.enemy_countries}
+                            for _,h,_,_,_ in extra))
+        self.assertEqual(Counter(n for _,_,n,_,_ in extra),
+                         dict(NAFLAK=42,NASAM=41,AEGIS=23,HTK=99,NAPOWR=17,GAPOWR=8))
+        layout = inspect_layout(current,sections(current),RichDefense)
+        clear = flood(layout.land-layout.occupied,current.wp[6],diagonal=True)
+        self.assertTrue(all(p in clear for i,p in current.wp.items() if 14<=i<=42))
+        self.assertTrue(all(factory_exit(*p) in clear for _,_,n,p,_ in current.objects if n=='NAWEAP'))
+
+        before,after = network(old),network(current)
+        guns = front(current,after)
+        self.assertEqual(set(guns),set(front(old,before)))
+        self.assertEqual(len(guns),65)
+        original = ranking(raids(old,before,sizes=(8,),targets=guns),0)
+        self.assertEqual(losses(old,original),(9,6,8))
+        for alternate in (False,True):
+            runs = list(raids(current,after,sizes=(1,8,16),targets=guns,alternate=alternate))
+            self.assertEqual({r.target for r in runs},set(guns))
+            self.assertTrue(all(r.released==(0,0,0) for r in runs))
+            # Even two successive tight flights, with no interim gun repairs.
+            tight = raids(current,after,AirModel(interval=0),sizes=(8,),targets=guns,alternate=alternate)
+            self.assertLess(2*max(ranking(tight,0).values()),5)
+        for lost in screen(current,after):
+            hits = ranking(raids(current,after,sizes=(8,),targets=guns,lost=lost),0)
+            self.assertEqual(losses(current,hits),(0,0,0))
+
     def test_depth_defense_single_loss_and_power_cut(self):
         m,_,_ = checked_generate(self.path,RichDefense)
         result = stress(m,RichDefense)
         self.assertEqual(result['intact']['prism'],0)
         self.assertEqual(result['uncovered blind cells'],0)
         self.assertEqual(result['prism loss 1']['breaches'],0)
-        self.assertGreaterEqual(result['GTGCAN']['min_release'],4)
+        self.assertGreaterEqual(result['GTGCAN']['min_release'],5)
+        for plant in ('NAPOWR','GAPOWR'):
+            self.assertGreaterEqual(result[plant]['min_release'],4)
         for country in RichDefense.enemy_countries:
             self.assertGreaterEqual(result[country+' offline']['cannon_AA'],2)
 

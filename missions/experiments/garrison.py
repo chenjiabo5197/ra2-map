@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from missions.production import Garrison
+from missions.mechanics.defense import PerimeterPatrol
 from missions.experiments.common import (
     Experiment, AI, BRIDGE_SENTRY, CROSSING, FIELD_POINTS, MINERS, MINE_RALLY, MINING_BUILDINGS,
     RHINO_LOOP_ORDER, split_bases, bridge_crossing,
@@ -67,7 +68,7 @@ FORT_PRISMS = {11:(29,38),13:(31,38),14:(33,38),15:(35,38)}
 FORT_ATTACK = replace(RHINO_LOOP_ORDER,force=((6,'HTNK'),),period=240)
 FORT_GUARD = replace(BRIDGE_WATCH,name='Inner guard',rally=9,force=((2,'HTNK'),),once_at=10,priority=9)
 # Keep both phases of a raid 12 timer units apart, including the delayed third raid.
-FORT_RAID_STARTS = {'guardthree':(60,150,240), 'guardlate':(60,150,335)}
+FORT_RAID_STARTS = {'guardthree':(60,150,240), 'guardlate':(60,150,335), 'guardlimit':(60,150,240)}
 FORT_TURNS = {'guardfeint':FEINT_POINTS[24], **dict.fromkeys(('guarddeep','guardopen',*FORT_RAID_STARTS),(21,25))}
 FORT_CASES = ('guardfort','guardcoil',*FORT_TURNS)
 FORWARD_COIL = (('TESLA',23,22),)
@@ -109,6 +110,23 @@ def base_defense(case):
                 reserve_target=3 if case in FORT_TURNS else 1,
                 alarm_lines=(CROSSING,),alarm_origins={1:3},alarm_sound='WarningAlarm',
                 intercepts={1:(((4,'HTNK'),),False)})
+
+
+LIMIT_POINTS = {28:(15,15),29:(22,14),30:(16,19),31:(20,23),32:(25,21),33:(23,18)}
+LIMIT_GUARDS = tuple(Garrison(f'Post {wp}',1,'NAHAND',((4,'E2'),(2,'FLAKT')),
+                              once_at=delay,station=wp,attack_base_threats=False)
+                     for wp,delay in ((28,15),(29,90),(30,165)))
+LIMIT_PATROL = PerimeterPatrol(90,((3,'HTNK'),),(31,32,33))
+
+
+def limited_defense():
+    plan = base_defense('guardlimit')
+    plan['points'].update(LIMIT_POINTS)
+    base = plan['production']
+    return dict(plan,field_sites=FORWARD_COIL,intercept_only_target_house_enemy=False,
+                perimeter_patrols={1:LIMIT_PATROL},
+                production=replace(base,guards=base.guards+LIMIT_GUARDS,
+                                   assaults=(replace(FORT_ATTACK,recruitable=False),)))
 
 
 GARRISON = {
@@ -237,6 +255,13 @@ GARRISON = {
         extra_sites=(('NAWEAP','NADEPT'),),
         subtitle='基地防守 · 连续突击',
         footer='三轮共 30 辆车，重复使用图中出发点。苏军守军和工事不变。'),
+    'guardlimit': Experiment('分区补防与巡逻', FORT_BUILDINGS,
+        ('盟军自动发起三轮袭矿。','苏军分三批派步兵，各守一个岗点。',
+         '越线后只组一支三车巡逻队。','六车进攻队仍应持续出击。'),
+        '不用操作，保持上局速度。\n从开局起观察约 2 分钟即可。\n明显卡顿、战役结束或报错可提前停止。',
+        limited_defense(),extra_sites=(('NAWEAP','NADEPT'),),
+        subtitle='基地防守 · 驻军分流与持续反击',
+        footer='三处步兵岗各一队。前哨阵亡才请求补位，巡逻队重复走路线。'),
     'guardlate': Experiment('主力南下后再袭矿', FORT_BUILDINGS,
         ('前两轮仍各派十辆车袭矿。','第三轮推迟，给犀牛时间深入南岸。',
          '看第三轮有多少辆车能上桥。','留意北岸守军和两辆矿车的战损。'),

@@ -19,7 +19,7 @@ from tests.trial_support import TrialTestCase
 
 
 class CommonTrialTest(TrialTestCase):
-    feint_raids = ('guardfeint','guarddeep','guardopen','guardthree','guardlate')
+    feint_raids = ('guardfeint','guarddeep','guardopen','guardthree','guardlimit','guardlate')
     fort_cases = ('guardfort','guardcoil',*feint_raids)
     eagle_cases = ('airguard','airsolo','airpair','airfront','airflank','airnear','aireast','aircoast',
                    'airgroup','airlayer','airten','airsplit')
@@ -89,6 +89,9 @@ class CommonTrialTest(TrialTestCase):
                                          9:(40,63),24:(42,69),25:(44,65)})
                 if case in self.feint_raids:
                     extra_points.update({26:(51,68) if case=='guardfeint' else (47,68),27:(51,66)})
+                if case=='guardlimit':
+                    extra_points.update({i:xy(u,v,m.w) for i,(u,v) in enumerate(
+                        ((15,15),(22,14),(16,19),(20,23),(25,21),(23,18)),28)})
                 self.assertEqual(m.wp,{**base.wp,**extra_points})
                 if case=='intercept':
                     self.assertEqual((routes,times),([[19,3],[22,3]],[180,270]))

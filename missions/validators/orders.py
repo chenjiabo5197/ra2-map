@@ -350,7 +350,7 @@ class _OrderChecks:
                     steps.extend([f'3,{stop}','5,2'])
                 build = self.team(loop,owner,wp,patrol.force,[*steps,'6,1'],priority=7,
                              guard=True,only_target_house_enemy=False)
-                self.check(loop,owner,[(13,patrol.period)],[build],repeat=True,disabled=True)
+                self.check(loop,owner,[(13,patrol.delay)],[build],disabled=True)
             self.check(k,owner,[(1,self.owners[BLUE])],ops)
         require(not alarm and self.used==self.triggers.keys(),'unexpected alarms or triggers')
 

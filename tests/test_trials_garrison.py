@@ -13,6 +13,27 @@ from tests.trial_support import TrialTestCase
 
 
 class GarrisonTrialTest(TrialTestCase):
+    def test_guardlimit_repeats_the_route_and_attack_but_not_the_patrol_request(self):
+        from missions.simulation.orders import read_orders, times
+        cls = configure('guardlimit')
+        m,_,_ = checked_generate(self.path,cls)
+        orders = list(read_orders(m,cls,breaches={1:100}))
+        posts = [o for o in orders if o.name.startswith('Post ')]
+        self.assertEqual([(o.first,o.period,o.script[0]) for o in posts],
+                         [(15,None,'3,28'),(90,None,'3,29'),(165,None,'3,30')])
+        self.assertTrue(all(o.force==('4,E2','2,FLAKT') for o in posts))
+        patrol, = [o for o in orders if o.name=='Perimeter patrol 1']
+        self.assertEqual(list(times(patrol,10000)),[190])
+        self.assertEqual(patrol.script,('3,31','5,2','3,32','5,2','3,33','5,2','6,1'))
+        attacks = [o for o in orders if o.role=='进攻']
+        self.assertEqual([(o.force,o.period) for o in attacks],[(('6,HTNK',),240)])
+        sec = sections(m)
+        tags = [k for k,v in sec('Tags').items() if 'Perimeter patrol 1 ' in v]
+        self.assertEqual(len(tags),1)
+        m.sec['Tags'] = m.sec['Tags'].replace(tags[0]+'=0,',tags[0]+'=2,')
+        with self.assertRaises(ValueError):
+            cls.validator(m,LAB)
+
     def test_guardlate_changes_only_the_last_ten_allied_arrival_times(self):
         baseline,_,_ = checked_generate(self.path,configure('guardthree'))
         control = self.path.read_bytes().replace(b'| guardthree |',b'| guardlate |',1)

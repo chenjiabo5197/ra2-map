@@ -2,7 +2,7 @@
 from missions.levels.rich_start import RichStart
 from missions.simulation.air import (
     AA, HP, LANES, SIZES, lane, buildings, AirModel, weapon, windows, through, approaches, Raid,
-    raids, network, screen, ranking, losses, front,
+    raids, network, screen, ranking, losses, front, stress_front,
 )
 
 
@@ -28,7 +28,7 @@ def review(m,cls=RichStart):
         stats[f'x{k}'] = losses(m,{p:n*k for p,n in hits.items()})
         print(k,'轮各 8 架，重复攻击同一门炮',stats[f'x{k}'])
     variants = [
-        ('原布防',ships|tracks,AirModel()), ('只加舰艇',tracks,AirModel()),
+        ('撤去神盾和前沿履带车',ships|tracks,AirModel()), ('只加舰艇',tracks,AirModel()),
         ('只加车辆',ships,AirModel()), ('快速防空',(),AirModel(flak_delay=30,sam_delay=30,split=True)),
         ('慢速防空',(),AirModel(flak_delay=60,sam_delay=60)),
         ('密集编队',(),AirModel(interval=3)), ('分散编队',(),AirModel(interval=12)),
@@ -73,6 +73,7 @@ def main():
     from .pipeline import verify_published
     from .registry import bay_keys, lookup
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--stress',action='store_true',help='复核两组航线、编队间距、地面削弱与供电损失')
     parser.add_argument('--chart',action='store_true',help='write 集群推演.png beside the map')
     parser.add_argument('--variant',choices=bay_keys(),default='rich-start')
     args = parser.parse_args()
@@ -80,6 +81,18 @@ def main():
     print('Published map',spec.key)
     m,_,_ = verify_published(spec)
     stats,results = review(m,spec.cls)
+    if args.stress:
+        samples,peaks = stress_front(m,{
+            '十辆光棱后':[ten.lost for _,ten,_,_ in results],
+            '三十辆光棱后':[chain[0].lost for _,_,chain,_ in results],
+        })
+        stats['tight16'] = losses(m,peaks['十六机同时进入'])
+        stats['stress'] = {label:sum(n>0 for n in hits.values()) for label,hits in peaks.items()}
+        stats['stress_samples'] = samples
+        print(f'两组航线共 {samples} 个目标与航线组合，逐炮独立测试。')
+        for label,hits in peaks.items():
+            print(label,'受测炮位',len(hits),'可命中',sum(n>0 for n in hits.values()),
+                  '可一轮拆除',losses(m,hits),'可投弹架数峰值',max(hits.values(),default=0))
     if args.chart:
         from .rendering.combat import combat_chart
         combat_chart(m,stats,results,spec.cls).save(spec.out/'集群推演.png')

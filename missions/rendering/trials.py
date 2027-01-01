@@ -264,6 +264,10 @@ class _TrialSheet:
     def fort_markers(self):
         m, draw = self.m, self.draw
         feint = self.trial.case in FORT_TURNS
+        if self.trial.case=='guardlimit':
+            for wp in (28,29,30):
+                x,y = self.pos(m.wp[wp])
+                draw.polygon(((x,y-8),(x+8,y),(x,y+8),(x-8,y)),fill=GOLD,outline=INK,width=2)
         for kind,_,name,p,_ in m.objects:
             if kind!='Structures' or name not in ('NAFLAK','NALASR','TESLA'):
                 continue
