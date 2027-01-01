@@ -8,7 +8,7 @@ import shutil
 import struct
 import time
 
-from . import trace
+from . import air_tracking, trace
 from .live_details import BUILDING_TYPE, FACTORY, UNIT_TYPE, Evidence, label, number, ore_slots, vector
 from .naval import SHIPS, YARDS
 from .ra2process import CampaignProcess, game_image
@@ -95,6 +95,23 @@ def cell(obj):
     x, y = struct.unpack_from('<ii', obj, 136)
     if 0 < x < 512*256 and 0 < y < 512*256 and 0 < number(obj, 108) < 0x80000000:
         return f'({x//256},{y//256})'
+
+
+def flight_reports(evidence):
+    """Keep the old single-Eagle text when only fixed flak is present."""
+    locked = air_tracking.locks(evidence)
+    for member,plane in evidence.aircraft.items():
+        guns = locked[member]
+        team = number(plane,1220)
+        code,limit = evidence.flight_teams[team]
+        line = f'BEAG#{number(plane,16)} 位置={cell(plane) or "?"} 生命参考={number(plane,108)} '
+        if limit==1 and all(gun.startswith('NAFLAK#') for gun in guns):
+            line += f'防空炮指向参考={len(guns)}'
+        else:
+            ref = number(plane,552)
+            target = evidence.objects.get(ref,'?' if ref else '无')
+            line += f'编队={code}/{team:X} 目标参考={target} 防空指向参考={len(guns)}'
+        yield ' '.join([line,*guns])
 
 
 def sample(read, evidence=None):
@@ -268,6 +285,7 @@ class Recorder:
         self.archive = None
         self.warning = ''
         self.disk_check = 0
+        self.flight_until = 0
 
     def close(self):
         if self.events and self.failed:
@@ -288,7 +306,25 @@ class Recorder:
         self.triggers = None
         self.errors.clear()
         self.failed = self.disk_check = 0
+        self.flight_until = 0
         self.warning = ''
+
+    def follow_flight(self, snapshot, detail):
+        # airlayer lost the last team before reactor damage could be observed.
+        # Only extend the cadence. Rebuild the list of live objects every time.
+        frame,player,mission,_ = snapshot
+        if not self.previous or self.previous[1:]!=(player,mission) or frame<self.previous[0]:
+            self.flight_until = 0
+        if air_tracking.needs_burst(detail):
+            self.flight_until = frame+detail.span+60
+        return frame<=self.flight_until
+
+    def sample_flight(self, snapshot, detail):
+        if self.follow_flight(snapshot,detail):
+            last = detail.attempt('空袭加采',air_tracking.burst,detail,snapshot[0],
+                                  FRAME,(MODE,PLAYER,SCENARIO),follow=True)
+            if last is not None:
+                self.flight_until = last+60
 
     def failure(self, exc):
         self.failed += 1
@@ -297,6 +333,8 @@ class Recorder:
         return f'本次未采集，连续 {self.failed} 次 {exc}'
 
     def save_details(self, now, frame, evidence):
+        for report in flight_reports(evidence):
+            print(f'第{frame}帧  {report}', file=self.events)
         for code, rule in evidence.rules.items():
             if self.rules.get(code) != rule:
                 print(f'第{frame}帧  本局定义 {code} {rule}', file=self.events)
@@ -409,6 +447,7 @@ def watch(image, directory):
     try:
         while not (directory / 'stop').exists():
             start = time.monotonic()
+            burst_time = 0
             delay = 1.5
             if process and not process.running():
                 process.close()
@@ -423,15 +462,21 @@ def watch(image, directory):
             except (OSError, ValueError) as exc:
                 message = recorder.failure(exc)
             else:
-                if process and snapshot and (not recorder.previous or snapshot[0] != recorder.previous[0]):
-                    delay = 0.05
+                if process and snapshot:
+                    # A fighter can cross the flak screen between normal ground samples.
+                    delay = 0.01 if evidence.eagle_sizes else 0.05
+                    advanced = not recorder.previous or snapshot[0] != recorder.previous[0]
+                    if advanced:
+                        before = time.monotonic()
+                        recorder.sample_flight(snapshot,evidence)
+                        burst_time = time.monotonic()-before
                 message = recorder.record(snapshot, evidence) if process else '等待原版 RA2 启动'
             if time.monotonic() - last >= 1:
                 state.write_text(f'{datetime.now():%Y-%m-%d %H:%M:%S}  {message}\n', encoding='utf-8')
                 last = time.monotonic()
-            # Adapt to larger missions. Leave at least four times the sample cost to the game.
+            # A bounded burst already includes sleeps. Do not multiply them by four.
             elapsed = time.monotonic() - start
-            time.sleep(max(delay - elapsed, min(4 * elapsed, 0.25)))
+            time.sleep(max(0,delay-elapsed,min(4*(elapsed-burst_time),.25)-burst_time))
     finally:
         recorder.close()
         if process:

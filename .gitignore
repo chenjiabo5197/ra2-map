@@ -22,5 +22,7 @@ Thumbs.db
 *.mpr
 *.yrm
 *.sav
+*.r2log
+*.except.txt
 *.png
 /新关卡/

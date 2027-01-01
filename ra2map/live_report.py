@@ -1,5 +1,6 @@
 """Replay a local .r2log offline, following production, ships and miner stops."""
 import argparse
+from collections import Counter
 from pathlib import Path
 
 from . import live, trace
@@ -33,9 +34,34 @@ def replay(path, start=0, end=None):
         yield row, snapshot, detail
 
 
-def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit=print):
+def vehicle_teams(row, sides, detail, kinds):
+    """Match by owner, type and vehicle ID. Only compare adjacent, identified samples."""
+    owners = {s.owner:s.name for s in sides}
+    for address, label in detail.objects.items():
+        kind = label.partition('#')[0]
+        if kind not in kinds:
+            continue
+        # Objects omit production links. Buildings and infantry have other record sizes.
+        unit = row.records.get((address,1456))
+        if not unit or not live.cell(unit):
+            continue
+        owner, ident, ref = (number(unit,i) for i in (436,16,1220))
+        if owner not in owners:
+            continue
+        team = '未编队'
+        if ref:
+            data = detail.teams.get(ref)
+            if not data or data[0] != owner:
+                continue
+            team = f'{data[1].split()[0]}@{ref:X}'
+        yield (owners[owner],kind,ident), team
+
+
+def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit=print, unit_teams=()):
     previous = {}
     products = {}
+    assignments = {}
+    moves = Counter()
     parked = {}
     statuses = {}
     seen = set()
@@ -62,7 +88,7 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
         if last is None:
             emit(f'{mission}  第{frame}帧起。仅列观察结果。入账来源、任务和矿量需交叉核对。')
             for code, rule in detail.rules.items():
-                if ('动作4 ' in rule or 'HARV×' in rule or 'CMIN×' in rule or 'AI 条件对象' in rule
+                if ('动作4 ' in rule or 'HARV×' in rule or 'CMIN×' in rule or 'BEAG×' in rule or 'AI 条件对象' in rule
                         or any(kind+'×' in rule for kind in SHIPS)):
                     emit(f'本局定义 {code} {rule}')
         else:
@@ -74,6 +100,8 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
         if row.failed or detail.errors != statuses.get('errors', set()):
             emit(f'{frame}  期间读取失败 {row.failed} 次  {" / ".join(sorted(detail.errors)) or "扩展完整"}')
         statuses['errors'] = detail.errors
+        for flight in live.flight_reports(detail):
+            emit(f'{frame}  {flight}')
         cargo = dict(transport_loads(row,detail))
         for name,load in cargo.items():
             if verbose or statuses.get('cargo',{}).get(name)!=load:
@@ -139,6 +167,25 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
                     net = None if net is None or delta is None else net + delta
                     parked[key] = (begin, frame, first, m, net)
             previous[name] = side
+        if unit_teams:
+            current = dict(vehicle_teams(row,sides,detail,unit_teams))
+            active_teams = {(owner, f'{text.split()[0]}@{ref:X}') for ref,(owner,text) in detail.teams.items()}
+            owners = {s.name:s.owner for s in sides}
+            for key, team in current.items():
+                if assignments.get(key)==team:
+                    continue
+                name,kind,ident = key
+                old = assignments.get(key)
+                prior = f'第{last}帧 {old} → ' if old else ''
+                if old and '@' in old and '@' in team:
+                    still = (owners[name],old) in active_teams
+                    moves[name,kind,old.partition('@')[0],team.partition('@')[0],still] += 1
+                product = products.get((name,ident))
+                source = ''
+                if product and product[2]==kind and product[0]<frame:
+                    source = f'，第{product[0]}帧 {product[1]} 同号在造'
+                emit(f'{frame}  {name}  {kind}#{ident}  车辆编组 {prior}{team}{source}')
+            assignments = current
         for key in list(parked.keys() - active):
             finish(key)
             statuses.pop(key)
@@ -146,6 +193,9 @@ def report(path, start=0, end=None, miner=None, *, stops=60, verbose=False, emit
         last = frame
     for key in list(parked):
         finish(key)
+    for (name,kind,old,new,still),total in sorted(moves.items()):
+        state = '原队仍可见' if still else '原队未见'
+        emit(f'在队变更  {name}  {kind}  {old} → {new}  {state}  {total} 次')
     emit(f'共 {count} 次采样  最大间隔 {largest_gap} 帧  单次最多跨 {widest} 帧  '
          f'成功采样前读取失败 {failures} 次  扩展缺读 {partial} 次')
 
@@ -156,10 +206,12 @@ def main():
     parser.add_argument('--start', type=int, default=0)
     parser.add_argument('--end', type=int)
     parser.add_argument('--miner', type=int, help='按本局矿车编号筛选')
+    parser.add_argument('--unit-teams', nargs='+', type=str.upper, default=(),
+                        help='另列指定车型的在场编组变化，例如 HTNK HTK APOC')
     parser.add_argument('--verbose', action='store_true', help='逐样本输出矿车、舰艇和在造状态')
     args = parser.parse_args()
     try:
-        report(args.path, args.start, args.end, args.miner, verbose=args.verbose)
+        report(args.path, args.start, args.end, args.miner, verbose=args.verbose, unit_teams=args.unit_teams)
     except (OSError, ValueError) as exc:
         parser.exit(1, f'记录读取中止。{exc}\n')
 

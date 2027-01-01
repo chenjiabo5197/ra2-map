@@ -87,6 +87,44 @@ class LiveTest(unittest.TestCase):
             raise OSError('模拟读取失败')
         return bytes(self.read(address, size))
 
+    def single_eagle(self):
+        self.expanded()
+        self.data[0x94000] = record(100,{0:0x79B678,36:'BEAG'})
+        self.change(0xb6000,168,0x94000)
+        self.change(0xb7000,44,0x10000)
+        self.change(0xb7000,56,0x95000)
+        self.change(0xb7000,84,0x95000)
+        self.data[0x95000] = record(1224,{0:d.AIRCRAFT,16:73,108:160,136:55*256,140:48*256,
+                                          436:0x10000,1220:0xb7000})
+        self.data[0x91000] = record(100,{0:l.BUILDING_TYPE,36:'NAFLAK'})
+        self.change(0x83000,16,99)
+        self.change(0x83000,552,0x95000)
+
+    def test_single_eagle_and_flak_target_survive_replay(self):
+        self.single_eagle()
+        expected = 'BEAG#73 位置=(55,48) 生命参考=160 防空炮指向参考=1 NAFLAK#99(48,47)'
+        with tempfile.TemporaryDirectory() as tmp:
+            logger = l.Recorder(Path(tmp))
+            try:
+                logger.record(*l.capture(self.detailed))
+                path = Path(logger.file.name)
+            finally:
+                logger.close()
+            self.assertIn(expected,path.with_suffix('.txt').read_text(encoding='utf-8-sig'))
+            (_,_,detail), = live_report.replay(path.with_suffix('.r2log'))
+            self.assertFalse(detail.errors)
+            self.assertEqual(list(l.flight_reports(detail)),[expected])
+
+    def test_bad_flight_references_do_not_discard_base_or_team_evidence(self):
+        for address,offset in ((0xb7000,56),(0x95000,436),(0x95000,1220)):
+            self.single_eagle()
+            self.change(address,offset,0)
+            snapshot,detail = l.capture(self.detailed)
+            self.assertTrue(snapshot and detail.teams)
+            self.assertTrue(any(msg.startswith('黑鹰单机缺读') for msg in detail.errors))
+            self.assertNotIn((0x95000,1224),detail.records)
+            self.assertFalse(detail.aircraft)
+
     def two_factories(self):
         self.expanded()
         for base,items in ((l.BUILDINGS,(0x83000,0x84000)),(d.FACTORIES,(0x82000,0x85000)),
@@ -126,6 +164,38 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(row['在造车辆编号'],'(36,49) APOC#42 | (42,55) APOC#43')
         self.assertEqual(soviet.in_progress,{42:('(36,49)','APOC',23),43:('(42,55)','APOC',11)})
         self.assertNotIn('APOC',soviet.vehicles)
+
+    def test_vehicle_team_changes_follow_built_ids_without_bridging_missing_references(self):
+        self.two_factories()
+        self.data[0xbc000] = self.data[0xb7000].copy()
+        self.data[0xbd000] = record(224, {0:d.TEAM_TYPE,36:'Relief',216:0xb5000,220:0xb6000})
+        self.change(0xbc000,36,0xbd000)
+        self.data[d.TEAMS] = record(20, {4:0xbe000,8:2,16:2})
+        self.data[0xbe000] = struct.pack('<2I',0xb7000,0xbc000)
+        with tempfile.TemporaryDirectory() as tmp:
+            logger = l.Recorder(Path(tmp))
+            try:
+                logger.record(*l.capture(self.detailed))
+                path = Path(logger.file.name).with_suffix('.r2log')
+                self.change(0x84000,1052,0)
+                self.change(0x85000,84,0)
+                for frame,ref in ((160,0),(170,0xb7000),(180,0xb7000),(190,0xbc000),
+                                  (200,0xbf000),(210,0xb7000)):
+                    self.change(l.FRAME,0,frame)
+                    self.change(0x86000,1220,ref)
+                    logger.record(*l.capture(self.detailed))
+            finally:
+                logger.close()
+            lines = []
+            live_report.report(path,unit_teams=('APOC',),emit=lines.append)
+            events = [line for line in lines if '车辆编组' in line]
+            self.assertEqual([line.split()[0] for line in events],['160','170','190','210'])
+            self.assertTrue(all('APOC#43' in line and '第150帧 (42,55) 同号在造' in line for line in events))
+            self.assertIn('未编队 → Replace@B7000',events[1])
+            self.assertIn('第180帧 Replace@B7000 → Relief@BC000',events[2])
+            self.assertNotIn('→',events[3])
+            self.assertEqual([line for line in lines if line.startswith('在队变更')],
+                             ['在队变更  Russians House  APOC  Replace → Relief  原队仍可见  1 次'])
 
     def test_shipyard_and_land_factory_then_ship_track_in_replay(self):
         self.two_factories()

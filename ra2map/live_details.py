@@ -10,6 +10,8 @@ TRIGGER, TRIGGER_TYPE, EVENT, ACTION = 0x7AD9E0, 0x7ADA8C, 0x7AD700, 0x7AC65C
 UNIT_TYPE, BUILDING_TYPE, FACTORY = 0x7AE328, 0x79D1F8, 0x7A0EE0
 TYPES = {UNIT_TYPE, BUILDING_TYPE, 0x7A3A78, 0x79B678}
 FOOT, CELL, TAG, TAG_TYPE = 0x7A3540, 0x79DB04, 0x7AC700, 0x7AC7E4
+AIRCRAFT = 0x79B12C  # All 1,712 archived single-Eagle samples on original RA2 1.006.
+MAX_FLIGHT = 32
 
 
 def number(data, offset=0):
@@ -49,6 +51,9 @@ class Evidence:
         self.rules = {}
         self.triggers = {}
         self.teams = {}
+        self.eagle_sizes = {}
+        self.flight_teams = {}
+        self.aircraft = {}
         self.power = {}
         self.queues = {}
         self.production = {}
@@ -69,9 +74,9 @@ class Evidence:
             raise ValueError('扩展对象布局变化')
         return data
 
-    def attempt(self, group, fn, *args):
+    def attempt(self, group, fn, *args, **kwargs):
         try:
-            return fn(*args)
+            return fn(*args, **kwargs)
         except (ValueError, OSError, struct.error) as exc:
             self.errors.add(f'{group}缺读({exc})')
             return None
@@ -91,8 +96,10 @@ class Evidence:
         if count > 50 or size > 6:
             raise ValueError('脚本或队伍长度异常')
         steps = '→'.join('%d,%d' % struct.unpack_from('<ii', script, 164+8*i) for i in range(count))
-        members = ' '.join(f'{self.typename(number(force, 168+8*i))}×{number(force, 164+8*i)}'
-                           for i in range(size))
+        units = [(self.typename(number(force,168+8*i)),number(force,164+8*i)) for i in range(size)]
+        members = ' '.join(f'{name}×{amount}' for name,amount in units)
+        if units and all(name=='BEAG' and amount>0 for name,amount in units):
+            self.eagle_sizes[code] = sum(amount for _,amount in units)
         self.rules[code] = f'{members} 脚本 {label(script[36:100])} [{steps}]'
         return code
 
@@ -143,6 +150,44 @@ class Evidence:
             step, = struct.unpack_from('<i', script, 44)
             cursor = f'{label(active[36:100])}@{step}'
         self.teams[key] = (number(data, 44), f'{code} 实例={key:X} 步位参考={cursor} 编组参考={number(data, 72)}')
+        if code in self.eagle_sizes:
+            capacity = self.eagle_sizes[code]
+            self.flight_teams[key] = (code,capacity)
+            if number(data,72):
+                self.attempt('黑鹰单机' if capacity==1 else f'黑鹰编队 {code}/{key:X}',
+                             self.eagles,key,data,capacity)
+
+    def eagles(self, key, team, capacity):
+        """Commit only a complete, checked chain. Keep old single-plane traces readable."""
+        count,owner = number(team,72),number(team,44)
+        if not owner or not 1<=count<=capacity<=MAX_FLIGHT:
+            raise ValueError('编组人数异常')
+        size = 1224 if capacity==1 else 1228
+        member = number(team,84)
+        planes = {}
+        ids = {number(p,16) for p in self.aircraft.values()}
+        for _ in range(count):
+            if not member or member in planes or member in self.aircraft:
+                raise ValueError('成员链中断、重复或成环')
+            data = self.source(member,size)
+            if (len(data)!=size or number(data)!=AIRCRAFT or
+                    number(data,1220)!=key or number(data,436)!=owner):
+                raise ValueError('机体类别、小队或所属方不符')
+            ident = number(data,16)
+            if not ident or ident in ids:
+                raise ValueError('机体编号无效或重复')
+            planes[member] = data
+            ids.add(ident)
+            member = number(data,1224) if capacity>1 else 0
+        # +56 can be any current member, +84 is the head.
+        if member or number(team,56) not in planes:
+            raise ValueError('成员链与编组不符')
+        if capacity>1:
+            end = self.source(key,156)
+            if any(number(team,i)!=number(end,i) for i in (0,36,44,56,72,84)):
+                raise ValueError('采样时编组变化')
+        self.records.update({(addr,size):blob for addr,blob in planes.items()})
+        self.aircraft.update(planes)
 
     def queue(self, key):
         factory = self.checked(key, FACTORY, 108)
