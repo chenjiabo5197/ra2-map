@@ -28,6 +28,21 @@
 - **到位行为。** 默认 `attack_base_threats=True`，到位后先执行 `0,8`。设为 `False` 会跳过这一步，执行 `3,驻点 → 5,2 → 6,1`。此选项只改驻防小队脚本。开局预置车的普通警戒另用 `armor_on_guard` 指定。
 - **验证范围。** `bridgerelief` 已合测首次战损补位、新车先到位再遇敌和战后留守。`bridgeloss` 的新车到位时敌车还在，且脚本多一步 `0,8`。两局接战时机不同，不能把战后去向的差异完全归因于某一步脚本。正式关卡保留原有配置。
 
+## 攻防分队对照
+
+用[车辆编组回放](../skill/references/editing.md#车辆编组回放)复核下列四局。进攻队优先级均为 5，允许成员被重新招募。计时是地图事件参数，帧号是首次观察到补防车入队的游戏帧。
+
+| 记录 | 进攻首单计时 | 补防优先级 | 补防车号 | 入队帧 | 上一次采样 |
+|---|---:|---:|---:|---:|---|
+| [bridgeshared](#bridgeshared-记录) | 60 | 5 | 1019407 | 4246 | 未编队 |
+| [bridgepriority](#bridgepriority-记录) | 60 | 9 | 1019258 | 2238 | 2208 帧仍在进攻队 |
+| [bridgefirst](#bridgefirst-记录) | 130 | 9 | 1019334 | 2577 | 未编队 |
+| [bridgeequal](#bridgeequal-记录) | 130 | 5 | 1019431 | 5303 | 未编队 |
+
+**本地待测对照 `bridgelock`。** 沿用 `bridgepriority` 的优先级、订单时间和单重工布局。离线逐字节比较只差首行配置名和五车进攻队的 `AreTeamMembersRecruitable=yes → no`。若[南湾新版](../snow-echo.md#攻防分队)已有足够的同场证据，可跳过该局。
+
+全程旁观，不调兵、不建造、不维修。第二批犀牛上桥后再看五秒，提前结束或开局满一分钟也可停。先确认原驻军阵亡时进攻队已有成员，再追踪补防车来源、到岗及进攻队满编时间。两队当时都为空，只能判断新车首次分配。
+
 ## 试验配置
 
 [bridgepost](#bridgepost) · [bridgeloss](#bridgeloss) · [bridgestay](#bridgestay) · [bridgewatch](#bridgewatch) · [bridgerelief](#bridgerelief) · [bridgeshared](#bridgeshared) · [bridgepriority](#bridgepriority) · [bridgefirst](#bridgefirst) · [bridgeequal](#bridgeequal)

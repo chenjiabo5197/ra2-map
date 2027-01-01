@@ -273,7 +273,7 @@
 - **清敌后留守**　[主动选敌](experiments/garrison.md#bridgeloss)的新车清敌后转攻工事。需要守点时，可参照[空岗试验](experiments/garrison.md#bridgewatch)直接警戒，脚本为 `3,25 → 5,2 → 6,1`。检查换目标时的位置和目标编号，区分追击与转火。新车先到位和带敌补位仍需分开判断。
 - **脚本来源**　294 张去重地图中未找到完整脚本为 `3,路点 → 5,时长 → 6,1` 的案例。`099 清除行动 / sov01t.map` 的 `01000041` 用动作 80 派出步兵队 `01000039`，脚本 `01000037` 为 `3,8 → 5,8 → 3,7 → 5,8 → 6,1`，可供两点巡逻参考。
 - **确认谁在防守**　[原车始终存活](experiments/garrison.md#bridgestay)时，改动补防队脚本无法验证新车行为。可用[受损驻军](experiments/garrison.md#bridgerelief)触发一次战损补位，核对补车到岗、来敌越线、交战和战后位置。
-- **与进攻共用重工**　若关键路口急需补位，进攻队优先级 5 且允许招募时，可先试 `Garrison.priority=9`。对照[同级排队](experiments/garrison.md#bridgeshared)、[从集结中的进攻队调车](experiments/garrison.md#bridgepriority)、[空队争首车](experiments/garrison.md#bridgefirst)和[空队同级](experiments/garrison.md#bridgeequal)，高优先级让补防提前约 2,000–2,600 帧，代价是进攻队满编晚约 530–550 帧。进攻队已出发时能否调车仍待验证。
+- **与进攻共用重工**　在允许招募的历史试验中，补防队用 `Garrison.priority=9` 从优先级 5 的进攻队调车。对照[同级排队](experiments/garrison.md#bridgeshared)、[从集结中的进攻队调车](experiments/garrison.md#bridgepriority)、[空队争首车](experiments/garrison.md#bridgefirst)和[空队同级](experiments/garrison.md#bridgeequal)，高优先级让补防提前约 2,000–2,600 帧，代价是进攻队满编晚约 530–550 帧。[南湾旧局](snow-echo.md#攻防分队)已经观察到转队。新图优先保护在队成员，另核对首次归队与出发时刻。
 - **就近驻防**　`028 兵临城下 / all01t.map` 的苏军在原始坐标 (90,39)、(90,43) 各有一辆 `Area Guard` 犀牛，附近 (96,41)、(96,44) 有两辆 `Harvest` 矿车。原图犀牛末两位为 `1,1`。[驻军试验](experiments/mines.md#minesentry)沿用南湾的 `1,0`。[实测](experiments/mines.md#minesentry-记录)单车提前截住灰熊，战后停在交火点。布防时给矿车保留通路。
 - **保留独立矿区驻军**　[同型车缺编](experiments/mines.md#minecombo)时，尝试[只把驻军末两位改为 `0,0`](experiments/mines.md#minezero)。实测原车留守，三辆新车满编抵岸。分别核对在场数、出厂数和同队人数。其他兵种仍待测。
 - **常规进攻与反扑**　[单厂合测](experiments/mines.md#mineshared)先供三车反扑，再供两轮五车进攻。首队尚在作战时次队已开工，但两轮交火之间仍有约 2,550 帧空档。持续压力取决于接敌间隔和上一轮留下的战损。

@@ -2,6 +2,8 @@
 
 用 Python 生成、检查和预览红警 2 单人任务地图。正式关卡均为大图，包括第一关[「雪原回声 · 南湾防线」](docs/snow-echo.md)和第二关[「海峡封锁」](docs/strait-blockade.md)。地图所需的基础设置保存在 [allied.ini](missions/allied.ini)，首次生成无需原始地图或游戏目录。
 
+[南湾攻防复盘](docs/snow-echo.md#南湾攻防复盘)汇总 5 万版实测、20 万版的本地调整与下一局验收方法。可生成的版本以当前代码的 `--list` 输出为准。
+
 ## 统一入口
 
 用 `python -m missions.build --list` 查看所有关卡、版本和输出路径。`--probe` 在临时目录生成并校验，`--verify` 只读已发布的地图。省略这两个参数和试放选项时会更新所选版本的地图和 PNG。第一关默认生成南湾防线。加 `--variant rich-start` 选择 [AI 富资金版](docs/snow-echo.md#ai-富资金版)，可与 `--probe` 或 `--verify` 组合。旧命令 `python -m missions.build_echo` 和 `python -m missions.build_echo --large` 均指向南湾默认版。旧入口也会解析参数，查看帮助、只读校验或传入未知参数都不会生成地图。
