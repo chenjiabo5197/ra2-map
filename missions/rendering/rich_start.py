@@ -65,7 +65,10 @@ def assault_chart(m, cls, preview):
     text(38,52,'南湾防线',42,white,True)
     subtitle = cls.title.removeprefix('南湾防线 · ')+'版 · 地空协同' if cls.flank_assembly else cls.title
     watch = bool(getattr(cls,'watch_posts',()))
-    if watch:
+    lake_screen = cls.variant=='rich-sector-screen'
+    if lake_screen:
+        subtitle = '内湖联防版 · 海空协同'
+    elif watch:
         subtitle = '西岸接防版 · 反扑护航'
     text(240,56,subtitle,25,gold,True)
     text(1320,55,'盟军战役   /   01      ·      雪地   168 × 180      ·      静态简报',20,muted,False,'rm')
@@ -132,7 +135,10 @@ def assault_chart(m, cls, preview):
         mark(xy(49,121,m.w),'西湾集结区',blue,False)
         mark(xy(110,116,m.w),'东湾神盾',mint)
     elif sector:
-        if watch:
+        if lake_screen:
+            from ra2map.terrain import xy
+            mark(xy(19,73,m.w),'西岸内湖',gold)
+        elif watch:
             mark(m.wp[57],'西岸接防',mint,False)
         elif lake_test:
             from ra2map.terrain import xy
@@ -249,7 +255,16 @@ def assault_chart(m, cls, preview):
         for radius,color,width in ((13,ink,5),(13,gold,3)):
             d.ellipse((1192-radius,546-radius,1192+radius,546+radius),outline=color,width=width)
         d.polygon([(1185,522),(1199,522),(1192,532)],fill=gold,outline=ink)
-    if watch:
+    if lake_screen:
+        topics = (
+            ('守住南岸，准备超时空传送','派工程师占领中立油井。留意两岸集合的犀牛和 V3，',
+             '建成作战实验室后还要防备飞艇。'),
+            ('先用驱逐舰试探内湖','四座内湖任选一座。部分潜艇会出击，海蝎会拦截反潜机。',
+             '外湾船厂无法向湖内补船，可以分批消耗守军。'),
+            ('再传航母，试打岸边巨炮','尝试先清神盾，或直接攻击巨炮。留意舰载机起飞后，',
+             '近处海蝎是否转打船体，远处海蝎能否继续对空。'),
+        )
+    elif watch:
         topics = (
             ('先守住南岸入口','自行占井、建作战实验室，观察两轮飞艇和正面装甲。',
              '金圈是集合点。留意犀牛能否等到 V3 再进攻。'),
@@ -287,6 +302,8 @@ def assault_chart(m, cls, preview):
     if sector:
         note = ('接战后可停。满 18 分钟、战败、持续卡顿或报错也可停。' if rally_test else
                 '敌方基地各自生产。佯攻、换线和撤回维修都可以灵活使用。')
+    if lake_screen:
+        note = '首轮舰载机返航后再看 15 秒。舰队受阻或本局满 18 分钟也可停。'
     text(x,812,note,19,mint)
     return page
 

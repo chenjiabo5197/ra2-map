@@ -107,7 +107,7 @@ python -m missions.sortie_report 新关卡/运行记录/RA2-20270101-191746-9159
 python -m missions.sortie_report 新关卡/运行记录/RA2-20270102-015350-470397.r2log --variant rich-defense --after 115977
 python -m missions.sortie_report 新关卡/运行记录/RA2-20270102-015350-470397.r2log --variant rich-defense --responses
 python -m missions.sortie_report 新关卡/运行记录/RA2-20270102-133736-856876.r2log --variant rich-sector --responses
-python -m missions.sortie_report 新关卡/运行记录/本局.r2log --variant rich-sector-watch --responses --after 0
+python -m missions.sortie_report 新关卡/运行记录/本局.r2log --variant rich-sector-screen --responses --after 0
 python -m missions.sortie_report 新关卡/运行记录/RA2-20270102-192157-343765.r2log --variant rich-sector-cover --after 0 --air-shifts 0 825 930 1125 1200 1215 1230 1245 1275 1425 1530
 ~~~
 
@@ -165,7 +165,11 @@ python -m missions.sortie_report 新关卡/运行记录/RA2-20270102-192157-3437
 
 ### 海军回放与排错
 
-**四座内湖。** 用 `python -m missions.analysis.lakes <本局.r2log> --variant rich-sector-lakes`。旧版改用对应版本名。若记录含入口哈希，先与参考图核对。按实际连通水域分组，只在同湖、同次采样内解析敌对双方指向。展示船只首见批次、潜艇和航母最低在场生命、不同编号的选敌组合。反潜机、舰载机和黑鹰只计常规采样中可辨认的在飞机体，缺读时保留舰艇数据。岸上目标、跨湖选敌或帧间短促接触可能遗漏，结合下方全局回放查证。[上局样本](../../snow-echo/playtests.md#两湾警报反潜与海空攻防)对应 `rich-sector-cover`。
+**四座内湖。** 用 `python -m missions.analysis.lakes <本局.r2log> --variant rich-sector-screen`。旧版改用对应版本名。若记录含入口哈希，先与参考图核对。按实际连通水域分组，只在同湖、同次采样内解析敌对双方指向。展示船只首见批次、潜艇和航母最低在场生命、不同编号的选敌组合。反潜机、舰载机和黑鹰只计常规采样中可辨认的在飞机体，缺读时保留舰艇数据。跨湖选敌、离开湖面的飞机或帧间短促接触可能遗漏，结合下方全局回放查证。[上局样本](../../snow-echo/playtests.md#两湾警报反潜与海空攻防)对应 `rich-sector-cover`。
+
+**海蝎和岸防。** [内湖回放](../../../missions/analysis/lakes.py)与试验场共用同一统计方法。以本湖可见在飞舰载机的采样为分母。双舰同时对空另列是否分打不同飞机。只在同湖能找到玩家航母时，按海蝎距最近航母的水平距离分为 5 格内外，统计选中航母或舰载机的次数。每舰每次采样单计，距离不代表强制切换阈值。
+
+舰载机指向建筑时另记首次、末次和最低在场生命。最后一次指向后继续看 150 帧内的同址同编号同建筑，消失即停止。该窗口用于捕捉延迟掉血。[站位对照](../../experiments/bridge.md#jointcover-记录)第 6541 帧最后指向时岸炮仍有 900 生命，第 6566、6592 帧才降至 620、500。低血量可能还受其他火力影响。
 
 用 `python -m ra2map.live_report <本局.r2log> --fleet`，可附 `--start 10000 --end 16500` 截取帧段。[海军摘要](../../../ra2map/recording/naval.py)从同帧对象核对玩家和 AI 的舰艇指向、掉血、舰艇在造编号、编队步位和动作 4 申请舰队的触发器状态，包括受袭或计时与船厂存续组合的条件。缺读或重试时重取截面，消失不直接判作战沉。海蝎指向黑鹰时与[黑鹰编队回放](#黑鹰编队回放)对照。确认新记录器已加载海蝎防空加采，旧日志只用已有采样。具体警报编号和对照见[两湾主动护航](../../snow-echo/naval.md#两湾主动护航与海空协同)。
 

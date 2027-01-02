@@ -16,7 +16,7 @@
 
 **最近实测的大图**是[海空联防版](docs/snow-echo/playtests.md#海空联防版合测实录) `rich-sector-cover`。两岸失去船厂后仍有新车开工。23 支常规攻坚队中，V3 首次抵近入口时，身边 8 格内有同队犀牛的为 0 支。
 
-**接下来的大图验收**用[西岸接防版](docs/snow-echo/defense.md#西岸接防版) `rich-sector-watch`。它已合入[前沿集合与地空协同](docs/snow-echo/assault.md#前沿集合与地空协同)、炮群协防和内湖护航，已离线读回。[小图反扑](docs/experiments/bridge.md#flankrally-记录)中四车等齐后共同选敌，后续仍会分散。大图实测暂缓，恢复后按[同局验收表](docs/snow-echo.md#合并版同局验收)分项复核。
+**接下来的大图验收**用[内湖联防版](docs/snow-echo/naval.md#内湖联防版) `rich-sector-screen`。它继承[西岸接防](docs/snow-echo/defense.md#西岸接防版)，已合入[前沿集合与地空协同](docs/snow-echo/assault.md#前沿集合与地空协同)、炮群协防和内湖护航，已离线读回。[小图反扑](docs/experiments/bridge.md#flankrally-记录)中四车等齐后共同选敌，后续仍会分散。大图实测暂缓，恢复后按[同局验收表](docs/snow-echo.md#合并版同局验收)分项复核。
 
 | 对照 | 结论 |
 |---|---|
@@ -77,6 +77,7 @@ $python = '.\.venv\Scripts\python.exe'
 | `python -m missions.build 1 --variant rich-sector-lakes` | 南湾防线 · [海空联防版内湖护航](docs/snow-echo/naval.md#海空联防版内湖护航) | 168 × 180 | `新关卡/南湾防线-海空联防版-内湖护航/` |
 | `python -m missions.build 1 --variant rich-sector-rally` | 南湾防线 · [前沿集合](docs/snow-echo/assault.md#前沿集合与地空协同) | 168 × 180 | `新关卡/南湾防线-前沿集合版/` |
 | `python -m missions.build 1 --variant rich-sector-watch` | 南湾防线 · [西岸接防](docs/snow-echo/defense.md#西岸接防版) | 168 × 180 | `新关卡/南湾防线-西岸接防版/` |
+| `python -m missions.build 1 --variant rich-sector-screen` | 南湾防线 · [内湖联防](docs/snow-echo/naval.md#内湖联防版) | 168 × 180 | `新关卡/南湾防线-内湖联防版/` |
 | `python -m missions.build 2` | 海峡封锁 | 184 × 180 | `新关卡/02-海峡封锁/` |
 
 ## 第二关「海峡封锁」

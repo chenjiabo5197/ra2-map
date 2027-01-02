@@ -20,6 +20,7 @@ from missions.levels.bay_push import RichSectorPush
 from missions.levels.bay_relief import RichSectorRelief
 from missions.levels.bay_lakes import RichSectorLakes
 from missions.levels.bay_rally import RichSectorRally, RichSectorWatch
+from missions.levels.bay_screen import RichSectorScreen
 
 GOLDEN = {
     1: {
@@ -33,6 +34,7 @@ GOLDEN = {
         'rich-sector-lakes': ('56a87f532008b4a3a8176b6ae7b4dc64098ae6cafeb7abd21fad3ad467e7ba02',692690),
         'rich-sector-rally': ('63f49c60eb73b1b880cfb9ea8fcefffd8674fbc945db158c2de3ebe757da641c',692744),
         'rich-sector-watch': ('97b0bc6407afa906460dd31a850982d8aa3290933bb1422deabd3b4d6bc0d97d',692734),
+        'rich-sector-screen': ('46e0d25d7cbd56ec96f3fa4a0382d213755e3cd057cbe7ff8e99593fa6622b81',693576),
         'rich-start': ('1de71487ecd469d81885e80b7c34b0f13504a73190c94463bc65008c38bd60ef',630673),
         'rich-assault': ('587cf498d619a161ad9a1bfe503a2d7399c1a0fe6c9d042227bfaea478e600b3',637202),
         'rich-defense': ('30e56bf7e25e197ccfa78389fd23270c7c2865e30856a6b3aba323228dc8f78f',687074),
@@ -52,7 +54,8 @@ class GoldenTest(unittest.TestCase):
         self.assertEqual(set(MISSIONS[1]),{'large','rich-start','rich-assault','rich-sortie','rich-defense',
                                            'rich-escort','rich-intercept','rich-fleet','rich-sector','rich-sector-once',
                                            'rich-sector-ready','rich-sector-cover','rich-sector-push',
-                                           'rich-sector-relief','rich-sector-lakes','rich-sector-rally','rich-sector-watch'})
+                                           'rich-sector-relief','rich-sector-lakes','rich-sector-rally','rich-sector-watch',
+                                           'rich-sector-screen'})
         self.assertIs(lookup(1,'rich-fleet').cls,RichFleet)
         self.assertIs(lookup(1,'rich-sector').cls,RichSector)
         self.assertIs(lookup(1,'rich-sector-once').cls,RichSectorOnce)
@@ -63,6 +66,7 @@ class GoldenTest(unittest.TestCase):
         self.assertIs(lookup(1,'rich-sector-lakes').cls,RichSectorLakes)
         self.assertIs(lookup(1,'rich-sector-rally').cls,RichSectorRally)
         self.assertIs(lookup(1,'rich-sector-watch').cls,RichSectorWatch)
+        self.assertIs(lookup(1,'rich-sector-screen').cls,RichSectorScreen)
         self.assertIs(lookup(1,'rich-start').cls,RichStart)
         self.assertIs(lookup(1,'rich-assault').cls,RichAssault)
         self.assertIs(lookup(1,'rich-sortie').cls,RichSortie)

@@ -39,6 +39,13 @@ class ModulesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'between map cells'):
             anchor('NASAM',78,100.5,168)
 
+    def test_unit_half_steps_serialize_as_whole_game_cells(self):
+        campaign = Outpost()
+        campaign.unit(campaign.player,'MTNK',20.5,18.5)
+        self.assertEqual(campaign.units[-1].split(',')[3:5],['40','42'])
+        with self.assertRaisesRegex(ValueError,'between map cells'):
+            campaign.unit(campaign.player,'MTNK',20,18.5)
+
     def test_air_clock_rejects_unsupported_orders_and_preserves_mean_period(self):
         air = Assault('Air',0,1890,1200,((1,'ZEP'),),target=2,needs_lab=True)
         armor = Assault('Column',0,1050,450,((4,'HTNK'),))

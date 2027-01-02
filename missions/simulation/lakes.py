@@ -1,6 +1,6 @@
 """Static South Bay naval contacts. Never infer kills or orders from range alone."""
 from collections import Counter
-from math import dist
+from math import dist, hypot
 
 from ra2map.terrain import box
 from .air import AA, contact_segments, network
@@ -29,14 +29,19 @@ def matches(links, cells):
     return tuple(simultaneous([links[p][i] for p in cells]) for i in range(2))
 
 
+def fleet_positions(available):
+    for x,y in available:
+        cells = tuple(box(x-1,y-1,3,3))
+        if available.issuperset(cells):
+            yield (x,y),cells
+
+
 def landings(screen, lake, radius=7, lost=()):
     """Reopen cleared squares after a loss, even if the original formation did not fit."""
     available = lake & screen.free.union(lost)
     links = contacts(screen,lake,radius,lost)
-    for x,y in available:
-        cells = tuple(box(x-1,y-1,3,3))
-        if available.issuperset(cells):
-            yield (x,y),matches(links,cells)
+    for p,cells in fleet_positions(available):
+        yield p,matches(links,cells)
 
 
 def protection(screen, lake):
@@ -49,7 +54,9 @@ def carrier_tracks(screen, lake, targets, starts=None):
     """Local AA intervals before release. Keep short and immediate releases in the sample."""
     ships = {p:n for n in ('AEGIS','HYD') for p in screen.guards[n] & lake}
     available = screen.free & lake
-    for p in available if starts is None else available.intersection(starts):
+    if starts is not None:
+        available.intersection_update(starts)
+    for p in available:
         for target in targets:
             length = dist(p,target)
             if length>25:
@@ -78,23 +85,51 @@ def overlap(intervals):
                 for start,_ in spans),default=0)
 
 
-def route_stats(screen, lake, targets, starts=None):
+def hull_distance(q, p, formation):
+    if not formation:
+        return dist(p,q)
+    # The center launches, but any of the nine hulls may draw surface fire.
+    return hypot(max(0,abs(p[0]-q[0])-1),max(0,abs(p[1]-q[1])-1))
+
+
+def route_stats(screen, lake, targets, starts=None, *, formation=False):
     """Stress surface distraction and one escort loss. No assumed automatic target switching."""
     counts = Counter()
-    for p,_,aegis,hyd in carrier_tracks(screen,lake,targets,starts):
+    if formation:
+        free = screen.free & lake
+        starts = {p for p,_ in fleet_positions(free if starts is None else starts & free)}
+    for p,target,aegis,hyd in carrier_tracks(screen,lake,targets,starts):
         counts['routes'] += 1
+        counts['short'] += dist(p,target)<11
+        counts['instant'] += dist(p,target)<=5
         counts['no_navy'] += not aegis and not hyd
         counts['no_hyd'] += not hyd
         counts['pairs'] += len(hyd)>=2
         # A ship close enough to shoot a hull may ignore the Hornets. Test
         # the surface range and a one-cell margin, independently of Aegis.
-        far = {q:span for q,span in hyd.items() if dist(p,q)>5}
+        far = [(distance,span) for q,span in hyd.items()
+               if (distance:=hull_distance(q,p,formation))>5]
         counts['distant'] += len(far)>=2
-        shared = overlap(far.values())
+        shared = overlap(span for _,span in far)
         counts['simultaneous'] += shared>=2
         counts['after_loss'] += shared>=3
-        counts['buffered'] += overlap(span for q,span in far.items() if dist(p,q)>6)>=2
+        counts['buffered'] += overlap(span for distance,span in far if distance>6)>=2
     return counts
+
+
+def comparison(before, after):
+    """Pair identical launches and targets across two exported maps, lake by lake."""
+    old,new = Screen(before),Screen(after)
+    common = old.free & new.free
+    def guns_on(m):
+        return {p for p,n in network(m).items() if n=='GTGCAN'}
+    guns = guns_on(before) & guns_on(after)
+    cruisers = old.guards['AEGIS'] & new.guards['AEGIS'] & set.union(*new.lakes)
+    for name,targets,group in (('guns',guns,False),('fleet',guns,True),('cruisers',cruisers,False)):
+        for i,(a,b) in enumerate(zip(old.lakes,new.lakes),1):
+            starts = common & a & b
+            yield name,i,tuple(route_stats(s,lake,targets,starts,formation=group)
+                               for s,lake in ((old,a),(new,b)))
 
 
 def waves(screen):
@@ -148,6 +183,9 @@ def report(m, *, air=False):
               runs['routes'],runs['no_navy'],runs['no_hyd'],runs['pairs'])
         print('pairs beyond 5 / simultaneous / still paired after one loss / simultaneous beyond 6',
               runs['distant'],runs['simultaneous'],runs['after_loss'],runs['buffered'])
+        print('under 6 cells of flight / already within release range',runs['short'],runs['instant'])
+        exposed = Counter(p for p in lone for gun in guns if dist(p,gun)<=5)
+        print('immediate releases out of surface contact, cells / routes',len(exposed),sum(exposed.values()))
     for wave,blocked,fresh,remaining in waves(screen):
         print(wave,'obstructed',blocked,'subs / destroyers, fresh',fresh,'after prior losses',remaining)
     if air:
@@ -161,6 +199,13 @@ if __name__=='__main__':
     from missions.levels.rich_defense import RichDefense
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--variant',choices=bay_keys(RichDefense),default='rich-sector-lakes')
+    parser.add_argument('--compare',choices=bay_keys(RichDefense),help='baseline for matched routes')
     parser.add_argument('--air',action='store_true',help='compare Eagle access after losing the bay fleets')
     args = parser.parse_args()
-    report(verify_published(lookup(1,args.variant))[0],air=args.air)
+    current = verify_published(lookup(1,args.variant))[0]
+    report(current,air=args.air)
+    if args.compare:
+        baseline = verify_published(lookup(1,args.compare))[0]
+        for name,i,(a,b) in comparison(baseline,current):
+            print(name,i,'shared routes',a['routes'],'simultaneous / after loss / beyond 6',
+                  *((row['simultaneous'],row['after_loss'],row['buffered']) for row in (a,b)))

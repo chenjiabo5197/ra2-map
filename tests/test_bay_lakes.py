@@ -1,17 +1,99 @@
 """Check the complete map and local naval coverage, independently of any saved game."""
 from collections import Counter
 from pathlib import Path
+from struct import pack_into
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
-from missions.analysis.lakes import Battle
+from missions.analysis.lakes import Battle, ShoreBattle
+from ra2map import live
 from missions.levels.bay_lakes import RichSectorLakes
+from missions.levels.bay_rally import RichSectorWatch
 from missions.levels.bay_relief import RichSectorRelief
+from missions.levels.bay_screen import RichSectorScreen
 from missions.pipeline import checked_generate
 from missions.simulation.air import contact_segments, network
 from missions.simulation.fleet import Screen
-from missions.simulation.lakes import carrier_runs, landings, protection, waves
+from missions.simulation.lakes import carrier_runs, comparison, hull_distance, landings, overlap, protection, waves
 from missions.validators.common import sections
+
+
+class LakeScreenTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'all01t.map'
+            cls.before,_,_ = checked_generate(path,RichSectorWatch)
+            cls.after,_,_ = checked_generate(path,RichSectorScreen)
+        cls.screen = Screen(cls.after)
+
+    def test_only_inner_stationary_sentries_change(self):
+        self.assertEqual(self.before.tiles,self.after.tiles)
+        self.assertEqual(self.before.wp,self.after.wp)
+        self.assertIs(RichSectorScreen.production,RichSectorWatch.production)
+        for key in ('Triggers','Tags','Events','Actions','TeamTypes','ScriptTypes','TaskForces'):
+            self.assertEqual(sections(self.before)(key),sections(self.after)(key))
+        old,new = (Counter(tuple(r) for *_,r in m.objects) for m in (self.before,self.after))
+        for diff,hyd in ((old-new,25),(new-old,38)):
+            self.assertEqual(Counter(r[1] for r in diff.elements()),{'HYD':hyd,'SUB':3})
+            for r in diff:
+                self.assertNotEqual(r[0],'Alliance House')
+                self.assertEqual((r[6],r[7],r[-2:]),('Guard','None',('0','0')))
+                self.assertTrue(any((int(r[3]),int(r[4])) in lake for lake in self.screen.lakes))
+
+    def test_two_escorts_need_a_shared_window_away_from_hulls(self):
+        self.assertEqual(overlap([]),0)
+        self.assertEqual(overlap([(-12,-6),(-6,0)]),1)
+        self.assertEqual(overlap([(-12,-2),(-8,0),(-8,-2)]),3)
+        self.assertEqual(hull_distance((6,1),(0,0),True),5)
+        self.assertGreater(hull_distance((6,1),(0,0),False),6)
+
+    def test_late_damage_stays_with_the_same_shore_target(self):
+        battle = ShoreBattle()
+        building,kind = bytearray(1056),bytearray(100)
+        pack_into('<I',building,0,live.BUILDING)
+        pack_into('<ii',building,136,60*256,39*256)
+        pack_into('<I',building,1048,2)
+        pack_into('<I',kind,0,live.BUILDING_TYPE)
+        kind[36:42] = b'NAFLAK'
+        units = {3:((True,'HORNET',10),50,1)}
+        for frame,uid,hp in ((10,1,900),(61,1,500),(80,2,100),(200,1,50)):
+            pack_into('<I',building,16,uid)
+            pack_into('<I',building,108,hp)
+            row = SimpleNamespace(frame=frame,records={(1,1056):building,(2,100):kind})
+            battle.shore_locks(row,units if frame==10 else {})
+        target, = battle.shore.values()
+        self.assertEqual((target.last,target.locked_low,target.low,target.seen),(10,900,500,61))
+
+    def test_each_lake_improves_on_matching_launches_and_targets(self):
+        rows = list(comparison(self.before,self.after))
+        self.assertEqual(Counter(k for k,_,_ in rows),{'guns':4,'fleet':4,'cruisers':4})
+        for kind,i,(old,new) in rows:
+            with self.subTest(kind=kind,lake=i):
+                self.assertEqual(old['routes'],new['routes'])
+                self.assertGreater(old['routes'],1000)
+                for metric in ('simultaneous','after_loss','buffered'):
+                    self.assertGreater(new[metric],old[metric])
+                if kind=='guns':
+                    self.assertGreater(new['simultaneous'],new['routes']*.6)
+
+    def test_asw_cover_and_torpedo_contacts_after_pursuit(self):
+        mobile = {p for _,_,n,p,r in self.after.objects if n=='SUB' and r[6]=='Area Guard'}
+        old = Screen(self.before)
+        for lake in self.screen.lakes:
+            guard = protection(self.screen,lake)
+            self.assertGreaterEqual(min(map(len,guard.values())),2)
+            self.assertGreaterEqual(sum(len(v)>=3 for v in guard.values()),12)
+            original = dict(landings(old,lake))
+            fresh = dict(landings(self.screen,lake))
+            self.assertGreater(len(fresh),len(original)*.95)
+            self.assertGreater(sum(a>=2 for a,b in fresh.values()),len(fresh)*.9)
+            self.assertTrue(all(a for a,b in fresh.values()))
+            self.assertEqual(len(lake & mobile),5)
+            self.assertTrue(all(a for _,(a,b) in landings(self.screen,lake,lost=mobile)))
+            for lost in ((),mobile):
+                self.assertTrue(all(a or b for _,(a,b) in landings(self.screen,lake,6,lost)))
 
 
 class LakeTest(unittest.TestCase):

@@ -13,6 +13,7 @@ from missions.levels.bay_fleet import RichFleet, RichSector, RichSectorOnce, Ric
 from missions.levels.bay_push import RichSectorPush
 from missions.levels.bay_lakes import RichSectorLakes
 from missions.levels.bay_rally import RichSectorRally, RichSectorWatch
+from missions.levels.bay_screen import RichSectorScreen
 from missions.levels.bay_relief import RichSectorRelief
 from missions.trials import ProvingGround
 
@@ -45,6 +46,7 @@ MISSIONS = {
         'rich-sector-relief': Variant('rich-sector-relief', RichSectorRelief, OUTPUT_ROOT/'南湾防线-区域防守版-炮群协防'),
         'rich-sector-rally': Variant('rich-sector-rally', RichSectorRally, OUTPUT_ROOT/'南湾防线-前沿集合版'),
         'rich-sector-watch': Variant('rich-sector-watch', RichSectorWatch, OUTPUT_ROOT/'南湾防线-西岸接防版'),
+        'rich-sector-screen': Variant('rich-sector-screen', RichSectorScreen, OUTPUT_ROOT/'南湾防线-内湖联防版'),
     },
     2: {'default': Variant('default', Mission02, OUTPUT_ROOT/'02-海峡封锁', filename='all02s.map', playtest=True)},
 }

@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from missions.analysis import lakes, sorties
+from missions.analysis.lakes import ShoreBattle
 from missions.checks import flood, inspect_layout, require, sections
 from missions.experiments.joint import RELIEF_CASES
 from missions.pipeline import checked_generate
@@ -65,38 +66,6 @@ class FirstCrossing:
     def report(self):
         print('开局驻军、越线灰熊编号',self.guard,self.scout,'首次观测',self.first,
               '首伤',self.hits,'末见',self.last)
-
-
-class ShoreBattle(lakes.Battle):
-    """Keep individual Scorpion assignments while airborne Hornets are visible."""
-    def __init__(self):
-        super().__init__()
-        self.strike_samples = 0
-        self.focus = defaultdict(Counter)
-        self.air_pairs = []
-
-    def observe(self,frame,units):
-        super().observe(frame,units)
-        if not any(key[:2]==(True,'HORNET') for key,_,_ in units.values()):
-            return
-        self.strike_samples += 1
-        aiming = []
-        for (player,kind,uid),_,target in units.values():
-            if player or kind!='HYD':
-                continue
-            enemy = units[target][0] if target in units else None
-            name = enemy[1] if enemy and enemy[0] else '?'
-            self.focus[uid][name] += 1
-            if name=='HORNET':
-                aiming.append(enemy[2])
-        if len(aiming)>=2:
-            self.air_pairs.append((frame,len(set(aiming))))
-
-    def report(self):
-        super().report()
-        print('舰载机在场采样',self.strike_samples,'各海蝎指向次数（? 为无可辨认目标）',
-              {uid:dict(counts) for uid,counts in self.focus.items()})
-        print('海蝎同时指向舰载机的帧与不同目标数',self.air_pairs)
 
 
 class FleetEntries:

@@ -25,13 +25,18 @@ FOUNDATIONS = {
 }
 
 
-def anchor(name,u,v,width):
-    w,h = PADS[name]
+def _object_cell(label,u,v,width):
     x,y = xy(u,v,width)
     # A pair of half steps in preview UV also maps to a whole game cell.
     if x!=int(x) or y!=int(y):
-        raise ValueError(f'building {name} at {u,v} is between map cells')
-    return int(x)-(w-1)//2,int(y)-(h-1)//2
+        raise ValueError(f'{label} at {u,v} is between map cells')
+    return int(x),int(y)
+
+
+def anchor(name,u,v,width):
+    w,h = PADS[name]
+    x,y = _object_cell(f'building {name}',u,v,width)
+    return x-(w-1)//2,y-(h-1)//2
 
 
 def factory_exit(x,y):
@@ -108,7 +113,7 @@ class Placement:
                 or any(type(bit) is not int or bit not in (0,1) for bit in recruitment)):
             raise ValueError('expected two binary recruitment flags')
         flags = f'{recruitment[0]},{recruitment[1]}'
-        p = xy(u,v,self.width)
+        p = _object_cell(f'unit {name}',u,v,self.width)
         if not self.unit_cell(name,p) or p in self.trees or p in self.ore:
             raise ValueError(f'unit {name} at {u,v} blocked {self.tiles.get(p)}')
         self.busy.add(p)
