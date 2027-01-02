@@ -8,12 +8,12 @@ from unittest.mock import patch
 
 from ra2map import air_tracking as air, flight_report, live, trace
 from ra2map import live_details as d
-from tests import test_live
+from tests import live_support
 
 
 class FormationTest(unittest.TestCase):
     def setUp(self):
-        sim = test_live.LiveTest()
+        sim = live_support.LiveTestCase()
         sim.setUp()
         sim.single_eagle()
         self.sim = sim
@@ -24,13 +24,13 @@ class FormationTest(unittest.TestCase):
         # The second reference is not required to be the head.
         sim.change(self.team,56,self.members[3])
         for i,p in enumerate(self.members):
-            sim.data[p] = test_live.record(1228,{
+            sim.data[p] = live_support.record(1228,{
                 0:d.AIRCRAFT,16:73+i,108:200,136:(65+i)*256+128,140:28*256+128,
                 144:900,436:0x10000,552:0x83000,1220:self.team,
                 1224:self.members[i+1] if i<7 else 0})
         sim.change(0x83000,1052,0)
-        sim.data[0x91000] = test_live.record(100,{0:live.BUILDING_TYPE,36:'NANRCT'})
-        sim.data[0x90000] = test_live.record(100,{0:live.UNIT_TYPE,36:'AEGIS'})
+        sim.data[0x91000] = live_support.record(100,{0:live.BUILDING_TYPE,36:'NANRCT'})
+        sim.data[0x90000] = live_support.record(100,{0:live.UNIT_TYPE,36:'AEGIS'})
         sim.change(0x80000,1220,0)
         sim.change(0x80000,552,self.members[0])
         sim.change(0x82000,84,0)
@@ -42,8 +42,8 @@ class FormationTest(unittest.TestCase):
         sim = self.sim
         sim.change(d.TEAMS,16,0)
         sim.change(0xb3000,44,17)  # No scripted BEAG team or reinforcement.
-        sim.data[d.AIRCRAFTS] = test_live.record(20,{4:0xc0000,8:8,16:8})
-        sim.data[0xc0000] = test_live.record(32,{4*i:p for i,p in enumerate(self.members)})
+        sim.data[d.AIRCRAFTS] = live_support.record(20,{4:0xc0000,8:8,16:8})
+        sim.data[0xc0000] = live_support.record(32,{4*i:p for i,p in enumerate(self.members)})
         for p in self.members:
             sim.data[p].extend(bytes(1456-1228))
             sim.change(p,1220,0)
@@ -67,7 +67,7 @@ class FormationTest(unittest.TestCase):
                 for p in self.members:
                     sim.change(p,136,62*256+128)
                 _,next_detail = self.capture()
-                legacy[live.FRAME,4] = test_live.record(4,{0:149})
+                legacy[live.FRAME,4] = live_support.record(4,{0:149})
                 for frame,records in ((149,legacy),(150,detail.records),(151,next_detail.records)):
                     writer.append(frame,frame,0,0,records)
             summary = flight_report.report(path,gate=(63,28,-1,0),emit=events.append)
@@ -79,7 +79,7 @@ class FormationTest(unittest.TestCase):
     def test_player_filter_excludes_parked_foreign_queued_and_other_aircraft(self):
         self.manual_flight()
         sim = self.sim
-        sim.data[0xd0000] = test_live.record(100,{0:d.AIRCRAFT_TYPE,36:'ORCA'})
+        sim.data[0xd0000] = live_support.record(100,{0:d.AIRCRAFT_TYPE,36:'ORCA'})
         for p,(off,value) in zip(self.members,((144,0),(436,0x30000),(108,0),
                                                (1452,0xd0000),(1220,self.team),(136,0))):
             sim.change(p,off,value)
@@ -132,7 +132,7 @@ class FormationTest(unittest.TestCase):
         sim.change(live.FRAME,0,151)
         for i in range(100):
             p = 0xe0000+i*2048
-            data = test_live.record(1056,{0:live.BUILDING,16:i+200,108:900,436:0x30000,
+            data = live_support.record(1056,{0:live.BUILDING,16:i+200,108:900,436:0x30000,
                                           136:(65+i)*256,140:28*256})
             ev.objects[p] = f'NAFLAK#{i+200}'
             ev.records[p,1056] = sim.data[p] = data
@@ -217,10 +217,10 @@ class FormationTest(unittest.TestCase):
         other,plane = 0xbc000,0xbd000
         for off in (8,16):
             sim.change(d.TEAMS,off,2)
-        sim.data[d.TEAMS+8] = test_live.record(8,{0:self.team,4:other})
-        sim.data[other] = test_live.record(156,{0:d.TEAM,36:0xb4000,44:0x10000,
+        sim.data[d.TEAMS+8] = live_support.record(8,{0:self.team,4:other})
+        sim.data[other] = live_support.record(156,{0:d.TEAM,36:0xb4000,44:0x10000,
                                                 56:plane,72:1,84:plane})
-        sim.data[plane] = test_live.record(1228,{0:d.AIRCRAFT,16:90,108:42,436:0x10000,1220:other})
+        sim.data[plane] = live_support.record(1228,{0:d.AIRCRAFT,16:90,108:42,436:0x10000,1220:other})
         _,ev = self.capture()
         self.assertFalse(ev.errors)
         self.assertEqual(len(ev.aircraft),9)

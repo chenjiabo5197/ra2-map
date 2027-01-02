@@ -221,7 +221,7 @@
 
 **排查出厂后停留。** 本局第 2021 帧小队编组参考为 2、步位 0，但同次采样跨 2 帧，两车的小队引用已清空。第 2071 帧起小队实例也消失。遇到这样的记录，先看相邻采样和车上引用，再按车号追踪后续行为。两车从第 2266 帧起连续 177 次采样停在厂旁，全局目标引用均为空，距工事中心最近约 25 格。对照组 `v3pair` 首次造成伤害时两车距右碉堡约 17.5、17.2 格，均指向该碉堡。两组都留在北岸，能区分警戒与远射的证据是射距、目标引用和建筑生命。
 
-**应用范围。** 只给双 V3 攻坚订单 `West siege`、`East siege` 和 `Siege` 设置 `only_target_house_enemy=False`。读回时按小队名查 `TaskForce`、`Script` 和 `OnlyTargetHouseEnemy`，另查 `East power raid` 和 `Cut power` 仍用 `0,9 → 0,1`、`yes`。这两支袭电队未做同类实测。见[南湾回归测试](../../tests/test_echo.py)和[海峡回归测试](../../tests/test_mission02.py)。
+**应用范围。** 只给双 V3 攻坚订单 `West siege`、`East siege` 和 `Siege` 设置 `only_target_house_enemy=False`。读回时按小队名查 `TaskForce`、`Script` 和 `OnlyTargetHouseEnemy`，另查 `East power raid` 和 `Cut power` 仍用 `0,9 → 0,1`、`yes`。这两支袭电队未做同类实测。见[南湾回归测试](../../tests/test_bay_defense.py)和[海峡回归测试](../../tests/test_mission02.py)。
 
 #### v3strict 记录
 

@@ -239,7 +239,7 @@
 
 ### 西岸截击版
 
-**离线候选，实机待验。** `python -m missions.build 1 --variant rich-intercept`，追加 `--verify` 读回。成品 `de7c8d7a0c47` 在 `新关卡/南湾防线-西岸截击版/`。以分区版 `30e56bf7e25e` 为对照，保留玩家开局、四家各 20 万、炮位、攻防编制、进攻时序和后方预备队。[海湾与内湖版](naval.md#海湾与内湖版)已合并本节路线与护航改动，优先复用同局接战。复用 [guardlimit](../experiments/garrison.md#guardlimit-记录) 的单次请求和多点循环，战损只绑定原车。见[关卡配置](../../missions/levels/bay_intercept.py)和[成品测试](../../tests/test_echo.py)。
+**离线候选，实机待验。** `python -m missions.build 1 --variant rich-intercept`，追加 `--verify` 读回。成品 `de7c8d7a0c47` 在 `新关卡/南湾防线-西岸截击版/`。以分区版 `30e56bf7e25e` 为对照，保留玩家开局、四家各 20 万、炮位、攻防编制、进攻时序和后方预备队。[海湾与内湖版](naval.md#海湾与内湖版)已合并本节路线与护航改动，优先复用同局接战。复用 [guardlimit](../experiments/garrison.md#guardlimit-记录) 的单次请求和多点循环，战损只绑定原车。见[关卡配置](../../missions/levels/bay_intercept.py)和[成品测试](../../tests/test_bay_defense.py)。
 
 | 西岸队伍 | 启动条件 | 路点与意图 |
 |---|---|---|

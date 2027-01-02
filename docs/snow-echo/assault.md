@@ -205,7 +205,7 @@ python -m missions.sortie_report 新关卡/运行记录/RA2-20270102-192157-3437
 | 西岸 | 81 队 | 72–73 队 | 1–3 队 | 123–404 |
 | 东岸 | 80 队 | 76 队 | 2 队 | 94–410 |
 
-例如在 3360 拆厂，4080 恢复双厂，两路分别到 4450、4456 才追平。若不计补防，同样扫描且始终未重建，两岸到 12900 都只少造齐 1 队。[定时补防](../experiments/garrison-bridge.md#bridgepost-记录)在小图曾连续新造，正式大图的实际补防量未知。重建用时 720 仅取一轮作对照。保留现有补防和反扑频率，后续结合本地补防新车数、重建时间、对岸出击及抵岸量判断减压幅度。可用 [回归测试](../../tests/test_attack_audit.py) 的 `test_long_run_load_and_coastal_factory_losses_from_export` 复查两岸拆厂时点。
+例如在 3360 拆厂，4080 恢复双厂，两路分别到 4450、4456 才追平。若不计补防，同样扫描且始终未重建，两岸到 12900 都只少造齐 1 队。[定时补防](../experiments/garrison-bridge.md#bridgepost-记录)在小图曾连续新造，正式大图的实际补防量未知。重建用时 720 仅取一轮作对照。保留现有补防和反扑频率，后续结合本地补防新车数、重建时间、对岸出击及抵岸量判断减压幅度。可用 [回归测试](../../tests/test_bay_patrols.py) 的 `test_long_run_load_and_coastal_factory_losses_from_export` 复查两岸拆厂时点。
 
 ## 整关攻防审查
 
