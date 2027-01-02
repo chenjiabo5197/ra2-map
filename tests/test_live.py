@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from ra2map.publication import digest, write_manifest
 from ra2map.recording.identity import identify_entry, metadata_path, read_metadata
-from ra2map.recording import posts
+from ra2map.recording import naval, posts, repairs
 from ra2map import live as l
 from ra2map import live_details as d, live_report, trace
 
@@ -49,6 +49,36 @@ def fixture():
 
 
 class LiveTest(unittest.TestCase):
+    def test_repair_report_tracks_dips_and_targets_without_joining_unrelated_stops(self):
+        def sample(f,*,hp=70,owner=1,target=2,x=10,ident=72,lock=0,stamp=None):
+            def vehicle(i,u,side,life,t=0,team=0):
+                return record(1456,{16:i,108:life,136:u*256,140:20*256,436:side,552:t,1220:team})
+            objects = {1:'FV#71',2:f'SREF#{ident}',3:'HTNK#81(9,20)',4:'HTNK#82',5:'HTNK#83'}
+            records = {(1,1456):vehicle(71,x,1,200,target),(2,1456):vehicle(ident,11,owner,hp),
+                       (3,1456):vehicle(81,9,2,300,lock,8),(4,1456):vehicle(82,9,1,300,1),
+                       (5,1456):vehicle(83,9,2,0,1)}
+            row = trace.Frame(stamp or f*16000,f,0,0,records)
+            detail = SimpleNamespace(objects=objects,teams={8:(2,'P14 test')})
+            return row,(f,1,'map',[SimpleNamespace(owner=2)]),detail
+
+        samples = [sample(1,hp=3), sample(11,hp=53,lock=2), sample(21,hp=8,lock=1),
+                   sample(31,hp=150),sample(41,target=0),sample(51),sample(61),sample(71,hp=40)]
+        one,two = repairs.stops(samples)
+        self.assertEqual((one.first,one.last,one.samples),(1,31,4))
+        self.assertTrue(one.gained and one.damaged)
+        self.assertEqual(one.fv_targets,{'HTNK#81/P14'})
+        self.assertEqual(one.tank_targets,one.fv_targets)
+        self.assertFalse(two.gained or two.fv_targets)
+        self.assertTrue(two.damaged)
+        for change in (dict(ident=43),dict(x=11),dict(x=8),dict(owner=2),
+                       dict(target=0),dict(stamp=4000000)):
+            self.assertFalse(list(repairs.stops([sample(1),sample(11,**change),sample(21)])))
+        self.assertFalse(list(repairs.stops([sample(1),sample(50),sample(51)])))
+        lines = []
+        repairs.report(samples,lines.append)
+        self.assertIn('光棱净回血 1 段',lines[-1])
+        self.assertIn('任一车掉血 2 段',lines[-1])
+
     def test_post_report_backfills_only_continuous_motionless_moves(self):
         def sample(frame,stamp,*,x=4500,step=0,target=0,missing=False):
             foot = record(1452,{16:7,108:100,136:x,140:9000,152:2,436:100,552:target,1220:88})
@@ -61,7 +91,7 @@ class LiveTest(unittest.TestCase):
                        89:(100,'BBB 实例=59'),90:(100,'BBB 实例=5A')},
                 rules={'AAA':'E2×4 FLAKT×2 脚本 S [3,28→5,2→6,1]',
                        'BBB':'HTNK×3 脚本 T [3,31→5,2→3,32→5,2→6,1]'},
-                errors={'步兵缺读'} if missing else set())
+                objects={},errors={'步兵缺读'} if missing else set())
             return row,(frame,0,'',sides),detail
         lines = []
         posts.report([sample(1,0),sample(11,200000),sample(21,4500000),sample(31,4700000,target=5)],
@@ -69,11 +99,32 @@ class LiveTest(unittest.TestCase):
         self.assertIn('1–11  50.00  4.0  1.0  1.0  1',lines)
         self.assertIn('21–31  50.00  4.0  1.0  0.5  1',lines)
         self.assertIn('多点巡逻 BBB  同型队伍同时存在峰值 2',lines)
+        self.assertIn('驻防与巡逻 AAA  同时在队成员峰值 1  累计不同成员 1',lines)
         for change in (dict(missing=True),dict(x=4501),dict(step=1),dict(target=5)):
             lines = []
             posts.report([sample(1,0),sample(11,200000,**change),sample(21,400000)],
                          lines.append,minimum=20)
             self.assertIn('1–21  50.00  4.0  1.0  0.0  0',lines)
+
+    def test_post_report_distinguishes_replacements_from_concurrent_members(self):
+        def sample(frame,ids,missing=False):
+            records = {(d.INFANTRY,20):record(20,{})}
+            # Reuse the same addresses. Only the member IDs change after losses.
+            for ptr,ident in enumerate((*ids,11,12,13),1):
+                records[ptr,1456] = record(1456,{16:ident,108:0 if ident==11 else 400,
+                    136:512,140:512,436:101 if ident==12 else 100,1220:88})
+            row = trace.Frame(frame*20000,frame,0,0,records)
+            # 11 is dead, 12 belongs to another house, 13 is still in production.
+            detail = SimpleNamespace(teams={88:(100,'BBB 实例=58')},
+                objects={ptr:'HTNK' for ptr in range(1,len(ids)+3)},
+                rules={'BBB':'HTNK×3 脚本 T [3,31→5,2→3,32→5,2→6,1]'},
+                errors={'小队缺读'} if missing else set())
+            return row,(frame,0,'',[SimpleNamespace(owner=100,vehicles={'HTNK':len(ids)})]),detail
+        lines = []
+        posts.report([sample(1,[1,2,3]),sample(2,[2,3]),sample(3,[2,3,4]),
+                      sample(4,[5,6,7],True),sample(5,[4,2,3])],lines.append)
+        self.assertIn('多点巡逻 BBB  同型队伍同时存在峰值 1',lines)
+        self.assertIn('驻防与巡逻 BBB  同时在队成员峰值 3  累计不同成员 4',lines)
 
     def setUp(self):
         self.data = fixture()
@@ -199,6 +250,18 @@ class LiveTest(unittest.TestCase):
             self.assertFalse(detail.errors)
             self.assertEqual(list(l.flight_reports(detail)),[expected])
 
+    def test_sea_scorpion_tracked_on_an_air_raid(self):
+        self.single_eagle()
+        self.data[0x90000] = record(100,{0:l.UNIT_TYPE,36:'HYD'})
+        self.change(0x80000,552,0x95000)
+        self.change(0x80000,1220,0)
+        snapshot,detail = l.capture(self.detailed)
+        self.assertIn('HYD#41',next(l.flight_reports(detail)))
+        row = SimpleNamespace(records=detail.records,failed=0)
+        lines = []
+        naval.report([(row,snapshot,detail)],lines.append)
+        self.assertTrue(any('HYD#41' in line and '指向 BEAG#73' in line for line in lines))
+
     def test_bad_flight_references_do_not_discard_base_or_team_evidence(self):
         for address,offset in ((0xb7000,56),(0x95000,436),(0x95000,1220)):
             self.single_eagle()
@@ -281,6 +344,29 @@ class LiveTest(unittest.TestCase):
             self.assertEqual([line for line in lines if line.startswith('在队变更')],
                              ['在队变更  Russians House  APOC  Replace → Relief  原队仍可见  1 次'])
 
+    def test_fleet_matches_combined_conditions_and_new_products_after_each_yard_loss(self):
+        detail = SimpleNamespace(errors=set(),objects={},aircraft={},teams={},triggers={},rules={
+            'Fleet':'HYD×2 SUB×1 脚本 Patrol',
+            'Early':'事件44 事件32 动作4 Fleet','Late':'事件32 事件13 动作4 Fleet',
+            'Original':'事件44 动作4 Fleet','Land':'事件13 动作4 Other'})
+        row = SimpleNamespace(records={},failed=0)
+        def samples():
+            for t,(yard,ident) in enumerate(((1,9),(0,9),(0,9),(0,10),(0,10),(0,None),
+                                             (1,11),(0,12),(0,12),(0,13))):
+                side = l.Side('East',100,owner=7,yards=['NAYARD']*yard,factories=['NAWEAP'])
+                if ident:
+                    side.in_progress[ident] = ('(2,3)','HTNK',t)
+                    side.products.append(f'(2,3) HTNK#{ident}')
+                other = l.Side('West',100,owner=8,in_progress={t:('(3,4)','V3',1)})
+                yield row,(t,1,None,[side,other]),detail
+        lines = []
+        naval.report(samples(),lines.append)
+        self.assertEqual([s.split()[2] for s in lines if '舰队警报' in s],['Early','Late','Original'])
+        self.assertEqual([s.split()[0] for s in lines if '首见在造' in s],['3','9'])
+        self.assertEqual([s.split()[0] for s in lines if '船厂缺位' in s and '未见在造' in s],['5'])
+        self.assertTrue(any('船厂 0→1' in s for s in lines))
+        self.assertTrue(any('船厂 1→0' in s and 'HTNK#12' in s for s in lines))
+
     def test_shipyard_and_land_factory_then_ship_track_in_replay(self):
         self.two_factories()
         self.data[0x93000] = record(100,{0:l.BUILDING_TYPE,36:'NAYARD'})
@@ -332,6 +418,11 @@ class LiveTest(unittest.TestCase):
             self.assertIn('HYD#43 在场，与第150帧NAYARD#11(42,55)在造编号相同',text)
             self.assertIn('HYD#43(53,63)',text)
             self.assertIn('HYD#43 不再见于在场舰艇',text)
+            events = []
+            naval.report(live_report.replay(trace_path),events.append)
+            self.assertTrue(any('在造 HYD#43' in line for line in events))
+            self.assertTrue(any('HYD#43(46,56)' in line and '小队 Replace' in line for line in events))
+            self.assertTrue(any('HYD#43 不再可见' in line for line in events))
 
     def test_soviet_transport_in_water_and_another_in_production(self):
         self.expanded()

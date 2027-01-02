@@ -91,7 +91,8 @@ def probe(spec,args,parser):
             return
         counts,waves = trial(variant,additions)
         print(f'PASS {variant.__name__}: {counts.total()} enemy buildings, {waves} scripted waves')
-        for (name,u,v),(manual,auto) in variant.armor_recruitment.items():
+        overrides = variant.armor_recruitment | getattr(variant,'reserve_recruitment',{})
+        for (name,u,v),(manual,auto) in overrides.items():
             print(f'{name} at UV=({u},{v}) recruitment flags: {manual},{auto}')
         for (name,u,v),health in variant.armor_health.items():
             print(f'{name} at UV=({u},{v}) initial health: {health}/256')
@@ -107,10 +108,18 @@ def probe(spec,args,parser):
                     when = f'once at {guard.once_at}'
                 elif guard.on_loss is not None:
                     when = f'once on loss of {guard.on_loss}'
+                elif guard.on_attack:
+                    when = f'once on player attack on any of {len(guard.on_attack)} sentries'
                 elif guard.first_at is not None:
                     when = f'first at {guard.first_at}, period {period}'
                 else:
                     when = f'period {period}'
+                if guard.needs_shipyard:
+                    when += ' with own NAYARD'
+                if guard.needs_radar:
+                    when += ' and NARADR'
+                if not guard.reinforce:
+                    when += ', no casualty replacements'
                 print(f'Garrison: {variant.command_for(guard.rally)} {guard.factory} requests {guard.force} '
                       f'at waypoint {guard.rally}, {when}, priority {guard.priority}, '
                       f'script {" -> ".join(guard.patrol())}')

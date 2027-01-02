@@ -14,6 +14,44 @@ from tests.trial_support import TrialTestCase
 
 
 class NavalTrialTest(TrialTestCase):
+    def test_yardpatrol_matches_bay_order_and_preserves_two_land_orders(self):
+        from missions.levels.bay_fleet import RichSectorCover
+        trial = configure('yardpatrol')
+        m,_,_ = checked_generate(self.path,trial)
+        sec = sections(m)
+        triggers,_,events,actions,bound,modes = trigger_tables(sec)
+        patrol,late = trial.production.guards
+        for g in RichSectorCover.production.guards:
+            if g.factory=='NAYARD':
+                self.assertEqual(patrol,replace(g,rally=12,via=(24,25),name=patrol.name,on_attack=patrol.on_attack))
+        self.assertEqual(late,replace(patrol,name=late.name,on_attack=(),once_at=360))
+        ships = [(h,n,r[7]) for _,h,n,_,r in m.objects if n in SHIPS]
+        self.assertEqual([(h,n) for h,n,_ in ships],
+                         [('Russians House','SAPC')]+[('Alliance House','DEST')]*4)
+        alarm = bound[ships[0][2]]
+        self.assertEqual(events[alarm],[('44','0','1'),('32','0','61'),('32','0','13')])
+        self.assertEqual(modes[alarm],'0')
+        team = actions[alarm][0][2]
+        self.assertEqual((sec(team)['Reinforce'],sec(team)['Autocreate']),('no','yes'))
+        self.assertEqual(sum(n=='NAWEAP' and h=='Russians House' for _,h,n,_,_ in m.objects),2)
+        requests = {v.split(',')[2]:events[k] for k,v in triggers.items() if actions[k][0][0]=='4'}
+        self.assertEqual(requests[late.name+' relief'],[('13','0','360'),('32','0','61'),('32','0','13')])
+        self.assertEqual(len(requests),6)
+        for o,t in zip(trial.production.assaults,('96','196'),strict=True):
+            self.assertEqual(requests[o.name],[('13','0',t)])
+            self.assertEqual(requests[o.name+' repeat'],[('13','0','200')])
+        for section,before,after,error in (
+                (team,'Reinforce=no','Reinforce=yes','recruitment settings'),
+                ('Events','44,0,1,32,0,61','44,0,1,32,0,23','attack alarm'),
+                ('Events','44,0,1,32,0,61,32,0,13','44,0,1,32,0,61,32,0,14','attack alarm'),
+                ('Events','13,0,360,32,0,61','13,0,360,32,0,14','relief timing')):
+            with self.subTest(section=section),patch.dict(m.sec,{section:m.sec[section].replace(before,after)}):
+                with self.assertRaisesRegex(ValueError,error):
+                    trial.validator(m,LAB)
+        with patch.object(trial,'defense_loss_times',{k:v+1 for k,v in trial.defense_loss_times.items()}):
+            with self.assertRaisesRegex(ValueError,'patrol loss schedule'):
+                checked_generate(self.path,trial)
+
     def test_coastraid_combines_mixed_fleet_with_a_separate_coastal_bombardment(self):
         trial = configure('coastraid')
         m,paths,times = checked_generate(self.path,trial)

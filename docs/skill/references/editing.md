@@ -2,6 +2,8 @@
 
 适用项目里的盟军战役。命令在项目根目录用 PowerShell 运行。需要修改外来的手工地图时，先读[格式记录](format-notes.md)并保留输入文件。生成器读取 [allied.ini](../../../missions/allied.ini) 中的阵营、光照与基础设置，重新构造地形、对象和任务。克隆后可以直接生成，不需要任何原始地图。
 
+[验证流程](#功能验证与排错流程) · [通用试验场](#通用试验场) · [实机准备](#实机前核对游戏和地图版本) · [记录与回放](replay.md) · [最短流程](#最短流程) · [试放建筑](#试放苏军建筑) · [订单配置](#持续生产与补防) · [生产排错](production-checks.md) · [交付](#定位问题与交付)
+
 ## 共用生成和测试
 
 从[新关清单](../../new-mission.md)选择组件。`python -m missions.build --list` 列出版本。以南湾大图为例，`python -m missions.build 1 --variant large --probe` 临时试跑，换成 `--verify` 只读已发布的地图，去掉 `--probe` 正式导出。旧命令保留。常规新关使用 [Campaign](../../../missions/core.py)、[Objectives](../../../missions/mechanics/objectives.py) 和[默认简报](../../../missions/rendering/briefing.py)。
@@ -57,8 +59,8 @@ python -m missions.build --lab powercombo --verify
 为下一局实测准备地图时，助手自动完成换图和记录准备，无需等待用户看图确认或另行要求替换。游戏由用户启动。仅生成、预览或离线检查时不改游戏目录。
 
 - 用对应版本的 `--verify` 读回成品。用 `ra2map.ra2process.game_image()` 定位并核对原版游戏。核验通过后，若游戏入口地图缺失或与成品不同，直接写入本轮成品，**不备份旧图**。读回游戏目录中的文件，确认与成品逐字节一致。已有历史备份保留。
-- 用 `python -m ra2map.live --status` 检查[记录器](#原版战役自动记录)。持有进程锁、没有停止请求且状态在 10 秒内有效更新时返回成功。失败时根据提示区分未运行、正在停止和状态过期，不能只看旧的 `状态.txt`。正常运行时复用，未运行时在项目根目录后台启动 `.venv\Scripts\pythonw.exe -B -X utf8 -m ra2map.live`，确认状态持续更新。告诉用户新战役入口、测试动作和结束条件。
-- 连续实测时，用户告知测完或要求分析后，由助手执行下节的 `--stop` 并按时间和本局定义选取日志，分项核对结果。只在日志无法判断时补问现场现象。先核验刚测的入口和成品，记完本局结果再换图。根据实测证据和[当前顺序](../../ROADMAP.md#当前实测顺序)直接准备下一项，完成试生成、导出、读回、换图与重新开录，在同次回复中给出本局结论和下一局简报。无需等用户再说“继续”。用户要求暂停或只分析时不换图。
+- 用 `python -m ra2map.live --status` 检查[记录器](replay.md#原版战役自动记录)。持有进程锁、没有停止请求且状态在 10 秒内有效更新时返回成功。失败时根据提示区分未运行、正在停止和状态过期，不能只看旧的 `状态.txt`。正常运行时复用，未运行时在项目根目录后台启动 `.venv\Scripts\pythonw.exe -B -X utf8 -m ra2map.live`，确认状态持续更新。告诉用户新战役入口、测试动作和结束条件。
+- 连续实测时，用户告知测完或要求分析后，由助手按[记录手册](replay.md#原版战役自动记录)执行 `--stop` 并按时间和本局定义选取日志，分项核对结果。只在日志无法判断时补问现场现象。先核验刚测的入口和成品，记完本局结果再换图。根据实测证据和[当前顺序](../../ROADMAP.md#当前实测顺序)直接准备下一项，完成试生成、导出、读回、换图与重新开录，在同次回复中给出本局结论和下一局简报。无需等用户再说“继续”。用户要求暂停或只分析时不换图。
 
 排查版本不符时再核对以下信息。
 
@@ -66,130 +68,17 @@ python -m missions.build --lab powercombo --verify
 2. 只读查看游戏目录 `all01t.map` 首行的试验名。和项目成品比较文件哈希，必要时用 `missions.pipeline.checked_generate` 在临时目录生成对应的 `missions.trials.configure(case)` 版本，逐字节核对。项目的 `--verify` 默认检查项目输出。游戏目录和项目成品可能同名不同版，旧存档也可能来自之前的地图。
 3. [原版存档核对](format-notes.md#原版单人存档的只读核对)已在一份第三轮存档中确认 11 条地图触发器、4 组小队与脚本、1 条本地 AI 规则的编号和名称。可用来排查补车规则是否随局保存。验证是否实际出车仍按[补车排查](../../experiments/economy.md#定位补车卡在哪一步)操作。
 
-遇到 Internal Error 时，先停录并按修改时间核对游戏目录的 `except.txt`，在下一局前保存到本局日志旁，命名为同一记录名加 `.except.txt`。比对访问方向、错误地址、堆栈对象与同局最后几次有效采样，再查同对象的任务、关联、目的地和血量。跨局用所属方、类型和位置比对。退出阶段的读取失败不能单独证明故障原因。参见[矿车返程](../../snow-echo.md#北岭维修厂与法国矿车)与[建筑重叠](../../snow-echo.md#西岸电厂与爱国者重叠)。
+遇到 Internal Error 时，先停录并按修改时间核对游戏目录的 `except.txt`，在下一局前保存到本局日志旁，命名为同一记录名加 `.except.txt`。比对访问方向、错误地址、堆栈对象与同局最后几次有效采样，再查同对象的任务、关联、目的地和血量。跨局用所属方、类型和位置比对。退出阶段的读取失败不能单独证明故障原因。参见[矿车返程](../../snow-echo/economy.md#北岭维修厂与法国矿车)与[建筑重叠](../../snow-echo/playtests.md#西岸电厂与爱国者重叠)。
 
-### 原版战役自动记录
+### [记录与回放手册](replay.md)
 
-**尽量用一局回答相关问题。** 实测前先核对本轮要用的字段能否一起采集，尤其是订单定义、小队、在造编号、出厂车辆、载矿量和资金变化。日志太大时优先保留可离线复查的压缩采样，按帧和对象筛选输出。分析缺字段时先尝试从已有 `.r2log` 重新解码。确实没有采到时，写清缺失的数据和它能区分的原因，再决定是否需要补测。
+<a name="原版战役自动记录"></a>[原版战役自动记录](replay.md#原版战役自动记录) · <a name="编队回放方法"></a>[编队回放方法](replay.md#编队回放方法) · <a name="补防积压回放"></a>[补防积压回放](replay.md#补防积压回放)
 
-仅用于已校准的 Windows 原版 1.006 单人战役。进入游戏前双击项目根目录的 [开启RA2记录.cmd](../../../开启RA2记录.cmd)，也可以在游戏中途开启。此后按平时的方式启动游戏，进入新战役或读档都不需要手动保存。退出游戏后保持等待。双击 [停止RA2记录.cmd](../../../停止RA2记录.cmd) 结束等待。默认从注册表定位游戏，项目不会安装插件、改写游戏或设置系统自启。前台排错可运行以下命令，找不到安装位置时在第一条命令后追加 `--game "原版安装目录"`。
+<a name="停车抢修回放"></a>[停车抢修回放](replay.md#停车抢修回放) · <a name="车辆编组回放"></a>[车辆编组回放](replay.md#车辆编组回放) · <a name="南湾进攻回放"></a>[南湾进攻回放](replay.md#南湾进攻回放)
 
-~~~powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m ra2map.live
-.\.venv\Scripts\python.exe -B -X utf8 -m ra2map.live --stop
-~~~
+<a name="黑鹰编队回放"></a>[黑鹰编队回放](replay.md#黑鹰编队回放) · <a name="海军回放与排错"></a>[海军回放与排错](replay.md#海军回放与排错) · <a name="只读分析原版存档"></a>[只读分析原版存档](replay.md#只读分析原版存档)
 
-1. 看 `新关卡/运行记录/状态.txt` 的时间、游戏帧、文件大小和异常。等候游戏约每 1.5 秒检查一次。战役推进时通常目标每 0.05 秒一次。发现纯黑鹰小队定义或已识别的空中黑鹰时目标每 0.01 秒一次，仍按读取开销自动降低频率。重复启动会自动退出多余实例。游戏帧不变时不重复写，退出战役、换地图、玩家对象改变或帧数回退会分文件。旧版日志、开局前和中途开启之前的状态不会补录。
-2. 先看同名 TXT 里的**本局定义**。同名地图在磁盘上可能已换版。核对地图事件、动作 4 请求的小队编号、兵种、脚本以及 AI 规则中的矿车小队，再看触发器实例变化和活动小队。定义存在、实例消失、工厂排队、出现当前产品和在场是不同证据。不要由此断言已触发几次、引擎拒单或原生补车一定生效。
-3. 在 CSV 按所属方、帧、重工和车辆编号核对。先看初始标签和损失，再看逐厂队列参考、在造编号和进度，最后核对同编号在场、血量、任务、小队、矿槽、目的地及矿厂血量。非玩家盟友也在统计内。尚在生产的车辆排除在在场统计外。检查同格停留前后的矿槽、任务、离开和全阵营账目。即使造车扣款同时发生，也可用相邻样本的现金差额加累计支出增量检查其他净变动。油井、奖励、退款等也会改变结果。
-4. 先看相邻采样帧差、一次采样跨过多少帧、期间读取失败次数和扩展缺读。基础对象不一致时跳过并留下失败提示，扩展项读取异常时保留基础行，缺读不作零处理。没有读取失败也可能错过采样间的短暂动作。可用[格式说明](format-notes.md#原版战役实时采样)和[测试](../../../tests/test_live.py)复核。
-
-**核对版本。** 记录器首次有效采样后生成同名 `.meta.json`，包含原版游戏版本、启动时可取得的 Git 提交、首帧、各方初始资金和实际读到的规则。入口地图只读取一次，记录文件名、SHA-256、建筑数量，并按本地发布清单匹配版本。规则变化会更新该文件。磁盘入口不能证明旧存档内容，若开局资金、脚本或所属方与预期不符，应单列差异。缺失或损坏的版本记录不妨碍读取 `.r2log`。详见[版本识别](../../../ra2map/recording/identity.py)。
-
-**离线回放。** 新版同名 `.r2log` 只保存在本地，含已采集游戏对象的数据及本局引用。默认只看变化与同格停留至少 60 帧的片段，此门槛只用于筛选。第二条命令里的编号和帧区间按第一条的输出替换。只查看旧日志时按测试时间指定文件，避免误选重启后的单帧记录。
-
-~~~powershell
-$log = Get-ChildItem -LiteralPath '新关卡/运行记录' -Filter '*.r2log' | Sort-Object Name -Descending | Select-Object -First 1
-.\.venv\Scripts\python.exe -B -X utf8 -m ra2map.live_report $log.FullName
-.\.venv\Scripts\python.exe -B -X utf8 -m ra2map.live_report $log.FullName --start 5000 --end 6000 --miner 1019056 --verbose
-~~~
-
-若要验证新字段，用 `live_report.replay(path)` 遍历采样，按同帧 `row.records` 内已有的对象字节重新解码。压缩记录不含完整存档，也没有全局指令流水。可用空间低于 512 MiB 时本局停止写压缩文件，状态和 TXT 会警告，仍尝试写 CSV 和 TXT。不自动删除旧记录。
-
-**识别一次返厂却未卸矿。** `unload` 旧 CSV 的普通矿读数始终为零，需用校正后的回放程序读取同名压缩文件。先按编号找同一辆车进入、离开矿厂格时的载量，再核对任务、矿厂关联和资金。实测有车以 34 单位进出，任务从 7 变为 2，未入账。补满后任务从 7 变为 16，40 清零，当次或下一次采样才观察到资金增加。不要用停靠位置或全阵营入账单独判断某辆车是否交矿。
-
-#### 编队回放方法
-
-[战役记录器](../../../ra2map/live.py)和[编队回放](../../../ra2map/live_report.py)随仓库提供，原始记录只保存在本地。用 `python -m ra2map.live_report --help` 查看参数，多机航迹另见[飞行报告](../../../ra2map/flight_report.py)。
-
-- **多机。** 按队号、实例和首次观测帧区分编队，再按机号跟踪生命、位置和过线时间。同帧有常规和额外采样时只保留常规记录。只有观测到满编、机体总数等于计划数、每架都经过测量截面，才能计算整队平均间隔。过线时窗重叠时保留逐架范围，离场后继续核对目标是否延迟掉血。见[八机记录](../../experiments/air.md#八机防空对照)。
-- **整关。** 先核对当局入口地图摘要、阵营初始资金、小队编制和脚本。小队实例地址可能复用，不能跨解散时段直接合并。人数和车型都对上才记满编。进入南岸路点 6 周围 8 格只记抵近，命中还需目标生命变化等证据。
-
-#### 补防积压回放
-
-运行 `python -m ra2map.live_report 记录.r2log --posts`，可加 `--start`、`--end`。按回放里的实际脚本识别单岗四动员兵加两防空步兵，以及多点移动、警戒循环队。每 5000 游戏帧统计推进速度和单岗移动滞留人数，逐队号列同时在场的巡逻实例峰值。过滤区间会截断停留段，复核边界时前后各多保留至少 600 帧。见[判据与首次降速](../../snow-echo.md#中途降速与补防积压)和[离线统计](../../../ra2map/recording/posts.py)。统计不增加实机读取，不能从推进速度反推引擎耗时。
-
-#### 车辆编组回放
-
-`--unit-teams HTNK HTK APOC` 按所属方、车型和车号列出在场车辆的编组变化。筛选“车辆编组”即可看到队号、实例和同号在造位置。用 [bridgepriority](../../experiments/garrison.md#bridgepriority-记录) 复核时可运行下列命令。
-
-~~~powershell
-python -m ra2map.live_report 新关卡/运行记录/RA2-20261230-224428-794684.r2log --unit-teams HTNK | Select-String '车辆编组|在队变更'
-~~~
-
-`未编队 → 队号` 是相邻采样间观察到的入队。两端都能确认同一辆车且小队不同，才列作编组变化。末尾“在队变更”按车型和队号统计次数，区分原队实例仍在和未见，不等于去重车数。车辆不在场、队伍引用缺失或所属方不符会中断比较。结合满编、战损与解散时间判断原因。采样间发生的短暂变化可能漏掉，截取中段回放也可能缺失首单在造记录。
-
-#### 南湾进攻回放
-
-先用地图哈希和开局资金定位[南湾版本](../../snow-echo.md#进攻结论与复验顺序)。保留同一局的原始帧号，计时参数换算成帧时乘 15。对照顺序如下。
-
-1. **分支。** 查两轮磁能队的出发、到位、超时和截止。按小队实例区分先遣、天启、超时支援与常规双 V3。只把实际出现的队伍纳入满编统计。
-2. **出车。** 按所属方和车号连接在造、首次在场、入队和转队。缺车时同时查重工是否完好、是否有在造车、资金和电力。车已在场仍需核对兵种和在队人数。
-3. **接战。** 依次记录满编、抵近入口、首次指向玩家目标和目标血量。比较同一采样内地面队与飞艇是否同场。另查小队消失后 90 帧内目标血量，记录提前结束要注明观察不足。
-
-用 [sortie_report](../../../missions/sortie_report.py) 读取已结束的整关记录。参考图取[协同进攻版](../../snow-echo.md#整局进攻与天启延误)、[驻军独立版](../../snow-echo.md#驻军独立版)或[纵深防守版](../../snow-echo.md#纵深防守版)项目成品。优先用显式 `--variant`，否则按同名版本记录选择，缺少匹配信息时默认 `rich-assault`。手动指定本局日志，避免读错记录。
-
-~~~powershell
-python -m missions.sortie_report 新关卡/运行记录/RA2-20270101-191746-915907.r2log --variant rich-assault
-~~~
-
-对照局使用 `--variant rich-sortie` 和对应日志。工具先比对动作 4 进攻队的编制、脚本和所属方。相同定义无法区分驻军标志，要结合当局入口版本和初始资金。按实例连续出现的区间区分各轮，成员用同一采样的 +1220 引用，排除在造车辆。人数一致且兵种逐项相符才记满编。+552 只认同次快照中已识别且属于玩家的目标。只统计观测时仍在队的车，转队后的单车轨迹另查。
-
-回放还会按队名汇总出现、满编、抵近和指向玩家对象的实例数，并列出玩家建筑首次、最后一次掉血的帧号和最低生命。只比较相邻样本中仍有正生命的同号建筑，瞬间消失、出售和采样间修复可能漏计。不能仅凭某队抵达认定其造成伤害。见[纵深初版实测](../../snow-echo.md#发兵和实际伤害)。
-
-工具按所属方、车型和原始坐标匹配首样本中的 28 辆驻军，后续按车号查是否引用可识别的同方小队。中途开录或匹配不足时仅对已匹配的车有效。另列本方第一次在造对应车型、两支队伍中首次见到该车型的帧号、第一队满编相对第二队首见的早晚。首次在造可能由其他订单引起。缺少某轮天启先查是否走了双 V3，先后同帧则保留未知。
-
-默认 `--radius 8` 按 XY 格心与路点 6 的距离判定抵近。有在队地面车与飞艇同一采样进入范围才记为同场。改变为 6、10 复核边界。V3 可以在远处攻击。未抵近、未满编、未命中要分项记录，另查目标编号和血量，避免把解散后的延迟伤害漏掉。
-
-#### 黑鹰编队回放
-
-保留原版单机 TXT 与主 CSV。常规快照对纯黑鹰小队核对各机编号和成员引用，对玩家所属、无脚本小队引用的空中黑鹰按机体编号单列。脚本多机和玩家无队黑鹰活动时另做短时加采。常规与加采共用同一个 `.r2log`。将上文的 `$log` 指定为本局压缩记录。以下截面针对[八机直袭](../../experiments/air.md#airgroup)，其他航线要换截面。
-
-~~~powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m ra2map.flight_report $log.FullName --gate 63 28 -16 10
-~~~
-
-`--gate X Y DX DY` 在原始 XY 格坐标 (X,Y) 建垂直于 (DX,DY) 的截面。按机体第一次沿正向通过的时刻估算前后间距。不给截面只列跟踪和选敌变化。加 `--csv 路径` 将各机、舰艇和防空设施逐次另存，不覆盖已有文件。按小队实例、机体编号分别追踪。读取不完整时不跨缺口配对。检查采样跨帧、相邻间隔和估计时窗，时窗重叠不能定先后。换靶仅代表两个相邻有效样本的目标引用从一架转向另一架，不是开火或命中的直接证据。旧单机日志没有加采，不能恢复未记录的飞机。详见[样本依据](format-notes.md#原版战役实时采样)。
-
-编队标识含小队代号、实例和首次观测帧。同一游戏帧同时有加采和常规记录时，回放保留常规记录。常规记录保留所有已识别对象。观察对象超过 64 个时，加采优先保留全部机体和已识别目标，再选指向机群的防空单位和距机群 16 格内的防空单位，总计最多 64 个。机体和目标本身超限时跳过加采。机群离场后，按最后位置和目标继续观察至多 60 帧，检查延迟掉血。
-
-`玩家无队` 只表示在同一时段看见这些飞机，不能据此认定同一批命令、投弹或命中。旧录制没有飞机列表，无法补出手动航迹。对脚本编队，只有同时见过满编、机体总数等于计划数且每架都观测到过线时，才用首尾穿越时间差除以间隔数，报告全队平均间隔和时窗范围。局部并排和先后不明时也要保留逐架时窗。用旧单机日志只能核实截面位置。实测前需确认记录器进程已加载当前代码，源码更新不会使已有进程自动升级。
-
-#### 海军回放与排错
-
-CSV 末尾单列船厂数、船厂状态及排队参考、在造舰艇及进度、在场舰艇。“在场车辆”已汇总全部载具，勿再加一次舰艇数。用 `--verbose` 按所属方、舰型和编号关联生产与航迹。[字段与实测样本](format-notes.md#运输与复产的回放判据)可用于交叉核对。
-
-| 现象 | 先查哪些证据 | 可比记录 |
-|---|---|---|
-| 排队为空 | 核对在造编号和连续进度。海蝎在造进度上升时，连续五次采到排队列表为空 | [开工、下水与离港](../../experiments/naval.md#shipyard-记录) |
-| 旧舰再次出港 | 按编号区分返修和新造。受损海蝎曾回厂修满后再出海 | [混编绕岛](../../experiments/naval.md#isleraid-记录) |
-| 重建后疑似复产 | 先看旧厂消失、新厂编号和原址落位，再查新厂关联的在造编号与同号舰艇。新厂曾在 (0,0) 满血出现，落位后耗电才由 125 回到 145。建设节点填船厂左上角，不填镜头路点 | [原址重建](../../experiments/naval.md#yardrebuild-记录) |
-| 船厂被毁后运输艇不接车 | 查首航损伤、返航落点、维修目的地及拆厂时刻。满血艇在船厂消失后仍曾运送三辆新车。已有运输艇再登陆不能证明船厂复产 | [受损旧艇](../../experiments/naval.md#yardcut-记录) · [满血旧艇](../../experiments/naval.md#yardclear-记录) |
-| 船厂在场却没有新舰 | 查每轮计时、小队、在造编号和支出，再查同一方的登陆队是否缺车。保留生产请求时五支舰队空编，只取消后续登陆请求后第二批军舰出港 | [拆重工](../../experiments/naval.md#landcut-记录) · [取消后续登陆](../../experiments/naval.md#landonce-记录) |
-| 空艇和新车都到齐却不出发 | 分开核对 `3,24` 移动、`14,0` 装车和载员数。满编仍停在步位 0 时，查路点占用、每车任务和连续停位。后队可能另造新艇越过滞留队 | [混编第二队](../../experiments/naval.md#landv3loop-记录) · [到位距离对照](../../experiments/naval.md#landv3near-记录) |
-| 攻港目标消失后仍有舰艇开工 | 核对已有请求、旧舰离队和新舰入队编号。联合袭电时已空编的第三队在失港后接收三舰。存续对照中前两批仍在接战时已造第三批。仅存续对照使用 `GAYARD.Strength=6000` | [联合袭电](../../experiments/naval.md#coastpower-记录) · [船厂存续](../../experiments/naval.md#yardhold-记录) |
-
-按艇号复核每轮载员数和首位引用，再按车号对齐出厂、装船、南岸归队和目标变化。舱内车辆可能保留装船位置，首位引用也无法代表完整名单。原艇可能在返航途中提前加入下一队。参见[共用船厂](../../experiments/naval.md#searaid-记录)和[混编满载](../../experiments/naval.md#landv3-记录)。
-
-### 只读分析原版存档
-
-在项目根目录使用装好 [requirements.txt](../../../requirements.txt) 的 Python 环境。以下命令中的路径为示例。`--map` 可选，优先使用开局时实际加载的地图。按时间先后给出同一局的两份存档即可查看净变化。文件可以放在游戏目录，工具只读输入。
-
-~~~powershell
-$py = '.\.venv\Scripts\python.exe'
-& $py -B -X utf8 -m ra2map.savecheck .\开局.sav --map .\all01t.map
-& $py -B -X utf8 -m ra2map.savecheck .\矿车全损.sav --compare .\等待后.sav --map .\all01t.map
-& $py -B -X utf8 -m ra2map.savecheck .\等待后.sav --json
-~~~
-
-1. **先核对版本。** [savecheck](../../../ra2map/savecheck.py) 返回 0 表示读取成功且所选检查未发现冲突，1 表示对照图有差异，2 表示无法解析或两份存档不可比。校验覆盖地图触发器编号与名称、图内符合条件的单矿车队和脚本。仅有全局规则差异的地图仍可能通过。两份存档同名同定义也不保证来自同一局。
-2. **再看矿车和重工。** 已有[自动记录](#原版战役自动记录)时直接查全损和生产前后的数据。旧存档可按 XY、初始标签和所属方核对矿车。工厂引用的车辆从有坐标车辆中排除。未识别出在造项时，仍可能有排队或等待组队。启用标志不代表触发次数。判断卸矿和再次出发仍需实机观察。
-3. **区分定义和出车。** 第三轮开局样本中的两辆 `HARV` 均带原标签，无法推断全损后是否补车。存档的 `Soviet Miners` 与地图的 `Restock miners` 均关联 `58,15`，同时保存两套定义不代表都启用。另两份同场景样本可比较，后一份有 4 条重工关联 `APOC` 的记录。这里只验证了[存档格式](format-notes.md#原版单人存档的只读核对)和引用关系，未做游戏画面对照。
-
-### 辅助检查与日志
-
-- **离线复核。** 在独立的 [ra2py 源码目录](https://github.com/32live/ra2py/tree/4b447ccc863a12ad6a65c7d5cd5721cdcc48d903)运行 `python -m ra2py.tools.lint 地图路径` 和 `python -m ra2py.tools.semdiff 旧图路径 新图路径`。未加载游戏规则的基础检查在 `miners`、`economy`、`intercept`、`recovery`、`restock` 上均无报错或警告。后两版仅差 `UseMinDefenseRule=no`。在临时副本中改成不存在的脚本能报错，关闭补车 AI 规则却不会报错，本项目 `--verify` 能查出两项。工具仅用于交叉检查，无需安装到项目。其[实机脚本](https://github.com/32live/ra2py/blob/4b447ccc863a12ad6a65c7d5cd5721cdcc48d903/ra2py/tools/gametest.py)依赖 CnCNet YR、Ares、Phobos 和 Proton。
-- **版本限制。** [原版 RA2 的 `-MPDEBUG`](https://modenc.renegadeprojects.com/Red_Alert_2#EXE_Switches)面向多人同步。下列工具面向《尤里的复仇》，本项目未接入或实机验证。[ObjectInfo](https://github.com/handama/ObjectInfo/blob/9f9cdbe13b343b7f6f089792c8443058b36554ba/src/ObjectInfo.cpp#L2053-L2057) 的 `Log Trigger Execute` 可向已开启的日志写入地图触发器的帧号、ID 和名称，界面可查看[当前生产项目、进度和资金](https://github.com/handama/ObjectInfo/blob/9f9cdbe13b343b7f6f089792c8443058b36554ba/src/ObjectInfo.cpp#L1292-L1306)。[Ares](https://ares-developers.github.io/Ares-docs/ui-features/keyboardcommandshotkeys.html) 可按键导出 AI 权重和基地计划。[Phobos](https://phobos.readthedocs.io/en/latest/Miscellanous.html#save-variables-to-file) 可用 `SaveVariablesOnScenarioEnd=true` 在任务结束时保存变量。试验场共用文件名，按版本分开留存。以上记录均不能单独证明 AI 接受了某张订单。
+<a name="辅助检查与日志"></a>[辅助检查与日志](replay.md#辅助检查与日志)
 
 ## 第二关海峡封锁
 
@@ -213,7 +102,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 ## 第一关南湾防线
 
-第一关默认使用[南湾大图](../../../missions/levels/grand_bay.py)。`python -m missions.build 1` 和 `python -m missions.build_echo` 都输出到 `新关卡/01-雪原回声-大地图防守反击/all01t.map`。旧命令的 `--large` 参数仍可用。[AI 富资金版](../../snow-echo.md#ai-富资金版)用 `python -m missions.build 1 --variant rich-start`，支持同样的 `--probe` 和 `--verify`。
+第一关默认使用[南湾大图](../../../missions/levels/grand_bay.py)。`python -m missions.build 1` 和 `python -m missions.build_echo` 都输出到 `新关卡/01-雪原回声-大地图防守反击/all01t.map`。旧命令的 `--large` 参数仍可用。[AI 富资金版](../../snow-echo/versions.md#ai-富资金版)用 `python -m missions.build 1 --variant rich-start`，支持同样的 `--probe` 和 `--verify`。
 
 先确认成品是否有手工改动。只预览时直接用 [render_minimap.py](../../../ra2map/render_minimap.py)，避免覆盖文件。复现时保留 `missions/`、`ra2map/` 和[依赖清单](../../../requirements.txt)。`新关卡/` 是 Git 忽略的本地目录，不要将代码写入其中。版本与输出目录统一在 [registry.py](../../../missions/registry.py) 注册，构建命令通过 `lookup()` 解析，旧构建命令也转到统一入口，不要在各脚本里另写版本分支。
 
@@ -277,7 +166,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 ### 当前南湾任务约定
 
-- 开局六波两路依次走 `0→1→2→11→6`、`3→4→5→11→6`。6 是单入口，11 是北岸汇合点。盟军援军走 `12→13`。98、99 在起始视野附近。7、8、9、10 对应西、东、北反应堆和实验室。
+- 默认版开局六波走 `0→1→2→11→6`、`3→4→5→11→6`。[区域防守系列](../../../missions/levels/bay_fleet.py)将原来的两个陆路转弯点改编为 83、84，走 `0→1→83→11→6`、`3→4→84→11→6`，2、5 留给海湾巡逻队。6 是单入口，11 是北岸汇合点。盟军援军走 `12→13`。98、99 在起始视野附近。7、8、9、10 对应西、东、北反应堆和实验室。
 - `waves` 每项为 `(事件13参数, 出生路点, [(数量,单位ID), ...])`。参数控制触发时间，抵达时间还取决于行军和游戏速度。每波有独立的 `TaskForce`、`ScriptType`、`TeamType`。动作 80 叫援军，带防空履带车 `HTK` 的护航小队设置 `Full=no`，防止坦克被预装入车。本项目有相应反例测试。
 - 反应堆毁坏后设置变量 0、1、2。南湾禁用动作 54，允许优先重建反应堆，所有订单继续。胜利要求三变量成立且玩家拥有实验室。事件 32 使用本项目原版建筑顺序中的索引 10，模组需复核。实验室被毁或玩家全灭判负。
 - `verify_gate` 封闭入口后允许八方向、忽略地形装饰与边界，只让深水阻断，检查能否绕后。实际通路按四邻域避开悬崖、岸线、树和建筑。`wide_track` 验证北部三路及东西汇合前的 5×5 净空，入口窄口另验。地图连通和游戏内整队寻路要分开验证。
@@ -302,22 +191,22 @@ $python = '.\.venv\Scripts\python.exe'
 
 1. **先铺经济。** `NAREFN` 旁放可通行矿区，`HARV` 的任务字段写 `Harvest`，在矿区边缘留 `TIBTRE01` 钻井。`GrandBay.layout` 在原地形散布之后落位。检查矿车能否到矿、回厂，重工与兵营出口是否畅通。保留一笔启动资金，避免资源枯竭后靠无条件送钱维持压力。
 2. **启动生产。** 本图苏军 `IQ=5`、`Credits=200`。从 `Countries` 读取 `Russians` 的索引，当前为 8。按项目本地战役的用法，在计时参数 0 发送动作 3、13、74。大图有 36 个重建节点。`verify_industry` 从实际建筑核算 `NodeCount`，逐项检查编号从 `000` 起连续、坐标唯一且对应原建筑、类型顺序符合[关卡设计准则](../../design-principles.md#二敌方的基地与重建规则用户-2026-12-20-明确)。实际重建和断电恢复顺序需试玩确认。
-3. **分开增援和生产。** 前六波使用动作 80。后续动作 4 请求组队，使用 `Autocreate=yes` 和独立脚本，初始驻军的招募标志按版本设置，见[攻防分队](../../snow-echo.md#攻防分队)。南湾大图的 11 组 `Assault` 各有首发和循环两个触发器。首单用动作 53 启用循环，循环用标签模式 2 和事件 13。常规攻击队 `Max=2`，重装、空袭和后期袭击队 `Max=1`。从动作 4 反查 `Reinforce=yes` 并排除循环订单，避免把定时工程师或磁能坦克误计为补防。
-4. **按计时补防。** 南湾旧版的 `AITriggerTypes` 实测没有补员。南湾的每支 `Garrison` 用事件 13 定时发出动作 4，设置 `Max=1`、`Reinforce=yes`、`Autocreate=yes`。四支小队分赴路点 14–17，先移动到位，执行 `0,8` 选择基地威胁，再短暂警戒，以 `6,1` 回到第一行。[试验场单车驻防](../../experiments/garrison.md#bridgepost)中，首车存活时仍连造五辆。[战损补位试验](../../experiments/garrison.md#bridgeloss)中新车回到原位接敌，清敌后主动上桥。南湾四个驻点的规模、同厂排队和战后留守需分别核查。
+3. **分开增援和生产。** 前六波使用动作 80。后续动作 4 请求组队，使用 `Autocreate=yes` 和独立脚本，初始驻军的招募标志按版本设置，见[攻防分队](../../snow-echo/defense.md#攻防分队)。南湾大图的 11 组 `Assault` 各有首发和循环两个触发器。首单用动作 53 启用循环，循环用标签模式 2 和事件 13。常规攻击队 `Max=2`，重装、空袭和后期袭击队 `Max=1`。从动作 4 反查 `Reinforce=yes` 并排除循环订单，避免把定时工程师或磁能坦克误计为补防。
+4. **按计时补防。** 南湾旧版的 `AITriggerTypes` 实测没有补员。南湾的每支 `Garrison` 用事件 13 定时发出动作 4，设置 `Max=1`、`Reinforce=yes`、`Autocreate=yes`。四支小队分赴路点 14–17，先移动到位，执行 `0,8` 选择基地威胁，再短暂警戒，以 `6,1` 回到第一行。[试验场单车驻防](../../experiments/garrison-bridge.md#bridgepost)中，首车存活时仍连造五辆。[战损补位试验](../../experiments/garrison-bridge.md#bridgeloss)中新车回到原位接敌，清敌后主动上桥。南湾四个驻点的规模、同厂排队和战后留守需分别核查。
 5. **用反击控制强度。** 先调组队间隔、单队规模和矿距，再考虑提高科技。大图用 `test_production_and_reactor_timing` 推演单座、多座反应堆在首单前后被毁的情况。订单序列应保持一致。实机另测缺电和重建。另配 `counterattacks` 做计时反扑。当前大图另有北岭空袭。玩家首次拥有盟军实验室（事件 32、建筑索引 6）后设置变量 3 并揭示路点 16。变量 3 和计时 1890 共同控制首单，后续每 1200 再请求一艘基洛夫。变量 3 不参与胜负判定。新增路线要同步更新判定、计时测试、[据点图和简报](../../../missions/rendering/grand_bay.py)。
 
 ### 运输艇与登陆队
 
-用 [`Assault`](../../../missions/mechanics/production.py) 配置工厂订单。纯移动订单设 `target=None`，并在 `via` 至少给出一个路点。普通舰艇订单按水面校验，参见[空载试航](../../experiments/naval.md#transport)。
+用 [`Assault`](../../../missions/mechanics/production.py) 配置工厂订单。纯移动订单设 `target=None`，并在 `via` 至少给出一个路点。普通舰艇订单按水面校验，参见[空载试航](../../experiments/naval-landing.md#transport)。
 
 | 环节 | 参数及脚本 | 核验重点 |
 |---|---|---|
-| 编制 | 一艘 `SAPC` 放首位，随后一至四辆 `HTNK` 或 `V3`，可混装。每车占 3，合计不超过 12 | 已实测[一辆](../../experiments/naval.md#landraid-记录)、[三辆犀牛](../../experiments/naval.md#landraid3-记录)和[两辆犀牛加两辆 V3](../../experiments/naval.md#landv3-记录) |
-| 接载 | `load_at_rally=True` 先让全队到陆地 `lane` 会合，执行 `14,0`，再按 `via` 行驶 | [单艇接载](../../experiments/naval.md#embark-记录)检查集结处、重工出口和水路 |
-| 卸车 | `unload_at` 指向另一处陆地路点，末段移动后执行 `8,2` | [南岸卸车](../../experiments/naval.md#landfall-记录)先看载员清零，再按编号核对车辆归队 |
-| 攻击 | 运输队须设置卸载点才能追加攻击。可用 `attack_waypoints` 指定坐标或 `target` 指定类别 | [卸车后选敌](../../experiments/naval.md#landraid-记录)使用 `0,1`。混编队使用 `0,7`，实机先打电厂和机场 |
-| 返航 | `return_on_unload=True` 给接载且卸车的队伍写入 `TransportsReturnOnUnload=yes`，默认不写 | [仅返航](../../experiments/naval.md#seareturn-记录)时两艇均返回北岸，未见复用 |
-| 复用 | 另设 `recruitable=True` 写入 `AreTeamMembersRecruitable=yes`，保留 `Recruiter=no`，设 `period` 定期请求 | [纯犀牛队](../../experiments/naval.md#seareuse-记录)同艇运三批新车。[混编循环](../../experiments/naval.md#landv3loop-记录)第二队停在集结步骤，[对照局](../../experiments/naval.md#landv3near-记录)同艇两次满载且首批 V3 留在南岸 |
+| 编制 | 一艘 `SAPC` 放首位，随后一至四辆 `HTNK` 或 `V3`，可混装。每车占 3，合计不超过 12 | 已实测[一辆](../../experiments/naval-landing.md#landraid-记录)、[三辆犀牛](../../experiments/naval-landing.md#landraid3-记录)和[两辆犀牛加两辆 V3](../../experiments/naval-landing.md#landv3-记录) |
+| 接载 | `load_at_rally=True` 先让全队到陆地 `lane` 会合，执行 `14,0`，再按 `via` 行驶 | [单艇接载](../../experiments/naval-landing.md#embark-记录)检查集结处、重工出口和水路 |
+| 卸车 | `unload_at` 指向另一处陆地路点，末段移动后执行 `8,2` | [南岸卸车](../../experiments/naval-landing.md#landfall-记录)先看载员清零，再按编号核对车辆归队 |
+| 攻击 | 运输队须设置卸载点才能追加攻击。可用 `attack_waypoints` 指定坐标或 `target` 指定类别 | [卸车后选敌](../../experiments/naval-landing.md#landraid-记录)使用 `0,1`。混编队使用 `0,7`，实机先打电厂和机场 |
+| 返航 | `return_on_unload=True` 给接载且卸车的队伍写入 `TransportsReturnOnUnload=yes`，默认不写 | [仅返航](../../experiments/naval-landing.md#seareturn-记录)时两艇均返回北岸，未见复用 |
+| 复用 | 另设 `recruitable=True` 写入 `AreTeamMembersRecruitable=yes`，保留 `Recruiter=no`，设 `period` 定期请求 | [纯犀牛队](../../experiments/naval-landing.md#seareuse-记录)同艇运三批新车。[混编循环](../../experiments/naval-landing.md#landv3loop-记录)第二队停在集结步骤，[对照局](../../experiments/naval-landing.md#landv3near-记录)同艇两次满载且首批 V3 留在南岸 |
 
 ### 按战况切换订单
 
@@ -325,102 +214,31 @@ $python = '.\.venv\Scripts\python.exe'
 
 | 用途 | 订单参数 | 生效范围和实测 |
 |---|---|---|
-| 缺重工时暂停 | `needs_war_factory=True` 给请求方增加事件 `32,0,14`，检查苏军重工。可与只约束首单的 `needs_lab` 组合 | 首单和循环都检查。[缺厂](../../experiments/naval.md#landcheck-记录)时舰队照常出港。[重建](../../experiments/naval.md#landresume-记录)时新厂落位与第二队成立在同次采样出现 |
-| 停止攻港 | `stop_on_allied_yard_loss=True` 用事件 37 检查尚未失港 | [首单和循环](../../experiments/naval.md#coaststop-记录)都检查。已有请求不撤销，重建后不恢复 |
-| 失港后出动 | `start_after_allied_yard_loss=True` 用事件 36 等待失港标记 | [只约束首单](../../experiments/naval.md#coastshift-记录)。两种失港条件共用玩家方事件 `57,0,23` 和动作 56 写入的变量，同一订单只能选择其中之一 |
-| 等先遣队到位 | `after_arrival_of` 填先遣订单名。先遣队完成最后一条 `via` 后、卸车或攻击前执行脚本动作 39 | [后续首单](../../experiments/naval.md#coastsignal-记录)用事件 36 等待信号。多个订单可共用，先遣队须有路线，依赖不能成环 |
+| 缺重工时暂停 | `needs_war_factory=True` 给请求方增加事件 `32,0,14`，检查苏军重工。可与只约束首单的 `needs_lab` 组合 | 首单和循环都检查。[缺厂](../../experiments/naval-recovery.md#landcheck-记录)时舰队照常出港。[重建](../../experiments/naval-recovery.md#landresume-记录)时新厂落位与第二队成立在同次采样出现 |
+| 巡逻队造舰 | `Garrison.needs_shipyard=True` 给接单方增加事件 `32,0,61`。`reinforce=False` 关闭同队战损补员，保持防守脚本和初次生产 | 创建请求和战损补员分别控制。只设一次警报仍可补员。未撤销已发出的首单。见[失厂后续产](../../experiments/naval-recovery.md#yardpatrol) |
+| 停止攻港 | `stop_on_allied_yard_loss=True` 用事件 37 检查尚未失港 | [首单和循环](../../experiments/naval-coast.md#coaststop-记录)都检查。已有请求不撤销，重建后不恢复 |
+| 失港后出动 | `start_after_allied_yard_loss=True` 用事件 36 等待失港标记 | [只约束首单](../../experiments/naval-coast.md#coastshift-记录)。两种失港条件共用玩家方事件 `57,0,23` 和动作 56 写入的变量，同一订单只能选择其中之一 |
+| 等先遣队到位 | `after_arrival_of` 填先遣订单名。先遣队完成最后一条 `via` 后、卸车或攻击前执行脚本动作 39 | [后续首单](../../experiments/naval-coast.md#coastsignal-记录)用事件 36 等待信号。多个订单可共用，先遣队须有路线，依赖不能成环 |
 | 超时切换 | 单次先遣订单设正数 `arrival_timeout`。正常首单用 `after_arrival_of`，备用首单用 `after_timeout_of`，均指向该先遣订单 | [出发后计时](../../experiments/naval.md#航行时限对照)。两支后续队伍的首单延时和重工条件独立。只做一次选择 |
 | 截止后不再跟进 | 在单次后续订单上设绝对计时 `request_deadline`。相同截止时间共用一个开局计时触发器和局部变量，事件 37 检查仍未截止 | [两轮离线候选](../../mission-patterns.md#选敌与两轮分支)按轮使用不同截止时间。截止只拦新请求，不撤回已发订单，不停止后续常规循环。截止同帧的执行顺序待确认 |
 
 **时限从哪里算。** 先遣队在第一条 `via` 前报告出发，运输队先集结和装载。超时监听要求已出发、未到位、计时到期。超时后写入标记，正常首单要求该标记未置位，迟到也不会再触发正常首单。未出发不会启动超时计时。实测参数 20 和 60 分别对应 300 和 900 帧。
 
-**指定打击顺序。** `attack_waypoints=(25,26)` 在行军或卸车后依次执行 `1,25 → 1,26`，再按 `target` 选择攻击类别。设 `target=None` 可省略末尾的类别攻击。路点须在 `points` 定义。组队动作只编码 0–25 的单字母路点，数字脚本可另用路点 26–28。参见[无畏舰定点打击](../../experiments/naval.md#coastpoint-记录)和[与登陆合测](../../experiments/naval.md#coastland-记录)。先核实路点落在建筑上，再分别核对到位、瞄准、掉血和转火。
+**指定打击顺序。** `attack_waypoints=(25,26)` 在行军或卸车后依次执行 `1,25 → 1,26`，再按 `target` 选择攻击类别。设 `target=None` 可省略末尾的类别攻击。路点须在 `points` 定义。组队动作只编码 0–25 的单字母路点，数字脚本可另用路点 26–28。参见[无畏舰定点打击](../../experiments/naval-coast.md#coastpoint-记录)和[与登陆合测](../../experiments/naval-coast.md#coastland-记录)。先核实路点落在建筑上，再分别核对到位、瞄准、掉血和转火。
 
 ### 多基地协同与护矿
 
-[三线反击 C 的历史对照](../../snow-echo.md#三线反击历史对照)保留了 A、B 的玩家反馈和 C 的计数条件。现行配置见 [RichStart](../../../missions/levels/rich_start.py)。
+[三线反击 C 的历史对照](../../snow-echo/versions.md#三线反击历史对照)保留了 A、B 的玩家反馈和 C 的计数条件。现行配置见 [RichStart](../../../missions/levels/rich_start.py)。
 
 1. **按所属方检查订单。** 区分同刻向不同基地下单和同一家重工争用队列。先按基地和工厂类别分组，再检查后续循环。两个定期请求的首发时刻之差能被两个周期的最大公约数整除时，循环中就会同刻请求。历史测试 `test_later_queue_collision` 把西岸护航周期临时改为 660，发现 `1830 + 660 = 1050 + 4 × 360`。有条件首单要按实际启用时刻重算。同刻请求只提示潜在争用，是否滞留要查出厂和接战记录。
 2. **分别核对本地拦截和异地反击。** `intercepts` 管本地，`flank_responses` 指定另一侧的出兵点和目标。西岸越线对应东岸袭电，东岸越线对应西岸袭矿。核对两队各自的所属方、脚本目标和动作 4，单列中路动作 80 的直接增援。
 3. **检查被攻击的对象。** `mine_posts` 的警报标签挂在初始矿车上，同组车辆共用一次警报。核对事件 44、护矿队所属方和集合点。新产车辆不会自动继承初始标签，验证持续护矿时应区分两代矿车。
 
-### 离线检查进攻与补防
+### [生产与经济检查手册](production-checks.md)
 
-[进攻检查](../../../missions/attack_audit.py)默认在临时目录生成并读回所有正式版本。加 `--published` 时按当前源码校验已有成品，版本不符会报出关卡名。任何模式都不发布、不换图、不启动或停止记录。
+<a name="离线检查进攻与补防"></a>[离线检查进攻与补防](production-checks.md#离线检查进攻与补防) · <a name="核电厂和矿车的判断依据"></a>[核电厂和矿车的判断依据](production-checks.md#核电厂和矿车的判断依据) · <a name="排查滞留占井与补车"></a>[排查滞留、占井与补车](production-checks.md#排查滞留占井与补车)
 
-~~~powershell
-python -m missions.attack_audit
-python -m missions.attack_audit 1 --variant rich-start --published
-python -m missions.attack_audit 1 --variant rich-start --stagger 30
-python -m missions.attack_audit 1 --variant rich-start --stagger 30 --lab-at 600
-python -m missions.attack_audit --published --routes
-python -m missions.attack_audit 1 --variant rich-start --lab-at 600 --lead 140
-python -m missions.attack_audit 1 --variant rich-start --lab-at 2000 --until 4300
-python -m missions.attack_audit --published --open-targets --stagger 30
-python -m missions.attack_audit 1 --variant rich-start --open-targets --stagger 30 --branch-timeout 240
-python -m missions.attack_audit --published --shift-first 30 --until 4300
-python -m missions.attack_audit --published --lab-at 600 --sync-air 140 --until 4300
-python -m missions.attack_audit 1 --variant rich-start --open-targets --shift-first 30 --until 4300 --lab-at 600 --sync-air 140 --branch-timeout 240 --react-at 3000
-python -m missions.attack_audit 1 --variant rich-assault --published --lab-at 600 --trips 180 130 --until 4300 --queue
-python -m missions.attack_audit 1 --variant rich-sortie --published --lab-at 403 --trips 113 119 --react-at 2289 --react-line 14 --until 5000 --queue
-python -m missions.attack_audit 1 --variant rich-assault --published --lab-at 600 --trips 130 180 --react-at 3000 --until 4300
-python -m missions.attack_audit 1 --variant rich-assault --published --react-at 1200 --react-line 14 --queue --until 2000
-python -m missions.attack_audit 1 --variant rich-assault --published --lab-at 600 --trips 180 130 --react-at 3000 --react-line 14 --loss-at 3360 --restore-at 4080 --until 12900
-~~~
-
-**已导出的[协同进攻版](../../snow-echo.md#协同进攻版)。** `--trips` 后面是两轮从出发到路点 11 的假设行军时长，单位同事件 13。按双厂同型成对样本推算北岭的队列，磁能和飞艇仍串行。造齐后向上取整再加 6，估算出发时刻。第一轮实际选中的跟进请求也参与第二轮排队。行程等于时限或跟进恰逢截止时不推断先后。不传行程则不把四个候选跟进排入已知请求。`--react-at` 假设同刻越过两条外线，越线优先，原订单和接替订单分开列。即时反扑与拦截计入工厂队列，单列为支援。`--queue` 用同一份已排请求比较产能。要让单厂排队反馈到第二轮出发，用 `resolve_trips(...,dual=False)`。临时改动命令仍以原版为基准。
-
-- **[北岭三厂](../../snow-echo.md#北岭三厂工时)。** 协同进攻版和驻军独立版同时指定 `--trips`、`--queue`、`--until` 时，另按旧局同型三辆一批的最长工时重新推算两轮出发、跟进与北岭各队首单出厂。表内用帧，事件计时乘 15。西岸超时双 V3 仍由西岸负责。出厂后招募、延迟开工和转队另查回放。
-
-- **[单岸反攻和重建](../../snow-echo.md#单岸反攻与重工重建)。** 协同进攻版中给 `--react-at` 加 `--react-line 14` 只过西岸，`15` 只过东岸。配合 `--queue --until` 查看当地拦截、对岸即时反扑和首次续攻各自的请求、开工、造齐。只计到终点前和终点当刻下的单，造齐可晚于终点。加 `--loss-at` 拆越线当地一厂，自动启用队列比较。可选 `--restore-at` 是重建完成的绝对计时，省略表示期内没有重建。前后都保留已在造的单车或同型一对，下一批按开工时的厂数计。造齐数只统计终点前及当刻完成的本地重工进攻队，最大差距取完好与拆厂两条累计曲线的最大差值。追平计时取重建完成与最后一笔被延误订单造齐二者中较晚者，含补防和支援。
-- **计时。** 从动作 4 追到小队，按动作 53 合并首单和循环。以小队所属方和工厂类型分组，每对列出第一次同刻请求，不截断后期循环。跨基地首单和周期均相同的进攻队单列。直接增援不占工厂。无法确定时刻的越线、遇袭、到位和科技条件不参与排期。
-- **选敌。** 按完整编制与脚本匹配已有的[地面](../../experiments/assault.md)、[空袭](../../experiments/air.md)和[跨区反扑](../../experiments/bridge.md#flankloop)样本。只提示与放宽选敌后接战的样本有差异的队伍。地图、工厂和战况不同，不能据此判定大图出击失败。
-- **选敌候选。** `--open-targets` 只放宽匹配上述样本的工厂进攻和跨区反扑。用 `flank_target_overrides={14: False}` 单独指定越过警戒线 14 引发的跨区反扑，未指定的沿用 `flank_only_target_house_enemy`。可与错峰一起生成，逐节检查仅目标小队的选敌字段和指定补防计时发生变化。
-- **两轮分支。** `--branch-timeout 240` 只用于 `1 --variant rich-start`，在之前选定的候选上继续试生成。240 是出发后的假设时限，需给后续延时留出空间。读回[两轮信号](../../../missions/attack_branches.py)，核对 75 种条件组合，并列出各分支可能与同方同类工厂已知排期相遇的最早计时。具体数值见[两轮推演](../../mission-patterns.md#选敌与两轮分支)。地空配对仍单独计算。
-- **临时错峰。** `--stagger 30` 在原周期上下 30 个计时单位内逐个搜索。只调整与定时进攻或支援同刻的周期补防，优先拉大最小间隔，平局时优先少改，再选较长周期。两支从开局起算的周期补防总会在公倍数相遇，另列剩余冲突。候选图在临时目录生成并再次校验。周期变化也会改变补防频率，不能据此推断出车量。
-- **分开看等待。** `--queue` 在单一排期下列出进攻、补防、支援三类请求各自累计等待帧及进攻首单等待。各单从请求计到开工，首单本身已包含在进攻累计中。见[两岸推演与实机转队基线](../../snow-echo.md#攻防分队)。
-- **只移首单。** `--shift-first 30 --until 4300` 与 `--stagger` 分开使用。补防设 `Garrison.first_at`，首单用动作 53 启用原周期。按地图顺序逐个搜索，要求指定时点及其两倍、三倍时的请求数不变，先减少长期同刻，尽量避免任一模型累计等待变差，再拉开最小间隔。不能与单次请求或损失触发同用。
-- **估算等待。** `--queue --until 4300` 可单独用，也可叠加改周期。`--shift-first` 已包含此项。按[六局样本](../../mission-patterns.md#补防首单与持续反扑)比较原始和补防候选的定时重工负荷。未知兵种跳过该方整组，未计未知时刻的条件订单。双厂同型成对只是估算情形，不能用于判断实际产量。
-- **生成地空配合。** `--sync-air 140` 以首单最早的正面犀牛为参照，替换空袭触发器，多个时钟仍指向同一个队。与只试算的 `--lead` 分开使用。开局时钟持续发送预告，科技就绪前用动作 57 尝试清除旧信号，首个有效信号下单并启动错开的循环。见[三版结果](../../mission-patterns.md#重工路线与地空配合)和[试验场对照](../../experiments/air.md#airclock)。动作 57 仅为模型假设。
-- **持续反扑。** `--react-at 3000` 在富资金版上分别模拟西、东岸外线首次越线。将 `handoff_on_breach` 设为已有跨区反扑的警戒线编号，原订单必须是该反扑方同一路线、首单晚于周期的定时订单。首单与重复都加事件 37。反扑仍即时派一次，后续共用同一小队，等开局限制和越线信号均满足后再计一个周期。假设同刻越线先处理。组合时依次生成选敌与补防、地空、两轮分支、持续反扑候选。各项统计只涵盖相应阶段。
-- **条件推演。** `--lab-at 600` 假设玩家在计时 600 获得实验室，按[晚建实测](../../experiments/air.md#kirovlab-记录)从该刻起算首单。南湾富资金版的空袭首单在 2490，与北岭天启同刻，4290 又与磁能队同刻。该情形与不指定实验室时间的统计分开。工厂是否空闲、旧车招募和到达战场的时间均不在推演范围内。
-- **累计请求。** `--until 4300` 汇总原排期从开局到 4300（含）的已知进攻请求和各兵种编制名额。一次混编请求只计一队。排除补防、支援、直接增援及触发时刻未知的订单。只限制这项汇总的统计区间，同刻排查仍覆盖后期循环。参见[实验室计时对照](../../mission-patterns.md#重工路线与地空配合)。
-- **重工路线。** `--routes` 按所属方逐厂列 UV 坐标，用路点 6 比较路程。按[双厂出车](../../experiments/production.md#dual6-记录)和[飞艇出厂](../../experiments/air.md#kirov-记录)观察，用 `factory_exit` 取重工左上角原始 XY 加 (5,1) 作为陆路起点，加 (2,0) 作为飞艇直线起点。沿校验器的可通行陆地计算八方向最短距离，直行一格、斜行 √2 格，斜行要求两侧均可通行。分别允许开局单位让路和把它们固定在原处。横线表示该方无相应进攻订单。路点 6 仅用于对照，不推断游戏寻路或实际分厂。
-- **地空配对。** `--routes` 同时比较飞艇与纯犀牛正面进攻（脚本仅 `0,1`）的循环偏移。`--lead 140` 包含路线检查，配合 `--lab-at` 借用[地空合测](../../experiments/air.md#splitair-记录)的请求差。以原空袭首单为下限，选最早能比装甲提前 140 的时刻。在两周期的最小公倍数内保持空袭请求数，将后续请求对齐到同样的提前量。不同装甲时钟分别给出候选，只和原表的已知订单比较。错峰试算独立进行。见[三版结果和限制](../../mission-patterns.md#重工路线与地空配合)。
-
-### 核电厂和矿车的判断依据
-
-先确认实际加载的地图和游戏版本，再分别查规则、基地节点和任务订单。下面的[规则样本](https://github.com/coltlv1994/RulesChanged/blob/72a4fea47cbf353950c5ef103771c4c6d9fb4ce1/RulesChangedWPFNET/Examples/rules.ini)取自[作者注明的红警 2 1.006 版](https://forums.cncnet.org/topic/12172-self-made-rulesini-editor-some-questions/)。
-
-- **核电厂。** 原版 `[NANRCT]` 要求 `NATECH,NACNST`。南湾默认大图不覆盖此字段。三线对照版与现行富资金版都改为 `Prerequisite=NACNST`，两岸没有独立实验室也能满足地图前提。据[基地节点指南第 1 节](https://www.sohu.com/a/586194565_121422451)和 [ModEnc](https://modenc.renegadeprojects.com/The_Prerequisite_System)，AI 按节点重建可以绕过科技前提。单独还原 `Prerequisite` 不能保证生效。排查时要固定重建清单，只改变该字段，分别观察无实验室时的重建行为。
-- **基洛夫。** 先查地图里谁收到 `ZEP` 订单。南湾大图的 `North air` 归 `Russians`。玩家建造盟军实验室是首单条件之一，生产方能否造出基洛夫还要检查其自身科技。
-- **矿车。** `[IQ] Harvester=1` 控制[补造所需 IQ](https://modenc.renegadeprojects.com/Harvester)。`HarvestersPerRefinery` 决定[每厂目标车数](https://modenc.renegadeprojects.com/HarvestersPerRefinery)，原版样本为 2，南湾大图为 1。数值 1 指每座矿厂的目标车数，不限制补造次数。[西岸实测](../../snow-echo.md#a-与-b-的实机反馈)在两种全局开关下均见首轮补车。第二轮只有 B 追加拆矿厂后又见两辆出厂，未确认恢复卸矿。下列步骤供重启专项时使用。
-- **复现第二轮损失。** 从同一存档分两路观察同样长时间，一路保留全部矿厂，一路只拆一座。记录重工是否持续出坦克、各重工出车时间、矿厂重建时间及新车能否卸矿。矿厂建成时[附带的矿车](https://www.modenc2.markjfox.net/FreeUnit)要单列。[多工厂可能同时出同型车](https://bbs.ra2diy.com/forum.php?mod=viewthread&tid=16828)，不能凭两辆就认定有两次独立补车。若有条件，再固定资金和矿厂数量，单独暂停战斗编队请求以排查队列竞争。
-
-### 排查滞留、占井与补车
-
-以下是 `--large` 对应的试验方案。[订单校验](../../../missions/validators/orders.py)与 `verify_support` 只保证导出的指令、编组和对象一致。复测结果记入[关卡说明](../../snow-echo.md#大图实机复测)。
-
-- **出厂不动。** 从 `Actions` 的动作 4 顺着 `TeamType → Script / TaskForce` 查下去。区分重工出口被挡、队伍等人、等路点和没有攻击目标。[ModEnc](https://modenc.renegadeprojects.com/ScriptTypes/ScriptActions) 把 `0,0` 列为取消攻击，[中文 AI 教程](https://ra2be.com/zh/blog/ai-tutorial.html) 有不同解释，《挑战》也大量使用该指令。不能单凭它认定滞留原因。南湾采用 `0,1` 选择任意敌人。大图进攻队缩小编组，取消连续移动步骤，设置 `Full=no`、`Suicide=no`。磁能坦克、天启、基洛夫先用 `0,7`、`0,6`、`0,2`，后期袭击队先用 `0,3` 或 `0,9`，各自再接 `0,1`。专项目标仍存在时，队伍可能持续执行第一步。
-- **基洛夫。** 南湾的 `North air` 独立成队，`Max=1`，不经过地面路点，仍用 `OnlyTargetHouseEnemy=yes`。对照[试验场四局结果](../../experiments/air.md#kirovdirect)，优先检查该队的选敌限制。试验场已验证单艇设为 `no` 后能直接进攻。南湾的科技条件和循环订单仍待实测。试用 [CanPassiveAquire](https://modenc.renegadeprojects.com/CanPassiveAquire) 和 [OpportunityFire](https://modenc.renegadeprojects.com/OpportunityFire)。分别看离厂、飞行中投弹和对建筑轰炸，不能由两个开关推断会攻击所有路过的地面单位。
-- **占井。** 苏军使用 `SENGINEER` 单独成队。`OnlyTargetHouseEnemy=no`，路点直接取中立 `CAOILD` 的建筑坐标，脚本 `1,路点号`。检查出兵、寻路、进入和所有权变化。当前每井只下单一次，没有脚本直接转交。
-- **补车。** 区分 [IQ 的 Harvester](https://modenc.renegadeprojects.com/Harvester)、[HarvestersPerRefinery](https://modenc.renegadeprojects.com/HarvestersPerRefinery) 和初始矿车的单次损失标签。事件 48 后用动作 4 请求一支 `1,HARV` 小队，不能保证只造一辆。新车不继承原标签。[手动截矿对照](../../experiments/economy.md#手动截矿与重工订单)保留了 `11,10` 和 `58,15` 两种脚本，按[同车载量和账目](#原版战役自动记录)复核卸矿。连续补车暂缓专项复测。
-- **越线后持续巡逻。** [南湾分区补防](../../snow-echo.md#分区补防)保留单次事件 1，动作 53 启用初始禁用的单次计时器。事件 13 到期用动作 4 向本地工厂请求一队，行军脚本循环走各自的路点。检查两处标签模式均为 0，动作 80 的即时增援也只触发一次。旧版即使设 `Max=1` 仍有多支同型队伍在场。建队路点 0–25 与脚本目的地分开，`Garrison.station` 可指定更高的数字路点。分散步兵驻点，并将固定留守队周围 3×3 格视为障碍复核出口。实机区分下单、满编、到岗、战损补位和接敌。
-- **越线。** 从 `GrandBay.alarm_lines` 取各路段，过滤树木、占地和不可通行格。`CellTags` 从格子编码指向 `Tags`，再关联事件 1。进入方索引取自 `Countries` 中的盟军，动作 4 的组队方是苏军。一段共用一个单次触发器。冰面 `ice` 也要覆盖，避开有初始守军的格子。`verify_support` 临时封住警戒格，允许斜走并忽略移动单位，检查从南湾入口是否还能到达任一补防点。用 `苏军据点.png` 核对三条橙线是否覆盖各路，再从存档分别通过，观察两辆天启能否到达和接战。
-
-### 三档经济与测试
-
-以下为 `--large` 的单基地规则。多基地分摊预算可参考[海峡封锁](../../../missions/levels/strait_blockade.py)。
-
-- `GrandBay.production.depots` 用地图局部规则给八座 `CAFARM02` 增加精炼功能。该类型只用于本关精炼仓。前两座预置为苏军，后六座初始中立，每座独占一个一次性标签。`place_depots` 在布局阶段经 `TriggerIds` 预留编号，`register_depots` 使用同一批编号，避免重置分配器。
-- 按[触发器难度位](https://modenc.renegadeprojects.com/Triggers)的简单、中等、困难顺序，两个 `0,1,1`、四个 `0,0,1`。事件 13 在 0 时通过[动作 14](https://modenc.renegadeprojects.com/Actions_%28maps%29/RA2YR)转交对应建筑。每座用 `ProduceCashStartup=5000`，关闭周期产钱。玩家开局 8,000，苏军基础 20,000，预期转交 0 / 2 / 6 座，参考[任务难度控制](https://ra2map.com/posts/difficulty-control)。
-- [精炼加成](https://modenc.renegadeprojects.com/OrePurifier)按每座 25% 推算。`verify_economy` 读回标签、国家索引、转交数量、难度位和奖励字段，核对三档目标。启动金发放、建筑归属和加成叠加需逐档新开局实测。若数量正确但金额不符，先分开检查转交奖励和卸矿加成。
-
-`tests/test_echo.py` 只推演发单时间及停发逻辑。任务会受引擎寻路、生产队列、资金、规则版本及 AI 选队影响，试玩时按[大图实机复测](../../snow-echo.md#大图实机复测)记录矿车回厂、工厂出兵、守军损失后补防和后期到达时间。
-
-触发器编号由 [TriggerIds](../../../ra2map/triggers.py) 统一分配。固定目标用 `claim`，波次与援军、生产、反扑依次用 `claim_block`。10、20、30 只是各组搜索起点，组内偏移和动作 53/54 的引用都要以实际分配结果为准。写段前用 `check`，`write()` 开头用 `check_sections()` 检查四段键与引用。改完跑[成品哈希测试](../../../tests/test_golden.py)，确认只有计划内的版本发生变化。
-
-参考资料包括[任务中的矿车与招募](https://ra2map.github.io/posts/mission-tips)、[小队招募和数量限制](https://ppmforums.com/topic-44884/unit-recruitment-in-maps-and-ai/)、[AI 触发字段](https://www.modenc2.markjfox.net/AITriggerTypes)及[本地规则启用](https://www.modenc2.markjfox.net/AITriggerTypesEnable)。项目的具体时序与兵力以源码和导出地图为准。
+<a name="三档经济与测试"></a>[三档经济与测试](production-checks.md#三档经济与测试)
 
 ## 外部任务包对照
 

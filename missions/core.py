@@ -44,9 +44,11 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     oil_targets = {}
     oil_first = 240
     flank_responses = {}
+    flank_forces = {}  # Optional composition per breached line, shared by the first raid and its follow-ups.
     flank_only_target_house_enemy = True
     flank_target_overrides = {}  # Per breached rally, independent of the local intercept.
     intercepts = {}
+    intercept_routes = {}  # A single factory team can cover two local positions after a breach.
     perimeter_patrols = {}  # First entry enables one local team with a looping route.
     intercept_only_target_house_enemy = True
     miner_rally = None
@@ -77,8 +79,18 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     def flank_restricted(cls, rally):
         return cls.flank_target_overrides.get(rally, cls.flank_only_target_house_enemy)
 
+    @classmethod
+    def flank_force(cls, rally):
+        return cls.flank_forces.get(rally, ((4,'HTNK'),))
+
     def __init__(self):
         self.points = dict(self.points)
+        if any(line not in self.flank_responses or not force for line,force in self.flank_forces.items()):
+            raise ValueError('a counter raid needs a defined response and a force')
+        outer = {line for line,*bounds in self.alarm_lines if len(bounds)==3}
+        if any(line not in outer or self.intercepts[line][1] or len(route)!=2 or route[0]==route[1]
+               for line,route in self.intercept_routes.items()):
+            raise ValueError('a local interception needs an outer factory order and two distinct stops')
         if any(wp not in self.flank_responses or type(value) is not bool
                for wp,value in self.flank_target_overrides.items()):
             raise ValueError('flank targeting needs an existing response and a boolean')
@@ -148,6 +160,10 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             self.production_ids = self.production.allocate(self.ids)
         return self.production_ids
 
+    def garrison_vehicles(self):
+        """Original vehicles eligible for a single loss-triggered order."""
+        return {site:self.owner_at(RED,site[1]) for site in self.armor}
+
     def deploy(self):
         for name,u,v in self.vehicles:
             self.unit(BLUE,name,u,v,task='Harvest' if self.auto_harvest and name=='CMIN' else 'Guard')
@@ -159,21 +175,27 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             raise ValueError('initial health override needs a preplaced armor unit')
         if any(site not in self.armor for site in self.armor_on_guard):
             raise ValueError('Guard assignment needs a preplaced armor unit')
-        loss_tags = {}
+        self.loss_tags = {}
         if self.production:
+            owners = self.garrison_vehicles()
             for index,guard in enumerate(self.production.guards):
+                for country,name,u,v in guard.on_attack:
+                    site = name,u,v
+                    if country not in self.enemy_countries or owners.get(site)!=country or site in self.loss_tags:
+                        raise ValueError('attack alarm needs distinct preplaced allied defenders')
+                    self.loss_tags[site] = f'0200{self.reserve_production().guards[index]:04d}'
                 site = guard.on_loss
                 if site is None:
                     continue
-                if site not in self.armor or site in loss_tags:
+                if site not in owners or site in self.loss_tags:
                     raise ValueError('garrison loss needs a distinct preplaced armor unit')
-                if self.owner_at(RED,site[1])!=self.command_for(guard.rally):
+                if owners[site]!=self.command_for(guard.rally):
                     raise ValueError('garrison loss must belong to the responding house')
-                loss_tags[site] = f'0200{self.reserve_production().guards[index]:04d}'
+                self.loss_tags[site] = f'0200{self.reserve_production().guards[index]:04d}'
         for vehicle in self.armor:
             site = tuple(vehicle)
             self.unit(RED,*vehicle,task='Guard' if site in self.armor_on_guard else None,
-                      tag=loss_tags.get(site,'None'),
+                      tag=self.loss_tags.get(site,'None'),
                       health=self.armor_health.get(site,256),
                       recruitment=self.armor_recruitment.get(site,(1,0)))
         for u,v in self.patrols:

@@ -186,7 +186,11 @@ def cell(code):
 
 
 def code(xy):
-    return xy[1]*1000 + xy[0]
+    # Interleaved UV rows (e.g. 55.5, 93.5) still name whole map cells.
+    x, y = xy
+    if int(x)!=x or int(y)!=y:
+        raise ValueError('expected a whole map cell')
+    return int(y)*1000 + int(x)
 
 
 def terrain_kind(index, theater='SNOW'):

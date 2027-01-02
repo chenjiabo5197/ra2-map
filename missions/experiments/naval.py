@@ -3,8 +3,9 @@
 from dataclasses import replace
 
 from missions.experiments.assault import V3_PAIR_ORDER
-from missions.experiments.common import AI, FACTORY, FIELD_POINTS, GOALS, MINERS, PADS, Experiment
-from missions.production import Assault
+from missions.experiments.common import AI, FACTORY, FIELD_POINTS, GOALS, MINERS, PADS, RHINO_OPEN_ORDER, Experiment
+from missions.production import Assault, Garrison
+from missions.settings import RED
 from ra2map.terrain import SHORE, box
 
 
@@ -49,6 +50,20 @@ SIGNAL_LANDING = replace(POWER_LANDING,first=90,after_arrival_of=PORT_DREAD.name
 # Just outside the clear 5x5 around point 12, beside the observed submarine route.
 DESTROYER = ('DEST',51,28)
 
+# A transport under fire opens the same one-shot alarm as a South Bay cruiser.
+# Send the patrol back north before it approaches the destroyers, leaving time
+# to cut the yard after all three ships launch. A later order probes the gate.
+PICKET = ('SAPC',52,36)
+BLOCKADE = tuple(('DEST',u,v) for u,v in ((49,37),(51,38),(53,38),(55,37)))
+PATROL_POINTS = {**FIELD_POINTS,24:(49,11),25:(51,34)}
+PATROL = Garrison('Bay patrol',12,'NAYARD',MIXED_FLEET.force,on_attack=((RED,*PICKET),),
+                   attack_base_threats=False,only_target_house_enemy=False,via=(24,25),
+                   needs_shipyard=True,needs_radar=True,reinforce=False)
+LATE_PATROL = replace(PATROL,name='Late yard check',on_attack=(),once_at=360)
+PATROL_ARMOR = replace(RHINO_OPEN_ORDER,first=96,period=200)
+PATROL_SIEGE = replace(PATROL_ARMOR,name='Coastal siege',first=196,force=((2,'V3'),(2,'HTNK')),
+                       limit=1,target=7)
+
 
 def timed_coast_orders(timeout):
     """Keep both follow-ups identical when comparing short and long crossing deadlines."""
@@ -77,6 +92,7 @@ SHIP_ORDERS = {
     'yardrebuild': ISLAND_ORDERS,
     'yardcut': ISLAND_ORDERS,
     'yardclear': ISLAND_ORDERS,
+    'yardpatrol': (PATROL_ARMOR,PATROL_SIEGE),
     'landcut': ISLAND_ORDERS,
     'landonce': (MIXED_FLEET,replace(REUSE_LOOP,period=None)),
     'landcheck': CHECKED_LANDING_ORDERS,
@@ -128,6 +144,14 @@ def island_raid(case):
 def production_cut(case,site,*,guards=(),keep_conyard=False):
     losses = {site:405} if keep_conyard else {CONSTRUCTION_YARD:360,site:405}
     return dict(island_raid(case),naval_guards=guards,defense_loss_times=losses,rebuild_order=(site[0],))
+
+
+def patrol_cut():
+    setup = shipyard_setup('yardpatrol')
+    return dict(setup,points=PATROL_POINTS,armor=(PICKET,),armor_on_guard=(PICKET,),
+                armor_recruitment={PICKET:(0,0)},naval_guards=BLOCKADE,
+                defense_loss_times={CONSTRUCTION_YARD:90,SHIPYARD:120},rebuild_order=('NAYARD',),
+                production=replace(setup['production'],guards=(PATROL,LATE_PATROL)))
 
 
 NAVAL = {
@@ -271,6 +295,13 @@ NAVAL = {
         production_cut('yardclear',SHIPYARD),
         subtitle='海军合测 · 撤走驱逐舰',
         footer='金圈标出接载点和登陆点。记录器会跟踪艇号、位置和血量。'),
+    'yardpatrol': Experiment('船厂被毁后重工能否续产', (*SHIP_SITES,'NAWEAP'),
+        ('驱逐舰攻击运输艇，触发造舰警报。','苏军建造厂和船厂依次自毁。',
+         '巡逻舰南下，接近盟军驱逐舰。','看海战后两座重工是否继续出车。'),
+        '保持原速度，不建造、不调兵。\n从开局起旁观两分钟即可退出。\n战役提前结束或报错也可停止。',
+        patrol_cut(),extra_sites=(('NAWEAP','NADEPT'),),
+        subtitle='海陆生产 · 战损后续产',
+        footer='不必数车。日志会区分拆厂时在造的车辆和战损后的新订单。'),
     'landcut': Experiment('重工被毁后舰队能否出港', (*SHIP_SITES,'NAWEAP'),
         ('先看首批三辆犀牛乘艇登陆。','建造厂和重工依次自毁，船厂保留。',
          '留意北岸还有没有新坦克上艇。','看船厂能否再派出两艘海蝎和潜艇。'),

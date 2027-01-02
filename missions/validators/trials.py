@@ -397,6 +397,8 @@ class _TrialChecks:
         m, cls = self.m, self.trial
         # Reserve space for a full post before checking through traffic.
         for guard in cls.production.guards:
+            if guard.factory=='NAYARD':
+                continue  # The separate naval check reserves a water route.
             x,y = m.wp[guard.destination]
             post = set(box(x-1,y-1,3,3))
             # The original guard vacates exactly one cell before its replacement is requested.

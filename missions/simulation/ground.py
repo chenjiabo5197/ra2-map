@@ -52,6 +52,35 @@ def route(land, start, goal, reach, used=()):
     raise ValueError(f'no route from {start} to {goal}')
 
 
+def patrol_cycle(land, stops, *, speed=.085, hold=30):
+    """One hypothetical unobstructed loop, one raw cell per game frame.
+
+    The defaults approximate the observed western Rhino cycle. This assumes
+    a live, formed patrol and omits combat, steering and replacement time.
+    """
+    if len(stops)<2 or speed<=0 or hold<0 or not set(stops)<=land:
+        raise ValueError('invalid patrol route or timing')
+    cycle = []
+    for a,b in zip(stops,stops[1:]+stops[:1]):
+        cycle.extend([a]*hold)
+        path = route(land,a,b,0)
+        for p,q in zip(path,path[1:]):
+            cycle.extend([p]*max(1,round(dist(p,q)/speed)))
+    return cycle
+
+
+def repair_overlap(cycle, fv, tank, frames, reach=ARMS['HTNK'][0]):
+    """Fraction of starting phases with both vehicles in range at least once."""
+    if not cycle or frames<1:
+        raise ValueError('need a patrol cycle and a positive repair duration')
+    hits = [i for i,p in enumerate(cycle) if max(dist(p,fv),dist(p,tank))<=reach]
+    if not hits:
+        return 0.
+    # Each hit covers up to 'frames' starts since the previous hit, including
+    # the wrap across the end. Count each possible starting frame only once.
+    return sum(min(b-a,frames) for a,b in zip(hits,hits[1:]+[hits[0]+len(cycle)]))/len(cycle)
+
+
 @dataclass(frozen=True)
 class GroundModel:
     speed: float = .045

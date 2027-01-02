@@ -6,6 +6,7 @@ from missions.levels.bay_patrols import AIR_REINFORCEMENTS, PATROL_POINTS, POSIT
 from missions.levels.rich_assault import RichAssault
 from missions.levels.rich_start import FRANCE, NORTH
 from missions.mechanics.defense import PerimeterPatrol
+from missions.settings import GRAY
 from missions.validators.common import require
 
 
@@ -105,3 +106,28 @@ class RichDefense(RichAssault):
         for country,load,total in power(m,cls):
             require(total-load>2000,f'no spare power in {country}')
         return result
+
+
+def independent_sentries(sites):
+    # The shore escorts need HTK, the two northern follow-ups need APOC.
+    # Keep the northern flak track and all rhinos on their previous settings.
+    return {(kind,u,v):(0,0) for kind,u,v in sites
+            if (kind=='HTK' and RichDefense.owner_at(NORTH,u)!=NORTH)
+            or (kind=='APOC' and RichDefense.owner_at(NORTH,u)==NORTH)}
+
+
+class RichEscort(RichDefense):
+    """Compare nine sentries while supporting the player's rear economy."""
+    variant = 'rich-escort'
+    title = '纵深防守版 · 护航与天启'
+    header = RichDefense.header.replace('rich-defense',variant)
+    armor_recruitment = independent_sentries(RichDefense.armor)
+    reserve_recruitment = independent_sentries(RichDefense.reserve_armor)
+    player_oil = tuple((u,158) for u in (67,72,76,80,86,90,94,99))
+
+    @classmethod
+    def infill_sites(cls):
+        yield from super().infill_sites()
+        # Neutral until captured by an engineer. Keep the reserve lane at U=83 clear.
+        for u,v in cls.player_oil:
+            yield GRAY,'CAOILD',u,v,None

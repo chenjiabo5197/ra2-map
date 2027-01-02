@@ -222,7 +222,7 @@ class Production(DepotRules):
                 Group=-1,Max=1 if defense else order.limit,Priority=priority,TechLevel=0,VeteranLevel=1,
                 Full='no',
                 Autocreate='no' if direct else 'yes',Recruiter='no',Prebuild='no',Aggressive='no' if civilian else 'yes',
-                Reinforce='yes' if defense else 'no',Suicide='no',
+                Reinforce='yes' if defense and getattr(order,'reinforce',True) else 'no',Suicide='no',
                 OnlyTargetHouseEnemy='yes' if not civilian and getattr(order,'only_target_house_enemy',True) else 'no',
                 AreTeamMembersRecruitable='yes' if getattr(order,'recruitable',False) else 'no'))
             return key
@@ -293,13 +293,13 @@ class Production(DepotRules):
         # original patrol and counterattack team IDs usable in older replays.
         first, extra = {}, []
         for index,guard in enumerate(self.guards):
-            if guard.rally in first:
+            if guard.rally in first or guard.on_attack:
                 extra.append((index,guard))
             else:
                 first[guard.rally] = index,guard
-        offset = register_guards(mission,offset,team,first.values())
+        offset = register_guards(mission,offset,team,first.values(),indices[BLUE])
         if any(unit=='ZEP' for order in self.assaults for _,unit in order.force):
             sections['ZEP'] = kv(dict(CanPassiveAquire='yes',OpportunityFire='yes'))
         configure_mining(mission,self.miners_per_refinery)
         offset = register_support(mission,offset,team,indices[BLUE])
-        return register_guards(mission,offset,team,extra)
+        return register_guards(mission,offset,team,extra,indices[BLUE])

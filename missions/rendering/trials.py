@@ -53,7 +53,8 @@ class _TrialSheet:
         self.ground = cls.case in GROUND_ATTACK_CASES
         self.power_loss = REACTOR in cls.defense_loss_times
         self.watch_factory = (FACTORY in cls.defense_loss_times or bool(cls.mine_posts) or self.base_defense
-                              or self.kirov or self.ground or self.tempo or self.group is not None)
+                              or self.kirov or self.ground or self.tempo or self.group is not None
+                              or cls.case=='yardpatrol')
         self.mark_miners = self.recovery or cls.scripted_miners or cls.case in ('staggered','manual')
         self.factory_trial = bool(cls.production.assaults) or self.mark_miners or self.mine_raid_trial
         self.show_equipment = self.factory_trial or self.power_loss or self.base_defense or self.airguard
@@ -122,7 +123,8 @@ class _TrialSheet:
                 if name=='NAYARD' and SHIPYARD in cls.defense_loss_times:
                     draw.ellipse((x-27,y-27,x+27,y+27),outline=INK,width=5)
                     draw.ellipse((x-26,y-26,x+26,y+26),outline=GOLD,width=3)
-                    self.tag(x,y-42,'船厂后毁' if yard_cut else '观察船厂','#875616')
+                    dx = 19 if cls.case=='yardpatrol' else 0
+                    self.tag(x+dx,y-42,'船厂后毁' if yard_cut else '观察船厂','#875616')
                     continue
                 if self.watch_factory and name=='NAWEAP':
                     for i,(owner,origin) in enumerate(self.factories,1):
@@ -136,6 +138,9 @@ class _TrialSheet:
                         elif self.split:
                             side_name,bg = self.sides[owner]
                             self.tag(x,y-(42 if owner==RED+' House' else 36),side_name+'重工',bg)
+                        elif cls.case=='yardpatrol':
+                            if i==1:
+                                self.tag(x,y-39,'观察双重工','#875616')
                         elif yard_cut:
                             self.tag(x,y-42,'重工后毁','#875616')
                         else:

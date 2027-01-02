@@ -2,6 +2,8 @@
 
 [试验索引](README.md) · [操作与回放](../skill/references/editing.md#通用试验场) · [当前进度](../ROADMAP.md#当前实测顺序)
 
+[对照概览](#对照概览) · [试验配置](#试验配置) · [记录与回放](../skill/references/replay.md)
+
 ## 对照概览
 
 | 方向 | 单项对照 | 组合验证 |

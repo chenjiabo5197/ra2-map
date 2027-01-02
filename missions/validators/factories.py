@@ -108,14 +108,14 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
         require(rows.keys()==set(keys),f'non-contiguous indices in {section}')
         return [rows[i] for i in keys]
 
-    def orders(key, guard, owner, limit=1, recruitable=False, priority=5, civilian=False,
+    def orders(key, reinforce, owner, limit=1, recruitable=False, priority=5, civilian=False,
                *, only_target_house_enemy=True, return_on_unload=False):
         require(key in sec('TeamTypes').values() and key not in teams,'factory team registration')
         teams.add(key)
         t = sec(key)
         require(t['House']==owner and t['Autocreate']=='yes' and t['Max']==str(limit) and
                 t['Full']=='no' and t['Aggressive']==('no' if civilian else 'yes') and t['Suicide']=='no' and
-                t['Priority']==str(priority) and t['Reinforce']==('yes' if guard else 'no') and
+                t['Priority']==str(priority) and t['Reinforce']==('yes' if reinforce else 'no') and
                 t['AreTeamMembersRecruitable']==('yes' if recruitable else 'no'),
                 'factory recruitment settings')
         require(t.get('OnlyTargetHouseEnemy')==('no' if civilian or not only_target_house_enemy else 'yes'),
@@ -253,11 +253,22 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
         k = hits[0]
         owner = variant.command_for(g.rally)
         period = g.relief_period(i)
-        if g.on_loss is None:
+        conditions = [('32','0','61')] if g.needs_shipyard else []
+        if g.needs_radar:
+            conditions.append(('32','0','13'))
+        if g.on_attack:
+            require(period is None and ev[k]==[('44','0',owners[variant.player]),*conditions],
+                    'wrong garrison attack alarm')
+            tag = trigger_tags[k]
+            field = {'Structures':6,'Units':7,'Infantry':8}
+            attached = [(kind,h,n,p) for kind,h,n,p,f in m.objects if f[field[kind]]==tag]
+            expected = [('Units',country+' House',n,xy(u,v,m.w)) for country,n,u,v in g.on_attack]
+            require(sorted(attached)==sorted(expected),'wrong garrison attack attachments')
+        elif g.on_loss is None:
             delay = g.first_at or period or g.once_at
-            require(ev[k]==[('13','0',str(delay))],'wrong garrison relief timing')
+            require(ev[k]==[('13','0',str(delay)),*conditions],'wrong garrison relief timing')
         else:
-            require(g.period is None and ev[k]==[('48','0','0')],'wrong garrison loss event')
+            require(g.period is None and ev[k]==[('48','0','0'),*conditions],'wrong garrison loss event')
             name,u,v = g.on_loss
             tag = trigger_tags[k]
             tag_field = {'Structures':6,'Units':7,'Infantry':8}
@@ -271,12 +282,12 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
         if g.first_at is not None:
             loop = paired.get(k)
             require(loop and ac[k]==[build,('53','2',loop,'0','0','0','0','A')]
-                    and ac[loop]==[build] and ev[loop]==[('13','0',str(period))],
+                    and ac[loop]==[build] and ev[loop]==[('13','0',str(period)),*conditions],
                     'wrong garrison repeat')
             consume(loop,owner,True,True)
         else:
             require(ac[k]==[build],'wrong garrison request')
-        force,script = orders(key,True,owner,priority=g.priority)
+        force,script = orders(key,g.reinforce,owner,priority=g.priority,only_target_house_enemy=g.only_target_house_enemy)
         require(force==g.force,'wrong garrison force')
         station = g.destination
         area = sea if g.factory=='NAYARD' else home

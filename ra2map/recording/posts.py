@@ -1,5 +1,5 @@
 """Offline checks for dispersed South Bay infantry posts and looping patrols."""
-from collections import Counter
+from collections import Counter, defaultdict
 import re
 from statistics import mean
 
@@ -11,6 +11,7 @@ def assignments(row, sides, detail):
     """Match observed scripts, not a TeamType number from a particular export."""
     owners = {s.owner for s in sides}
     posts, patrols = {}, Counter()
+    tracked, members = {}, defaultdict(set)
     for ref,(owner,text) in detail.teams.items():
         if owner not in owners:
             continue
@@ -21,6 +22,15 @@ def assignments(row, sides, detail):
             posts[ref] = (owner,int(match[1]),'@0 ' in text)
         elif re.search(r'\[(?:3,\d+→5,2→){2,}6,1\]$',rule):
             patrols[code] += 1
+        else:
+            continue
+        tracked[ref] = owner,code
+
+    def count_member(unit,ref,owner):
+        team = tracked.get(ref)
+        if team and team[0]==owner and (ident:=number(unit,16)):
+            members[team[1]].add((owner,ident))
+
     infantry = guards = 0
     stopped = set()
     for pointer in vector(row.read,INFANTRY,8192):
@@ -30,19 +40,26 @@ def assignments(row, sides, detail):
             continue
         infantry += 1
         ref = number(unit,1220)
+        count_member(unit,ref,owner)
         if ref not in posts or posts[ref][0]!=owner:
             continue
         guards += 1
         _,wp,moving = posts[ref]
         if moving and number(unit,152)==2 and not number(unit,552):
             stopped.add((wp,ref,number(unit,16),number(unit,136),number(unit,140)))
+    # The recorder omits pending production from the identified object list.
+    for pointer in detail.objects:
+        unit = row.records.get((pointer,1456))
+        if unit and number(unit,1220) in tracked and live.cell(unit):
+            count_member(unit,number(unit,1220),number(unit,436))
     total = infantry + sum(sum(side.vehicles.values()) for side in sides)
-    return total,guards,stopped,patrols
+    return total,guards,stopped,patrols,members
 
 
 def report(samples, emit=print, *, window=5000, minimum=600):
     """Backfill a stop only after observing the entire qualifying interval."""
     rows, changing, running, peaks = [], Counter(), {}, Counter()
+    seen, most = defaultdict(set), Counter()
     previous = None
     skipped = pauses = 0
     for row,(_,_,_,sides),detail in samples:
@@ -60,8 +77,11 @@ def report(samples, emit=print, *, window=5000, minimum=600):
             total = guards = None
             stopped = set()
         else:
-            total,guards,stopped,patrols = assignments(row,sides,detail)
+            total,guards,stopped,patrols,members = assignments(row,sides,detail)
             peaks |= patrols
+            for code,ids in members.items():
+                most[code] = max(most[code],len(ids))
+                seen[code].update(ids)
         # Each qualifying run contributes +1 from its first through its last
         # sample. A changed cell, team, target or partial read closes the run.
         for key in running.keys()-stopped:
@@ -95,3 +115,5 @@ def report(samples, emit=print, *, window=5000, minimum=600):
          f'缺读 {skipped} 次，测速排除间隔 {pauses} 次。')
     for code,n in sorted(peaks.items()):
         emit(f'多点巡逻 {code}  同型队伍同时存在峰值 {n}')
+    for code,ids in sorted(seen.items()):
+        emit(f'驻防与巡逻 {code}  同时在队成员峰值 {most[code]}  累计不同成员 {len(ids)}')

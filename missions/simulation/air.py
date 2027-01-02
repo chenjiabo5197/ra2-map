@@ -12,7 +12,7 @@ from ra2map.terrain import uv, xy
 from .defense import AIR
 from missions.levels.rich_start import RichStart
 
-AA = {**AIR, 'HTK':10, 'AEGIS':12}
+AA = {**AIR, 'HTK':10, 'AEGIS':12, 'HYD':12}
 
 # Unpromoted targets. One effective missile per Eagle as in the reactor trials.
 HP = {'GTGCAN':900, 'NAFLAK':900, 'NASAM':900, 'NANRCT':1000, 'NAPOWR':750,
@@ -46,7 +46,7 @@ class AirModel:
 
 
 def weapon(n, model):
-    if n=='NAFLAK':
+    if n in ('NAFLAK','HYD'):
         return model.flak_delay,20,model.flak_damage
     if n=='HTK':
         return model.flak_delay,25,round(model.flak_damage*35/40)

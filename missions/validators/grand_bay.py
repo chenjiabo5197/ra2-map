@@ -129,8 +129,13 @@ def check_capture(m,cls,bound,ev,ac,check):
 def verify_dispersal(m,cls,clear):
     """Even with no casualties, parked squads must leave the attack routes open."""
     stops = [wp for p in cls.perimeter_patrols.values() for wp in p.route]
+    stops.extend(wp for route in cls.intercept_routes.values() for wp in route)
     parked = set()
     for guard in cls.production.guards:
+        if guard.factory=='NAYARD':
+            require(guard.on_attack and not guard.attack_base_threats and guard.via,
+                    'fleet patrol needs one local alarm and a return route')
+            continue
         require(guard.once_at is not None or guard.on_loss is not None,
                 'unbounded garrison in defense in depth')
         stops.extend((guard.destination,*guard.via))
@@ -155,13 +160,19 @@ def verify_support(m,sec,reachable,occupied,cls):
             'missing native miner replacement')
     require(sec('ZEP').get('CanPassiveAquire')==sec('ZEP').get('OpportunityFire')=='yes',
             'inactive Kirov engagement')
-    oil = {p for _,h,n,p,_ in m.objects if h=='Neutral House' and n=='CAOILD'}
+    oil = {p for _,h,n,p,row in m.objects if n=='CAOILD' and h=='Neutral House' and row[6]=='None'}
+    require(len(oil)==sum(n=='CAOILD' for _,_,n,_,_ in m.objects),
+            'oil derricks must start neutral without transfer tags')
+    if 'CAOILD' in m.sec:
+        require(sec('CAOILD').get('Capturable','yes').lower() in ('yes','true','1'),
+                'oil derricks must be capturable')
     require(all(m.wp[wp] in oil for wp in cls.oil_targets),'wrong oil derrick target')
     alarms = {ml.cell(cell) for cell in sec('CellTags')}
     require(alarms<=reachable-occupied,'invalid perimeter cell')
     bypass = flood(reachable-alarms,m.wp[6],diagonal=True)
     require(all(m.wp[i] not in bypass for i in cls.rallies),'uncovered perimeter route')
-    require({g.rally for g in cls.production.guards}==set(cls.rallies),'missing garrison rally')
+    require({g.rally for g in cls.production.guards if g.factory!='NAYARD'}==set(cls.rallies),
+            'missing garrison rally')
     if cls.perimeter_patrols:
         verify_dispersal(m,cls,reachable-occupied)
     for rally in cls.rallies:
@@ -174,12 +185,18 @@ def verify_support(m,sec,reachable,occupied,cls):
         owner = cls.command_for(order.lane)
         require(owner==RED or not any(u in ('APOC','TTNK','ZEP') for _,u in order.force),
                 'advanced unit assigned outside northern command')
-        if any(u=='V3' for _,u in order.force):
-            require(order.force==((2,'V3'),) and owner!=RED and order.limit==1,
+        paired = getattr(cls,'paired_siege',False) and order.name in ('West siege','East siege')
+        if paired or any(u=='V3' for _,u in order.force):
+            expected = ((2,'V3'),(2,'HTNK')) if paired else ((2,'V3'),)
+            require(order.force==expected and owner!=RED and order.limit==1,
                     'invalid coastal siege order')
+            if paired:
+                require(not order.only_target_house_enemy and order.period==720 and
+                        (order.lane,order.target)==((0,7) if order.name=='West siege' else (3,6)),
+                        'invalid joint siege route or target')
         require(1<=order.limit<=2 and sum(n for n,_ in order.force)<=5,'wrong assault composition')
         allowed = {'TTNK':(7,9),'V3':(7,9),'APOC':(6,),'ZEP':(2,),'HTNK':(1,3,6,7,9)}
-        require(order.target in allowed.get(unit,(1,)),'invalid assault target')
+        require(paired or order.target in allowed.get(unit,(1,)),'invalid assault target')
     if cls.scripted_miners:
         orders = cls.production.assaults
         require(len(orders)==len({o.first for o in orders})==11,'expected eleven distinct opening orders')
@@ -209,11 +226,14 @@ def inspect_echo(m, variant):
     start = next(p for name,p in units if name=='ENGINEER')
     reachable = flood(land,start)
     for name,footprint,_ in buildings:
+        if name=='NAYARD':
+            require(getattr(variant,'shipyards',None),'unexpected shipyard')
+            continue
         require(any(n in reachable for p in footprint for n in around(p)),f'unreachable {name}')
     for name,p in units:
-        if name=='AEGIS':
+        if name=='AEGIS' or name in getattr(variant,'naval_guards',{}):
             require('French' in variant.enemy_countries and set(box(p[0]-1,p[1]-1,3,3))<=layout.sea,
-                    'cruiser outside open water')
+                    f'naval guard outside open water: {name} {p}')
         else:
             require(p in reachable,'isolated unit')
     require(all(p in reachable for p in m.overlay),'isolated ore')
@@ -236,12 +256,13 @@ def inspect_echo(m, variant):
         clear = land-occupied
         centers = {p for p in clear if all(q in clear for q in box(p[0]-1,p[1]-1,3,3))}
         convoy = flood(centers,m.wp[11])
-        require(all(m.wp[i] in convoy for i in (0,1,2,3,4,5,16,17)),
+        require(all(m.wp[i] in convoy for origin in (0,3)
+                    for i in (origin,*variant.approaches[origin][:2],16,17)),
                 'stationary guards obstruct a vehicle column')
     for origin,lo,hi in [(0,6,85),(3,79,161)]:
         side = {p for p,(u,v) in coords.items() if lo<=u<=hi and v<=114}
         route = flood(side,m.wp[origin])
-        require(all(m.wp[i] in route for i in (origin+1,origin+2,11)),
+        require(all(m.wp[i] in route for i in variant.approaches[origin][:3]),
                 f'convoy route too narrow from {origin}')
     for lo,hi,a in lanes:
         strip = {p for p,(u,v) in coords.items() if lo<=u<=hi and top<=v<=bottom}
@@ -263,7 +284,7 @@ def inspect_echo(m, variant):
                 + len(variant.perimeter_patrols))
     require(len(sec('Triggers'))==expected,'trigger count')
     verify_support(m,sec,reachable,occupied,variant)
-    verify_orders(m,sec,reachable,set(),variant,objective_check=check_capture)
+    verify_orders(m,sec,reachable,layout.sea,variant,objective_check=check_capture)
     schedule = sorted(variant.waves)
     times = [t for t,_,_ in schedule]
     require(variant.reserve and variant.reserve[0]>max(times),'reserve timing')
@@ -273,7 +294,8 @@ def inspect_echo(m, variant):
             'wave sides must alternate')
     require(all(unit in ('E2','FLAKT','HTNK','HTK','APOC') for _,_,force in schedule for _,unit in force),
             'invalid opening force')
-    require(variant.approaches=={0:(1,2,11,6),3:(4,5,11,6),12:(13,)}
+    west,east = (83,84) if getattr(variant,'shipyards',None) else (2,5)
+    require(variant.approaches=={0:(1,west,11,6),3:(4,east,11,6),12:(13,)}
             and variant.counter_routes=={16:(11,6),17:(11,6)},'wrong route')
     require(all(m.wp[wp] not in occupied for wp in (*variant.approaches,*variant.counter_routes,
-                1,2,4,5,6,11,13)),'blocked waypoint')
+                1,west,4,east,6,11,13)),'blocked waypoint')

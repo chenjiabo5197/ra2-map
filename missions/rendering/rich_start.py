@@ -105,7 +105,11 @@ def assault_chart(m, cls, preview):
             mark(center(p,name),'占领实验室',gold,False)
         elif name=='GACNST' and owner==cls.player+' House':
             mark(center(p,name),'盟军基地',blue)
-    if cls.perimeter_patrols:
+    air_test = cls.variant=='rich-defense'
+    intercept_test = cls.variant=='rich-intercept'
+    fleet_test = cls.variant=='rich-fleet'
+    sector = bool(getattr(cls,'shipyards',None))
+    if air_test:
         # Use the same cannon for the overview and the close-up. Its twin
         # to the east is only two UV columns away.
         target = next(center(p,n) for _,_,n,p,_ in m.objects
@@ -113,6 +117,21 @@ def assault_chart(m, cls, preview):
         mark(m.wp[26],'西岸前哨',mint,False)
         mark(target,'空袭目标',gold,False)
         mark(m.wp[30],'东岸前哨',mint)
+    elif intercept_test:
+        mark(m.wp[26],'西岸矿区',mint)
+        mark(m.wp[60],'南缘巡逻区',gold,False)
+    elif fleet_test:
+        from ra2map.terrain import xy
+        mark(xy(12,72,m.w),'西岸内湖',gold)
+        mark(xy(49,121,m.w),'西湾集结区',blue,False)
+        mark(xy(110,116,m.w),'东湾神盾',mint)
+    elif sector:
+        mark(m.wp[28],'西岸炮群',mint,False)
+        mark(m.wp[32],'中路防空',gold)
+        for _,house,name,p,_ in m.objects:
+            if name=='NAYARD':
+                mark(center(p,name),'西湾船厂' if house==WEST+' House' else '东湾船厂',mint,
+                     house==WEST+' House')
     else:
         mark(m.wp[cls.rounds[0].waypoint],'先遣汇合点',mint,False)
     d.line((40,812,72,812),mint,4)
@@ -134,7 +153,53 @@ def assault_chart(m, cls, preview):
         ('越线后对岸反扑','突破西岸，东岸派犀牛袭击电厂。突破东岸，',
          '西岸派犀牛袭击矿车。反扑接替该方向的定时袭击。'),
     )
-    if cls.perimeter_patrols:
+    if getattr(cls,'player_oil',()):
+        wells = sorted((p for _,_,n,p,_ in m.objects if n=='CAOILD' and project(*p,m.w) in cls.player_oil),
+                       key=lambda p:project(*p,m.w)[0])
+        for group,right in ((wells[:4],False),(wells[4:],True)):
+            mark(center(group[-1 if right else 0],'CAOILD'),f'中立油井 × {len(group)}',gold,right)
+    if cls.variant=='rich-escort':
+        topics = (
+            ('新开盟军战役，选中等难度',f'后方新增 {len(wells)} 座中立油井，可按需派工程师占领。',
+             '正常发展布防，先别打敌方重工、矿区和电厂。'),
+            ('两岸护航能否各自出发','每队需要三辆犀牛和一辆防空履带车。',
+             '看前两队能否各自配齐，留意两岸的进攻间隔。'),
+            ('北岭天启能否分两轮跟进','磁能坦克按时到位，北岭才请求天启。',
+             '超时由西岸双 V3 支援，日志会区分两种情况。'),
+        )
+    if intercept_test:
+        topics = (
+            ('先守住南岸','敌军有多座重工，开局六波之后还会继续出兵。',
+             '稳住基地后，自选兵种和突破方向。'),
+            ('利用守军调动的时机','西岸外线遇袭会派出巡逻队，前哨损失还会引来增援。',
+             '可以在一侧佯攻，趁守军离开时转向另一侧。'),
+            ('把突破口变成落脚点','被摧毁的前沿巨炮不会重建，适合在清出的空地整队维修。',
+             '打击重工能暂时削弱补防，留意敌军重建。'),
+        )
+    if fleet_test:
+        topics = (
+            ('先守住南岸','盟军新战役，选中等。后方新油井可派工程师占领。',
+             '正常发展布防。先保留敌方重工和电厂。'),
+            ('海豚试探外围神盾','从船厂派一只海豚，沿岸攻击神盾。',
+             '看能否连续清场，留意驱逐舰是否接敌。'),
+            ('航母突入西岸内湖','尽量从西湾把一批航母传到金圈附近。',
+             '尝试攻击巨炮。舰队被拦在途中也算结果。'),
+        )
+    if sector:
+        local_alarm = getattr(cls,'escort_alarm',False)
+        one_batch = all(not g.reinforce for g in cls.production.guards if g.factory=='NAYARD')
+        topics = (
+            ('守住南岸，留出机动兵力','后方两组中立油井可派工程师占领。留意两岸的犀牛和 V3，',
+             '西岸攻坚队配合北岭磁能坦克，东岸攻坚队配合天启。'),
+            ('牵制炮群守军，留意对岸反扑','攻西岸时，东岸会派犀牛和 V3 打电厂。攻东岸时，',
+             '西岸会派犀牛打矿车。也可先打海上神盾，为空袭开路。'),
+            ('利用海上和陆上的缺口',
+             '海湾护卫舰也能报警。当地有船厂和雷达时，可增派潜艇和海蝎。' if local_alarm else
+             '外围神盾遇袭，当地船厂会接到潜艇和海蝎的巡逻订单。',
+             '每湾只造一批巡逻舰。要压低陆路攻势，可优先拆重工。' if one_batch
+             else '拆船厂或重工可拖慢补防。前沿巨炮被毁后不会重建。'),
+        )
+    if air_test:
         topics = (
             ('新开盟军战役，选中等难度','正常守住南岸。开局已有一座机场，再建一座，',
              '造齐八架黑鹰。保留敌方电力、舰艇和前沿防空。'),
@@ -159,9 +224,87 @@ def assault_chart(m, cls, preview):
         text(x,y+114,two,20,muted)
     note = ('28 辆原驻军保留警戒，观察天启和护航队能否更早出击。'
             if cls.variant=='rich-sortie' else '工厂下单后还需生产和行军，实际接战时间待验证。')
-    if cls.perimeter_patrols:
+    if cls.variant=='rich-escort':
+        note = '按上局速度约 18 分钟即可停。提前战败、报错或持续卡顿也可停。'
+    if air_test:
         note = '本轮到此即可结束，无需通关。若报错或持续卡顿可提前停止。'
+    if fleet_test:
+        note = '航母接战后再看半分钟。全灭、受阻或满 18 分钟即可停。'
+    if intercept_test:
+        note = '图上标出的是敌方活动区域，进攻路线由你选择。'
+    if sector:
+        note = '敌方基地各自生产。佯攻、换线和撤回维修都可以灵活使用。'
     text(x,812,note,19,mint)
+    return page
+
+
+def intercept_chart(m, cls, preview):
+    """Project the observed IFV stops and the two candidate patrols on one grid."""
+    from ra2map.terrain import xy
+    from missions.levels.bay_patrols import PATROL_POINTS
+    from missions.simulation.ground import route
+    from missions.validators.common import inspect_layout
+
+    ink,white,muted = '#0b1e2e','#f2f8ff','#b2c8d6'
+    mint,gold,old = '#57ffcd','#ffca62','#b2bad6'
+    page = Image.new('RGB',(1360,842),ink)
+    d = ImageDraw.Draw(page)
+    def text(x,y,value,size=20,color=white,bold=False,anchor='lm'):
+        d.text((x,y),value,font=font(size,bold),fill=color,anchor=anchor)
+
+    text(38,52,'西岸截击',40,white,True)
+    text(246,57,'南湾防线    /    光棱车队的抢修位置',25,muted)
+    text(1320,56,'旧局观测   ×   新版离线寻路',21,mint,True,'rm')
+    d.line((38,103,1320,103),'#365368',2)
+    left,top = 38,132
+    scale = preview.width//m.local[2]
+    x0,y0 = pixels(m,xy(23,78,m.w),scale,True)
+    crop = preview.crop((x0,y0,x0+43*scale,y0+34*scale)).resize((860,680),Image.Resampling.LANCZOS)
+    page.paste(Image.blend(crop,Image.new(crop.mode,crop.size,ink),.4),(left,top))
+    def pos(p):
+        u,v = project(*p,m.w)
+        return left+round((u-23)*20),top+round((v-78)*20)
+
+    layout = inspect_layout(m,sections(m),cls)
+    clear = layout.land-layout.occupied
+    reserve = next(g for g in cls.production.guards if g.destination==60)
+    primary = cls.perimeter_patrols[14].route
+    tracks = [(old,[xy(*PATROL_POINTS[i],m.w) for i in primary]),
+              (mint,[m.wp[i] for i in primary]),
+              (gold,[m.wp[i] for i in (reserve.destination,*reserve.via)])]
+    for color,points in tracks:
+        for a,b in zip(points,points[1:]+points[:1]):
+            line = [pos(p) for p in route(clear,a,b,0)]
+            d.line(line,ink,8,joint='curve')
+            d.line(line,color,4,joint='curve')
+        for point in points:
+            x,y = pos(point)
+            d.ellipse((x-8,y-8,x+8,y+8),color,ink,3)
+    x,y = pos(xy(*reserve.on_loss[1:],m.w))
+    d.polygon([(x,y-13),(x+13,y),(x,y+13),(x-13,y)],gold,ink,3)
+    # Same western IFV, three distinct cells in RA2-20270102-015350-470397.
+    for label,u,v in [('A',57,94),('B',51.5,101.5),('C',56,105)]:
+        x,y = pos(xy(u,v,m.w))
+        d.ellipse((x-15,y-15,x+15,y+15),white,ink,2)
+        text(x,y,label,18,ink,True,'mm')
+
+    x = 937
+    text(x,154,'两路守军从哪里来',26,white,True)
+    for i,(color,heading,detail) in enumerate([
+            (old,'原外线巡逻','车队停在矿区时，犀牛已转向西北。'),
+            (mint,'矿区巡逻','外线首次越界后，三辆犀牛沿矿区折返。'),
+            (gold,'南缘预备队','金色菱形处的原哨车损失后，重工接单。')]):
+        y = 217+i*95
+        d.line((x,y,x+36,y),color,4)
+        text(x+52,y,heading,22,color,True)
+        text(x,y+36,detail,18,muted)
+    d.line((x,486,1320,486),'#365368',2)
+    text(x,529,'上局三处停车，七次修满',25,white,True)
+    for i,line in enumerate(('A    连修四辆，未见维修车掉血。','B    两辆光棱抢修时各掉了 45 血。',
+                             'C    最后一次抢修前，原巡逻队已消失。')):
+        text(x,586+i*40,line,19,white)
+    text(x,744,'圆点是巡逻停点。路线按开局通行格估算，',18,muted)
+    text(x,780,'字母标记仅记录旧局，实战可自由选路。',18,muted)
     return page
 
 
@@ -175,7 +318,7 @@ def defense_chart(m, cls):
         d.text((x,y),msg,font=font(size,bold),fill=color,anchor=anchor)
 
     text(38,23,'南湾防线    /    三路炮群与纵深防御',42,white,True)
-    version = cls.title if cls.variant in ('rich-assault','rich-sortie','rich-defense') else 'AI 富资金版'
+    version = cls.title if getattr(cls,'rounds',None) else 'AI 富资金版'
     text(1640,40,version+'     ·     开局满电     ·     离线检查',23,cyan,True,'ra')
     text(40,92,'金色区域为前沿巨炮射程，颜色越浓，覆盖越多。法国与当地苏军分开供电，共同守住三路。',23,muted)
     scale = 16
@@ -220,12 +363,17 @@ def defense_chart(m, cls):
             continue
         if kind!='Structures':
             if row[-2:]==['0','0']:
-                role = 'AEGIS' if n=='AEGIS' else row[6]
+                role = n if n in ('AEGIS','SUB','DEST','HYD') else row[6]
                 roles[role] += 1
                 x,y = pt(p)
                 if role=='AEGIS':
                     pen.polygon(((x-12,y),(x,y-7),(x+12,y),(x+6,y+7),(x-6,y+7)),
                                 '#61ffd0',ink,width=2)
+                elif role=='HYD':
+                    pen.polygon(((x,y-10),(x+9,y),(x,y+10),(x-9,y)),'#e8a5ff',ink,width=2)
+                elif role in ('SUB','DEST'):
+                    color = '#ff9966' if role=='SUB' else '#eced99'
+                    pen.ellipse((x-8,y-8,x+8,y+8),color,ink,width=2)
                 elif role=='Area Guard':
                     pen.polygon(((x-9,y-8),(x+9,y-8),(x,y+10)),'#86ddff',ink,width=2)
                 else:
@@ -284,7 +432,12 @@ def defense_chart(m, cls):
         d.rectangle((x+67,y+10,x+204,y+21),'#193e53')
         d.rectangle((x+67,y+10,x+67+round(137*max(0,supply[h])/max(1,*supply.values())),y+21),cyan)
         text(1640,y,f'+{supply[h]}',22,cyan,True,'ra')
-    text(x,854,'青色方块为普通电厂',19,muted)
+    if roles['SUB']:
+        text(x,854,f'橙色潜艇 {roles["SUB"]} 艘    黄点驱逐舰 {roles["DEST"]} 艘',18,muted)
+        if roles['HYD']:
+            text(x,887,f'紫色菱形为常驻海蝎，共 {roles["HYD"]} 艘',18,'#e8a5ff')
+    else:
+        text(x,854,'青色方块为普通电厂',19,muted)
     tank,flight,direct = audit(m,cls)
     result = stress(m,cls)
     double,triple = result['prism loss 2'],result['prism loss 3']

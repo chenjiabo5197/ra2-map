@@ -20,8 +20,20 @@ class Garrison:
     first_at: int | None = None  # Optional phase offset. Subsequent requests keep the original period.
     via: tuple[int, ...] = ()
     station: int | None = None  # Script destination, independent of the team creation waypoint.
+    # One shared alarm per group of original vehicles, possibly an allied house's.
+    on_attack: tuple[tuple[str, str, int, int], ...] = ()  # country, type, u, v
+    only_target_house_enemy: bool = True
+    reinforce: bool = True  # Replace casualties in a live team, independent of repeat orders.
+    needs_shipyard: bool = False  # Check the ordering house's NAYARD before Action 4.
+    needs_radar: bool = False  # Sea Scorpions also require an operational base with NARADR.
 
     def __post_init__(self):
+        if self.needs_shipyard and self.factory!='NAYARD':
+            raise ValueError('shipyard condition requires a naval garrison')
+        if self.needs_radar and not self.needs_shipyard:
+            raise ValueError('naval radar condition requires a shipyard check')
+        if self.on_attack and any(v is not None for v in (self.on_loss,self.once_at,self.first_at,self.period)):
+            raise ValueError('an attack alarm cannot also wait for a timer or loss')
         if type(self.priority) is not int or self.priority<0:
             raise ValueError('garrison priority must be a non-negative integer')
         if self.first_at is not None and (type(self.first_at) is not int or self.first_at<=0
@@ -42,6 +54,8 @@ class Garrison:
         return [*steps,'5,2','6,1']
 
     def relief_period(self,index):
+        if self.on_attack:
+            return None
         if self.once_at is not None:
             if self.on_loss is not None or self.period is not None:
                 raise ValueError('a one-shot garrison cannot also repeat or wait for a loss')
@@ -115,7 +129,7 @@ class MinerRestock:
         mission.sections['AITriggerTypesEnable'] = kv({rule:'yes'})
 
 
-def register_guards(mission,offset,team,orders):
+def register_guards(mission,offset,team,orders,player):
     ids = mission.production_ids
     for i,order in orders:
         key = team(offset,order,order.rally,order.patrol(),defense=True,priority=order.priority)
@@ -124,19 +138,25 @@ def register_guards(mission,offset,team,orders):
         # A loss tag belongs only to the original vehicle and fires once.
         guard = ids.guards[i]
         period = order.relief_period(i)
+        # Original RA2 BuildingTypes index (zero-based). This only gates team creation.
+        conditions = [(32,61)] if order.needs_shipyard else []
+        if order.needs_radar:
+            conditions.append((32,13))
         if order.first_at is not None:
             label = order.name+' relief'
             loop = mission.ids.claim_block(1,label+' repeat',110)
             owner = mission.command_for(order.rally)
             build = act(4,key,1,team_waypoint(order.rally))
-            mission.trigger(guard,label,[(13,order.first_at)],
+            mission.trigger(guard,label,[(13,order.first_at),*conditions],
                             [build,act(53,f'0100{loop:04d}',2)],owner=owner)
-            mission.trigger(loop,label+' repeat',[(13,period)],[build],owner=owner,
+            mission.trigger(loop,label+' repeat',[(13,period),*conditions],[build],owner=owner,
                             repeat=True,disabled=True)
             continue
         delay = order.once_at if order.once_at is not None else period
         event = (48,0) if delay is None else (13,delay)
-        mission.trigger(guard,order.name+' relief',[event],
+        if order.on_attack:
+            event = (44,player)
+        mission.trigger(guard,order.name+' relief',[event,*conditions],
                 [act(4,key,1,team_waypoint(order.rally))],repeat=period is not None,
                 owner=mission.command_for(order.rally))
 
@@ -205,6 +225,11 @@ def register_intercepts(mission,offset,team,player):
         if len(bounds)==4:
             # Keep the second response on its home post after the breach.
             script = [f'3,{rally}','5,2','6,1']
+        elif rally in mission.intercept_routes:
+            # Order once. Survivors return to the threatened sector without
+            # requesting replacements or marching on an unrelated enemy base.
+            front,rear = mission.intercept_routes[rally]
+            script = [f'3,{front}','5,2',f'3,{rear}','5,2','6,1']
         key = team(offset,order,rally,script,priority=8,direct=direct)
         offset += 1
         alarm = [act(80 if direct else 4,key,1,team_waypoint(rally))]
@@ -215,7 +240,7 @@ def register_intercepts(mission,offset,team,player):
             lane,target = mission.flank_responses[rally]
             signal = mission.variables.index(f'Breach{rally},0')
             alarm.append(act(56,signal))
-            raid = Support(f'Counter raid {rally}',((4,'HTNK'),),
+            raid = Support(f'Counter raid {rally}',mission.flank_force(rally),
                            only_target_house_enemy=mission.flank_restricted(rally))
             response = team(offset,raid,lane,[f'0,{target}','0,1'],priority=8)
             offset += 1

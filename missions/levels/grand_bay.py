@@ -81,7 +81,7 @@ class GrandBay(Campaign):
     rallies = {14:(41,56),15:(134,52),16:(82,31),17:(85,56)}
     miners = [(23,52),(23,51),(146,45),(145,45),(93,21),(74,58),(53,30),(101,49)]
     drills = [(20,54),(149,45),(97,23),(69,55),(55,24),(104,55)]
-    reserve_recruitment = (1,0)
+    reserve_recruitment = {}  # Per-site overrides, as for the original armor.
     reserve_armor = [
         ('HTNK',34,58),('HTNK',39,53),('HTNK',128,53),('HTNK',132,57),
         ('HTNK',69,28),('APOC',88,29),('HTNK',81,61),('APOC',88,59),
@@ -247,8 +247,10 @@ class GrandBay(Campaign):
             self.protected.update(box(x-1,y-1,3,3))
         self.place_drills()
         self.place_miners()
+        if any(site not in self.reserve_armor for site in self.reserve_recruitment):
+            raise ValueError('reserve recruitment override needs a preplaced reserve')
         for name,u,v in self.reserve_armor:
-            self.unit(RED,name,u,v,recruitment=self.reserve_recruitment)
+            self.unit(RED,name,u,v,recruitment=self.reserve_recruitment.get((name,u,v),(1,0)))
         for i,(u,v) in enumerate(self.sentries):
             self.unit(RED,'FLAKT' if i%2 else 'E2',u,v,foot=True,recruitment=self.sentry_recruitment)
         self.production.place_depots(self)

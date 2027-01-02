@@ -8,7 +8,9 @@ from missions.checks import flood, nearby, require, wide_track
 from missions.settings import RED
 from missions.experiments.common import ORANGE, FACTORY, RHINO_LOOP_ORDER
 from missions.experiments.assault import BRANCH_CASES, BRANCH_ROUNDS, V3_CASES
-from missions.experiments.naval import CONSTRUCTION_YARD, DESTROYER, ISLAND, SHIP_ORDERS, SHIPYARD
+from missions.experiments.naval import (
+    BLOCKADE, CONSTRUCTION_YARD, DESTROYER, ISLAND, LATE_PATROL, PATROL, PICKET, SHIP_ORDERS, SHIPYARD,
+)
 from missions.experiments.air import KIROV_CASES
 from missions.experiments.bridge import FLANK_CASES, ORANGE_RAID, RELAY_DELAYS
 
@@ -29,7 +31,8 @@ def check_assaults(trial):
                         and team.get('Recruiter')=='no' and team.get('Prebuild')=='no',
                         f'wrong recruitment settings for {label}')
     else:
-        require(all(n=='HARV' for k,h,n,_,_ in m.objects if h in trial.setups and k!='Structures'),
+        require(all(n=='HARV' or (cls.case=='yardpatrol' and n=='SAPC')
+                    for k,h,n,_,_ in m.objects if h in trial.setups and k!='Structures'),
                 'only miners may be preplaced for the production trial')
     if any(unit=='V3' for order in cls.production.assaults for _,unit in order.force):
         require(not {'V3','V3Launcher','V3ROCKET'} & m.sec.keys(),
@@ -68,12 +71,19 @@ def check_assaults(trial):
 def check_shipyard(trial):
     m, cls, layout = trial.m, trial.trial, trial.layout
     orders = SHIP_ORDERS[cls.case]
-    require(not cls.waves and len(trial.sec('TeamTypes'))==len(orders) and cls.production.assaults==orders,
+    guards = (PATROL,LATE_PATROL) if cls.case=='yardpatrol' else ()
+    require(not cls.waves and len(trial.sec('TeamTypes'))==len(orders)+len(guards)
+            and cls.production.assaults==orders and cls.production.guards==guards,
             'unexpected naval orders')
     expected = []
     if cls.case in ('asw','isleraid','yardrebuild','yardcut'):
         name,u,v = DESTROYER
         expected.append((cls.player+' House',name,xy(u,v,m.w),'256','Guard','None'))
+    if cls.case=='yardpatrol':
+        tags = [f[7] for _,h,n,_,f in m.objects if n=='SAPC' and h==RED+' House' and f[-2:]==['0','0']]
+        require(len(tags)==1 and tags[0]!='None','missing transport alarm')
+        expected.append((RED+' House','SAPC',xy(*PICKET[1:],m.w),'256','Guard',tags[0]))
+        expected.extend((cls.player+' House',n,xy(u,v,m.w),'256','Guard','None') for n,u,v in BLOCKADE)
     ships = [(h,n,p,f[2],f[6],f[7]) for _,h,n,p,f in m.objects if n in SHIPS]
     require(ships==expected,'wrong starting ships or destroyer guard')
     rules = {'HYD','SUB','SubTorpedo','NAYARD','GAYARD','NARADR','DEST','ASW','ASWLauncher',
@@ -110,6 +120,15 @@ def check_shipyard(trial):
     lane = wide_track(water)
     require(m.wp[12] in lane and nearby(yards[0],water,3) & flood(lane,m.wp[12]),
             'blocked launch route to the river mouth')
+    if cls.case=='yardpatrol':
+        require(cls.defense_loss_times=={CONSTRUCTION_YARD:90,SHIPYARD:120}
+                and cls.rebuild_order==('NAYARD',) and len(trial.setups)==1
+                and sum(n=='NAWEAP' and h==RED+' House' for n,_,_,_,h in layout.objects)==2
+                and not {'HTNK','NAWEAP'} & m.sec.keys(),'wrong patrol loss schedule or tank factories')
+        require({m.wp[24],m.wp[25]}<=flood(lane,m.wp[12])
+                and m.wp[24]==xy(49,11,m.w) and m.wp[25]==xy(51,34,m.w),
+                'blocked or displaced patrol route')
+        check_factory_exits(trial)
     for order in orders:
         if not order.load_at_rally:
             continue

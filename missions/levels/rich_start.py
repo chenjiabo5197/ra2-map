@@ -141,6 +141,16 @@ class RichStart(GrandBay):
         # These locations are specified against actual footprints, after scatter.
         return ()
 
+    def garrison_vehicles(self):
+        # These sentries are placed after terrain scatter. Keep their order
+        # and recruitment flags intact when attaching the original loss tag.
+        vehicles = super().garrison_vehicles()
+        for owner,name,u,v,task in (*self.additional_sites(),*self.infill_sites()):
+            if task in ('Guard','Area Guard') and (name in ('HTNK','HTK','APOC','V3','AEGIS')
+                    or name in getattr(self,'naval_guards',{})):
+                vehicles[name,u,v] = owner
+        return vehicles
+
     def place_sites(self, sites):
         for country,name,u,v,task in sites:
             if task is None:
@@ -148,7 +158,8 @@ class RichStart(GrandBay):
             elif task=='Harvest':
                 self.unit(country,name,u,v,task=task)
             else:
-                self.unit(country,name,u,v,foot=name in ('E2','FLAKT','DOG'),task=task,recruitment=(0,0))
+                self.unit(country,name,u,v,foot=name in ('E2','FLAKT','DOG'),task=task,
+                          tag=self.loss_tags.get((name,u,v),'None'),recruitment=(0,0))
 
     @classmethod
     def validator(cls, m, spec):

@@ -61,19 +61,19 @@ def missing(group):
     return {row.split(',')[1] for o in group for row in o.force} - SINGLE.keys()
 
 
-def service(order, dual, *, single=SINGLE, triple=False):
+def service(order, dual, *, single=SINGLE, triple=False, pairs=PAIRS):
     if dual and triple:
         raise ValueError('不能同时套用双厂和三厂样本')
     total = 0
     for row in order.force:
         n, unit = row.split(',')
-        # No dual V3, ZEP or TTNK observations. Keep those blocks serial in both models.
+        # Keep historical estimates serial for types without an explicit pair sample.
         if triple:
             if unit not in TRIPLES:
                 raise ValueError(f'缺少北岭三厂同批样本 {unit}')
             total += ((int(n)+2)//3)*TRIPLES[unit]
-        elif dual and unit in PAIRS:
-            total += ((int(n)+1)//2)*PAIRS[unit]
+        elif dual and unit in pairs:
+            total += ((int(n)+1)//2)*pairs[unit]
         else:
             total += int(n)*single[unit]
     return total
@@ -86,7 +86,7 @@ def recurring_load(group, dual, *, guards=True):
                 and (guards or o.role!='补防')), Fraction())
 
 
-def _finish_with_loss(order, start, loss, single):
+def _finish_with_loss(order, start, loss, single, pairs):
     # An in-flight vehicle or pair can finish. Recheck for each new batch,
     # even inside a team that was requested before the loss or restoration.
     frame = start
@@ -94,25 +94,25 @@ def _finish_with_loss(order, start, loss, single):
         count, unit = row.split(',')
         remaining = int(count)
         while remaining > 0:
-            paired = unit in PAIRS and not loss.active(frame)
-            frame += PAIRS[unit] if paired else single[unit]
+            paired = unit in pairs and not loss.active(frame)
+            frame += pairs[unit] if paired else single[unit]
             remaining -= 2 if paired else 1
     return frame
 
 
-def production_queue(group, until, dual=False, *, single=SINGLE, loss=None, triple=False):
+def production_queue(group, until, dual=False, *, single=SINGLE, loss=None, triple=False, pairs=PAIRS):
     """Yield the order, request, start and finish in frames. Break ties in file order."""
     if loss is not None and not dual:
         raise ValueError('中途拆厂需要双厂开局')
     queue = []
     for i,o in enumerate(group):
-        duration = service(o,dual,single=single,triple=triple)
+        duration = service(o,dual,single=single,triple=triple,pairs=pairs)
         for tick in times(o,until):
             queue.append((tick*FRAMES,i,duration,o))
     finish = 0
     for tick,_,duration,o in sorted(queue):
         start = max(tick,finish)
-        finish = start+duration if loss is None else _finish_with_loss(o,start,loss,single)
+        finish = start+duration if loss is None else _finish_with_loss(o,start,loss,single,pairs)
         yield o,tick,start,finish
 
 

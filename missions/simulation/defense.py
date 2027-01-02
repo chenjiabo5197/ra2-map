@@ -27,7 +27,7 @@ TARGETS = {'NAREFN', 'NAWEAP', 'NANRCT', 'GAREFN', 'GAWEAP'}
 LOAD = {'NAREFN': 50, 'NAWEAP': 25, 'NAHAND': 10, 'NATECH': 100,
         'NADEPT': 20, 'NARADR': 50, 'TESLA': 75, 'NAFLAK': 50,
         'GAREFN': 50, 'GAWEAP': 25, 'GAPILE': 10, 'GAAIRC': 50, 'GTGCAN': 100, 'NASAM': 50,
-        'ATESLA': 75}
+        'ATESLA': 75, 'NAYARD': 20}
 
 
 def disk(point, radius):

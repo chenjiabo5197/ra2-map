@@ -72,6 +72,21 @@ def naval_route(sheet):
             dash = [(ax+(wx-ax)*t/16,ay+(wy-ay)*t/16) for t in (i,i+1)]
             draw.line(dash,INK,5)
             draw.line(dash,color,3)
+    if cls.case=='yardpatrol':
+        points = [sheet.pos(m.wp[i]) for i in (12,24,25)]
+        for a,b,color in zip(points,points[1:],(GOLD,'#74e5ee')):
+            leg(*a,*b,color)
+        for px,py in points:
+            draw.ellipse((px-7,py-7,px+7,py+7),INK,GOLD,3)
+        sheet.tag(x-65,y,'巡逻折返','#875616')
+        for _,u,v in cls.naval_guards:
+            sx,sy = sheet.pos(xy(u,v,m.w))
+            draw.ellipse((sx-9,sy-9,sx+9,sy+9),outline=BLUE,width=3)
+        tx,ty = sheet.pos(next(p for _,_,n,p,_ in m.objects if n=='SAPC'))
+        draw.ellipse((tx-8,ty-8,tx+8,ty+8),outline=sheet.red,width=3)
+        sheet.tag(tx-83,ty-7,'运输艇报警',sheet.red)
+        sheet.tag(tx-88,ty+27,'驱逐舰 × 4',sheet.blue)
+        return
     if pickup and cls.case!='coasttimeout':
         sx,sy = sheet.pos(m.wp[pickup.lane])
         leg(sx,sy,*sheet.pos(m.wp[11]))

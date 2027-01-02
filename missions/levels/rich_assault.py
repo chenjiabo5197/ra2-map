@@ -46,8 +46,8 @@ class RichAssault(RichStart):
         for name,u,v in (*cls.armor,*cls.reserve_armor):
             key = (cls.owner_at(RED,u)+' House',name,xy(u,v,m.w))
             row = vehicles.get(key)
-            flags = (cls.reserve_recruitment if (name,u,v) in cls.reserve_armor
-                     else cls.armor_recruitment.get((name,u,v),(1,0)))
+            overrides = cls.reserve_recruitment if (name,u,v) in cls.reserve_armor else cls.armor_recruitment
+            flags = overrides.get((name,u,v),(1,0))
             require(row and row[6]=='Area Guard' and row[-2:]==list(map(str,flags)),
                     f'wrong armor recruitment or station at {name} {u,v}')
         return result
@@ -65,4 +65,4 @@ class RichSortie(RichAssault):
     title = '驻军独立版'
     header = RichStart.header.rstrip()+'\n; South Bay | rich-sortie\n\n'
     armor_recruitment = {tuple(site):(0,0) for site in RichAssault.armor}
-    reserve_recruitment = (0,0)
+    reserve_recruitment = {site:(0,0) for site in RichAssault.reserve_armor}

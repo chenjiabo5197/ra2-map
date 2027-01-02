@@ -13,7 +13,7 @@ from .live_details import airborne, number
 
 # Separate from diagnostic address zero and the reader's valid addresses (>= 65536).
 BURST = 1
-AA = {'NAFLAK','NASAM','AEGIS','HTK','APOC','FV'}
+AA = {'NAFLAK','NASAM','AEGIS','HTK','APOC','FV','HYD'}
 WATCH = AA | {'NANRCT','GTGCAN'}
 MAX_OBJECTS = 64
 SKIP_BURST = '空袭加采超出对象上限，保留常规采样'

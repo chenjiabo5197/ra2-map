@@ -213,14 +213,18 @@ def main():
     parser.add_argument('--unit-teams', nargs='+', type=str.upper, default=(),
                         help='另列指定车型的在场编组变化，例如 HTNK HTK APOC')
     parser.add_argument('--verbose', action='store_true', help='逐样本输出矿车、舰艇和在造状态')
-    parser.add_argument('--posts', action='store_true', help='单独统计推进速度、补防步兵滞留和多点巡逻队峰值')
+    exclusive = parser.add_mutually_exclusive_group()
+    exclusive.add_argument('--posts', action='store_true', help='单独统计推进速度、补防步兵滞留和多点巡逻队峰值')
+    exclusive.add_argument('--repairs', action='store_true', help='单独复核停车抢修、掉血和 AI 车辆指向')
+    exclusive.add_argument('--fleet', action='store_true', help='复核海军受袭、目标变化、船厂生产和巡逻队')
     args = parser.parse_args()
     try:
-        if args.posts:
+        if args.posts or args.repairs or args.fleet:
             if args.miner is not None or args.unit_teams or args.verbose:
-                parser.error('--posts 是独立报告，可与 --start、--end 合用')
-            from .recording import posts
-            posts.report(replay(args.path,args.start,args.end))
+                parser.error('独立报告仅可与 --start、--end 合用')
+            from .recording import naval, posts, repairs
+            module = naval if args.fleet else posts if args.posts else repairs
+            module.report(replay(args.path,args.start,args.end))
             return
         report(args.path, args.start, args.end, args.miner, verbose=args.verbose, unit_teams=args.unit_teams)
     except (OSError, ValueError) as exc:

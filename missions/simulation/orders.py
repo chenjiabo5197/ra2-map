@@ -44,6 +44,7 @@ def read_orders(m, cls, lab_at=None, *, breaches=None):
     sec = sections(m)
     triggers, _, events, actions, _, modes = trigger_tables(sec)
     assaults = {o.name for o in cls.production.assaults} if cls.production else set()
+    guards = {g.name for g in cls.production.guards} if cls.production else set()
     clock = cls.production.air_clock if cls.production else None
     lab = next((i for i, v in sec('VariableNames').items() if v == 'AlliedLabSeen,0'), None)
     breaches = breaches or {}
@@ -77,7 +78,7 @@ def read_orders(m, cls, lab_at=None, *, breaches=None):
             if team['House'] not in cls.enemy_countries:
                 continue
             name = team['Name']
-            role = '补防' if team['Reinforce'] == 'yes' else '进攻' if name in assaults else '支援'
+            role = '补防' if name in guards or key in patrols else '进攻' if name in assaults else '支援'
             loop = next((arg for action, _, arg, *_ in rows if action == '53'
                          and any(a[0]=='4' and a[2]==team_id for a in actions[arg])), None)
             if modes[key] == '2':

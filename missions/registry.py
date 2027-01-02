@@ -6,8 +6,10 @@ from missions.settings import OUTPUT_ROOT
 from missions.levels.grand_bay import GrandBay, OUT as LARGE_OUT
 from missions.levels.rich_start import RichStart, OUT as RICH_OUT
 from missions.levels.rich_assault import RichAssault, RichSortie, OUT as ASSAULT_OUT, SORTIE_OUT
-from missions.levels.rich_defense import RichDefense
+from missions.levels.rich_defense import RichDefense, RichEscort
+from missions.levels.bay_intercept import RichIntercept
 from missions.levels.strait_blockade import Mission02
+from missions.levels.bay_fleet import RichFleet, RichSector, RichSectorOnce, RichSectorReady, RichSectorCover
 from missions.trials import ProvingGround
 
 
@@ -27,6 +29,13 @@ MISSIONS = {
         'rich-assault': Variant('rich-assault', RichAssault, ASSAULT_OUT),
         'rich-sortie': Variant('rich-sortie', RichSortie, SORTIE_OUT),
         'rich-defense': Variant('rich-defense', RichDefense, OUTPUT_ROOT/'南湾防线-纵深防守版'),
+        'rich-escort': Variant('rich-escort', RichEscort, OUTPUT_ROOT/'南湾防线-护航与天启版'),
+        'rich-intercept': Variant('rich-intercept', RichIntercept, OUTPUT_ROOT/'南湾防线-西岸截击版'),
+        'rich-fleet': Variant('rich-fleet', RichFleet, OUTPUT_ROOT/'南湾防线-海湾与内湖版'),
+        'rich-sector': Variant('rich-sector', RichSector, OUTPUT_ROOT/'南湾防线-区域防守版'),
+        'rich-sector-once': Variant('rich-sector-once', RichSectorOnce, OUTPUT_ROOT/'南湾防线-区域防守版-单批造舰'),
+        'rich-sector-ready': Variant('rich-sector-ready', RichSectorReady, OUTPUT_ROOT/'南湾防线-区域防守版-三路独立补防'),
+        'rich-sector-cover': Variant('rich-sector-cover', RichSectorCover, OUTPUT_ROOT/'南湾防线-区域防守版-海空联防'),
     },
     2: {'default': Variant('default', Mission02, OUTPUT_ROOT/'02-海峡封锁', filename='all02s.map', playtest=True)},
 }

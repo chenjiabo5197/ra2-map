@@ -319,6 +319,11 @@ class _OrderChecks:
             if len(bounds)==4:
                 require(not direct, 'inner defense must use a local factory')
                 script = [f'3,{wp}','5,2','6,1']
+            elif wp in cls.intercept_routes:
+                route = cls.intercept_routes[wp]
+                require(not direct and len(set(route))==2 and
+                        all(m.wp.get(i) in self.home-occupied for i in route),'invalid interception route')
+                script = [op for i in route for op in (f'3,{i}','5,2')]+['6,1']
             ops = [self.team(k,owner,wp,force,script,priority=8,direct=direct,
                         only_target_house_enemy=cls.intercept_only_target_house_enemy)]
             if cls.alarm_sound:
@@ -329,7 +334,7 @@ class _OrderChecks:
                 ops.append(self.act(56,signal))
                 response = self.single_event(36,signal)
                 other = cls.command_for(lane)
-                build = self.team(response,other,lane,((4,'HTNK'),),[f'0,{target}','0,1'],priority=8,
+                build = self.team(response,other,lane,cls.flank_force(wp),[f'0,{target}','0,1'],priority=8,
                              only_target_house_enemy=cls.flank_restricted(wp))
                 self.check(response,other,[(36,signal)],[build])
                 order = cls.production.handoffs.get(wp)

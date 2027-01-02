@@ -2,7 +2,9 @@
 
 现有组件适用于盟军雪地任务。普通新关新增一个关卡文件，在[注册表](../missions/registry.py)加一项，定稿后在[成品测试](../tests/test_golden.py)加一条基线。生成、试放、读回校验、简报和通用测试都用现成的。特殊地形和任务规则可在关卡类中补充。
 
-设计前读[关卡设计准则](design-principles.md)和[功能状态](ROADMAP.md)。正式关卡只做大图。下面用大图演示接入流程，防守反击关还要安排发展时间、采矿、持续生产、补防和能被玩家切断的进攻路线。增加敌方兵力或缩短进攻间隔时，复核玩家的发展时间、可采资源和反击路线。玩家自行布防和调兵，不自动增配守军。[桥头布防对照](experiments/air.md#sharedguard)仅供试验场复验。
+[地图定义](#1-用一个文件定义地图) · [版本注册](#2-在同一张表注册) · [机制选择](#3-选本关需要的功能) · [试放与回归](#4-在项目根目录试放导出和回归) · [文档检查](../tests/test_documentation.py)
+
+设计前读[关卡设计准则](design-principles.md)和[功能状态](ROADMAP.md)。正式关卡只做大图。下面用大图演示接入流程，防守反击关还要安排发展时间、采矿、持续生产、补防和能被玩家切断的进攻路线。增加敌方兵力或缩短进攻间隔时，复核玩家的发展时间、可采资源和反击路线。玩家自行布防和调兵，不自动增配守军。[桥头布防对照](experiments/air-coordination.md#sharedguard)仅供试验场复验。
 
 ## 1. 用一个文件定义地图
 
@@ -57,6 +59,8 @@ class HillPost(Campaign):
 工厂支援需要 `Production`。护矿、补车、占井可分别启用，无需配置警戒线。`Production()` 默认启用原生补车，设 `miners_per_refinery=None` 可关闭本图的补车规则。新关按[经济标准](design-principles.md#四经济标准已导出难度分支结算待测)优先给 AI 充足启动金，保留采矿和原生补车。连续补车不作为新关验收前提。
 
 ## 4. 在项目根目录试放、导出和回归
+
+注册正式版本后，同步 [README 的命令和输出目录](../README.md#版本与输出目录)。第一关版本还要更新[南湾版本表](snow-echo.md#版本速查)。用 `python -m unittest tests.test_documentation` 检查版本和文档引用。
 
 ~~~powershell
 $python = '.\.venv\Scripts\python.exe'
