@@ -88,18 +88,27 @@ class DocumentationTest(unittest.TestCase):
         missing = set(self.pages) - linked - set(ENTRY_POINTS)
         self.assertFalse(missing, sorted(missing))
 
-    def test_version_tables_follow_registry(self):
+    def build_rows(self, text):
         rows = re.findall(
             r'^\| `python -m missions\.build (\d+)(?: --variant ([\w-]+))?` \| .*? \| `新关卡/([^`]+)/` \|$',
-            self.pages[ROOT / 'README.md'], re.M)
+            text, re.M)
         listed = []
         for number, key, folder in rows:
             spec = lookup(int(number), key or 'default')
             self.assertEqual(spec.out.name, folder, spec.key)
             listed.append((int(number), spec.key))
-        self.assertCountEqual(listed, [(n, k) for n, group in MISSIONS.items() for k in group])
-        keys = re.findall(r'^\| `([\w-]+)` \|', self.pages[DOCS / 'snow-echo.md'], re.M)
-        self.assertCountEqual(keys, MISSIONS[1].keys())
+        return listed
+
+    def test_version_tables_follow_registry(self):
+        home = self.build_rows(self.pages[ROOT / 'README.md'])
+        bay = self.pages[DOCS / 'snow-echo.md']
+        current, history = bay.split('### 历史实测与对照')
+        featured = self.build_rows(current)
+        self.assertEqual(len(featured), 2)
+        self.assertEqual(featured[0], (1, lookup(1).key))
+        self.assertCountEqual(featured + self.build_rows(history), [(1, k) for k in MISSIONS[1]])
+        others = [(n, k) for n, group in MISSIONS.items() if n != 1 for k in group]
+        self.assertCountEqual(home, featured + others)
 
     def test_no_duplicated_run_paragraphs(self):
         # A run can support many findings. Keep each detailed observation in one place.

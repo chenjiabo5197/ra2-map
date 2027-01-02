@@ -6,7 +6,7 @@
 
 | 目的 | 入口 |
 |---|---|
-| 生成第一关、查命令和输出目录 | [首次运行](#从新仓库生成第一关大地图) · [版本与输出目录](#版本与输出目录) |
+| 生成第一关、查命令和输出目录 | [首次运行](#从新仓库生成第一关大地图) · [版本与输出目录](#版本与输出目录) · [第一关全部版本](docs/snow-echo.md#版本速查) |
 | 查关卡机制与历史实测 | [南湾专题与版本](docs/snow-echo.md) · [大图实测](docs/snow-echo/playtests.md) · [海峡封锁](docs/strait-blockade.md) |
 | 查看待验项目和结论边界 | [当前安排](docs/ROADMAP.md#当前实测顺序) · [试验场索引](docs/experiments/README.md) · [历次验证摘要](docs/validation-history.md) |
 | 改图、设计新关 | [改图手册](docs/skill/references/editing.md) · [设计准则](docs/design-principles.md) · [新关清单](docs/new-mission.md) · [玩法案例](docs/mission-patterns.md) |
@@ -18,13 +18,7 @@
 
 **接下来的大图验收**用[内湖联防版](docs/snow-echo/naval.md#内湖联防版) `rich-sector-screen`。它继承[西岸接防](docs/snow-echo/defense.md#西岸接防版)，已合入[前沿集合与地空协同](docs/snow-echo/assault.md#前沿集合与地空协同)、炮群协防和内湖护航，已离线读回。[小图反扑](docs/experiments/bridge.md#flankrally-记录)中四车等齐后共同选敌，后续仍会分散。大图实测暂缓，恢复后按[同局验收表](docs/snow-echo.md#合并版同局验收)分项复核。
 
-| 对照 | 结论 |
-|---|---|
-| [上一局区域防守](docs/snow-echo/defense.md#区域防守版) `rich-sector` | 每家 AI 启动金 20 万，三路共 95 门巨炮，六处越线拦截由当地工厂接单。玩家可先拆局部防线再推进 |
-| [两岸进攻](docs/snow-echo/assault.md#两岸攻坚与北岭协同) | 两岸 V3 与犀牛混编，轮流配合北岭磁能坦克和天启。[三项同局实测](docs/snow-echo/playtests.md#区域防守版三项合测实录)确认前期协同和两湾巡逻，随后两岸重工停产，西岸迎击和东岸反扑未成队 |
-| [海湾与内湖](docs/snow-echo/naval.md#海湾与内湖版) | 保留为高密度海防对照。各版生成命令见[输出目录](#版本与输出目录)，追加 `--verify` 只读现有成品 |
-
-[试验场自动演示](docs/experiments/garrison.md#guardlimit-记录)已验证分岗、巡逻和两轮出击。较早的[南湾分区补防长局](docs/snow-echo/playtests.md#分区补防长局复验)推进至第 167377 帧，未复现持续降速或崩溃，矿车未经过原出错位置。见[南湾攻防复盘](docs/snow-echo.md#南湾攻防复盘)和[当前安排](docs/ROADMAP.md#当前实测顺序)。
+[查看历次版本与实测对照](docs/snow-echo/versions.md#历史版本对照) · [南湾攻防复盘](docs/snow-echo.md#南湾攻防复盘) · [当前安排](docs/ROADMAP.md#当前实测顺序)
 
 ## 统一入口
 
@@ -32,11 +26,9 @@
 - `--probe` 在临时目录生成并校验，`--verify` 只读已发布的地图和配套文件。
 - 省略这两个参数和试放选项时会更新所选版本的地图和 PNG。
 
-第一关默认生成南湾防线。加 `--variant rich-start` 选择 [AI 富资金版](docs/snow-echo/versions.md#ai-富资金版)，可与 `--probe` 或 `--verify` 组合。旧命令 `python -m missions.build_echo` 和 `python -m missions.build_echo --large` 均指向南湾默认版。旧入口也会解析参数，查看帮助、只读校验或传入未知参数都不会生成地图。
+第一关默认生成南湾防线。旧命令 `python -m missions.build_echo` 和 `python -m missions.build_echo --large` 均指向南湾默认版。旧入口也会解析参数，查看帮助、只读校验或传入未知参数都不会生成地图。
 
 [新关清单](docs/new-mission.md)提供了可运行的例子。普通关卡只需新增一个配置文件，在注册表和成品测试各加一项。地形、目标、波次、生产、经济、警戒和测试可按需复用。
-
-第一关的[协同进攻版](docs/snow-echo/versions.md#协同进攻版)在富资金版上加入两轮先遣决策、地空配合和持续反扑。用 `python -m missions.build 1 --variant rich-assault` 单独导出，追加 `--verify` 读回。先看同目录的 `作战简报.png`。默认版与富资金版仍可独立生成。
 
 ## 从新仓库生成第一关大地图
 
@@ -56,29 +48,13 @@ $python = '.\.venv\Scripts\python.exe'
 
 ## 版本与输出目录
 
-下表列出正式生成命令。仅核对已有成品时追加 `--verify`，临时试跑追加 `--probe`。查看全部注册项用 `python -m missions.build --list`。
+第一关的默认版和当前开发版分别输出到独立目录。查旧局、复现对照或选择其他版本，见[南湾完整命令与输出目录](docs/snow-echo.md#版本速查)。
 
 | 生成命令 | 关卡 | 地图尺寸 | 本地目录 |
 |---|---|---|---|
-| `python -m missions.build 1` | 雪原回声 · 南湾防线 | 168 × 180 | `新关卡/01-雪原回声-大地图防守反击/` |
-| `python -m missions.build 1 --variant rich-start` | 南湾防线 · AI 富资金版 | 168 × 180 | `新关卡/AI富资金版/` |
-| `python -m missions.build 1 --variant rich-assault` | 南湾防线 · 协同进攻版 | 168 × 180 | `新关卡/南湾防线-协同进攻版/` |
-| `python -m missions.build 1 --variant rich-sortie` | 南湾防线 · [驻军独立版](docs/snow-echo/versions.md#驻军独立版) | 168 × 180 | `新关卡/南湾防线-驻军独立版/` |
-| `python -m missions.build 1 --variant rich-defense` | 南湾防线 · [纵深防守版](docs/snow-echo/defense.md#纵深防守版) | 168 × 180 | `新关卡/南湾防线-纵深防守版/` |
-| `python -m missions.build 1 --variant rich-escort` | 南湾防线 · [护航与天启版](docs/snow-echo/assault.md#护航与天启对照) | 168 × 180 | `新关卡/南湾防线-护航与天启版/` |
-| `python -m missions.build 1 --variant rich-intercept` | 南湾防线 · [西岸截击版](docs/snow-echo/defense.md#西岸截击版) | 168 × 180 | `新关卡/南湾防线-西岸截击版/` |
-| `python -m missions.build 1 --variant rich-fleet` | 南湾防线 · [海湾与内湖版](docs/snow-echo/naval.md#海湾与内湖版) | 168 × 180 | `新关卡/南湾防线-海湾与内湖版/` |
-| `python -m missions.build 1 --variant rich-sector` | 南湾防线 · [区域防守版](docs/snow-echo/defense.md#区域防守版) | 168 × 180 | `新关卡/南湾防线-区域防守版/` |
-| `python -m missions.build 1 --variant rich-sector-once` | 南湾防线 · [海湾单批造舰](docs/snow-echo/economy.md#船厂缺位与两岸重工续产) | 168 × 180 | `新关卡/南湾防线-区域防守版-单批造舰/` |
-| `python -m missions.build 1 --variant rich-sector-ready` | 南湾防线 · [三路独立补防](docs/snow-echo/defense.md#三路独立补防) | 168 × 180 | `新关卡/南湾防线-区域防守版-三路独立补防/` |
-| `python -m missions.build 1 --variant rich-sector-cover` | 南湾防线 · [区域防守版海空联防](docs/snow-echo/naval.md#区域防守版海空联防) | 168 × 180 | `新关卡/南湾防线-区域防守版-海空联防/` |
-| `python -m missions.build 1 --variant rich-sector-push` | 南湾防线 · [区域防守版协同攻坚](docs/snow-echo/assault.md#区域防守版协同攻坚) | 168 × 180 | `新关卡/南湾防线-区域防守版-协同攻坚/` |
-| `python -m missions.build 1 --variant rich-sector-relief` | 南湾防线 · [区域防守版炮群协防](docs/snow-echo/defense.md#区域防守版炮群协防) | 168 × 180 | `新关卡/南湾防线-区域防守版-炮群协防/` |
-| `python -m missions.build 1 --variant rich-sector-lakes` | 南湾防线 · [海空联防版内湖护航](docs/snow-echo/naval.md#海空联防版内湖护航) | 168 × 180 | `新关卡/南湾防线-海空联防版-内湖护航/` |
-| `python -m missions.build 1 --variant rich-sector-rally` | 南湾防线 · [前沿集合](docs/snow-echo/assault.md#前沿集合与地空协同) | 168 × 180 | `新关卡/南湾防线-前沿集合版/` |
-| `python -m missions.build 1 --variant rich-sector-watch` | 南湾防线 · [西岸接防](docs/snow-echo/defense.md#西岸接防版) | 168 × 180 | `新关卡/南湾防线-西岸接防版/` |
-| `python -m missions.build 1 --variant rich-sector-screen` | 南湾防线 · [内湖联防](docs/snow-echo/naval.md#内湖联防版) | 168 × 180 | `新关卡/南湾防线-内湖联防版/` |
-| `python -m missions.build 2` | 海峡封锁 | 184 × 180 | `新关卡/02-海峡封锁/` |
+| `python -m missions.build 1` | [南湾防线 · 默认版](docs/snow-echo.md#南湾防线--大地图防守反击版) | 168 × 180 | `新关卡/01-雪原回声-大地图防守反击/` |
+| `python -m missions.build 1 --variant rich-sector-screen` | [南湾防线 · 当前开发版（内湖联防）](docs/snow-echo/naval.md#内湖联防版) | 168 × 180 | `新关卡/南湾防线-内湖联防版/` |
+| `python -m missions.build 2` | [海峡封锁](docs/strait-blockade.md) | 184 × 180 | `新关卡/02-海峡封锁/` |
 
 ## 第二关「海峡封锁」
 

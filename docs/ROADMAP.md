@@ -132,7 +132,7 @@
 | 能力 | 代码 | 检查 |
 |---|---|---|
 | `.map` 读写、LZO / Format80 编解码、覆盖层解包 | [ra2map/maplib.py](../ra2map/maplib.py) | `tests/test_echo.py` |
-| 成品与配图一致性、实机记录版本追溯 | [发布清单](../ra2map/publication.py)、[版本记录](../ra2map/recording/identity.py) | [已注册版本](../README.md#版本与输出目录)按成品基线和配图清单读回。[南湾长局](snow-echo/playtests.md#分区补防长局复验)已核对入口版本 |
+| 成品与配图一致性、实机记录版本追溯 | [发布清单](../ra2map/publication.py)、[版本记录](../ra2map/recording/identity.py) | [常用版本](../README.md#版本与输出目录)和[南湾历史版本](snow-echo.md#历史实测与对照)按成品基线和配图清单读回。[南湾长局](snow-echo/playtests.md#分区补防长局复验)已核对入口版本 |
 | [玩家无队黑鹰与密集防空加采](skill/references/replay.md#黑鹰编队回放) | [机体识别](../ra2map/live_details.py)、[局部加采](../ra2map/air_tracking.py) | [区域版已有玩家无队机体和大图加采记录](snow-echo/playtests.md#玩家黑鹰与大图加采)，同批八机尚未确认 |
 | 区域防守的三路补防、海湾报警与海空联防 | [配置](../missions/levels/bay_fleet.py) · [海防推演](../missions/simulation/fleet.py) · [地面协同](../missions/simulation/combined_arms.py) | [专项测试](../tests/test_bay_fleet.py) · [合测实录](snow-echo/playtests.md#海空联防版合测实录) |
 | 南湾纵深防守的越线巡逻、重工排队与空地推演 | [订单](../missions/simulation/orders.py)、[队列](../missions/simulation/factories.py)、[推演结果](snow-echo/defense.md#纵深防守版) | 已区分一次拦截、直接增援和六条巡逻。实际出车、接敌和防空效果待实机验证 |
@@ -151,7 +151,7 @@
 | [补防首单与持续反扑](mission-patterns.md#补防首单与持续反扑) | `Garrison.first_at` 单独调整初次补防。[重工等待估算](../missions/factory_audit.py)比较单厂和双厂。`Assault.handoff_on_breach` 把后期袭击交给对岸反扑队 | 南湾两版不改周期也能消除已知固定同刻请求。富资金版两路独立越线及组合生成已读回。小图提前、延后越线均通过，正式图排队和持续反扑待验 |
 | [实验室条件下的地空同步](mission-patterns.md#重工路线与地空配合) | [地空触发器](../missions/mechanics/coordination.py)与[读回模型](../missions/air_audit.py)共用原飞艇队 | [airclock 一局](experiments/air-coordination.md#airclock-记录)未补发旧信号，交替计时与前两轮同时接战通过。同帧先后、第三轮夹击与正式图效果未验证 |
 | 试验场可写地图局部 `[General]`、本地 AI 补车触发器和启用表 | [MinerRestock](../missions/mechanics/defense.py) 和[第四轮对照](experiments/economy.md#restock) | `test_restock_changes_only_minimum_defense_rule` 检查对照条件。第三轮未补车，第四轮待实测 |
-| 两关统一注册，南湾防线默认 `large`。具体版本见[版本与输出目录](../README.md#版本与输出目录) | [missions/registry.py](../missions/registry.py) | [成品回归](../tests/test_golden.py)和[命令与导出检查](../tests/test_export.py)，含错误关卡名、结束标志、波次人数及独立试玩副本 |
+| 两关统一注册，南湾防线默认 `large`。见[常用入口](../README.md#版本与输出目录)和[南湾完整版本表](snow-echo.md#版本速查) | [missions/registry.py](../missions/registry.py) | [成品回归](../tests/test_golden.py)和[命令与导出检查](../tests/test_export.py)，含错误关卡名、结束标志、波次人数及独立试玩副本 |
 | 第二关「海峡封锁」的海陆通路、母港保护、四目标、六波开局、双基地生产、海陆拦截和三档经济 | [海峡封锁配置](../missions/levels/strait_blockade.py)、[海峡封锁绘图](../missions/rendering/strait_blockade.py) | [海峡封锁校验](../missions/validators/strait_blockade.py) 和 [test_mission02.py](../tests/test_mission02.py)，含 20 波扩容和航道阻塞 |
 | 全部已注册大图版本的成品字节数和 SHA-256 回归 | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |
 | 读回南湾开局波次与路线，检查反应堆被毁后保留订单及胜负判定 | [grand_bay.py](../missions/levels/grand_bay.py)、[南湾校验](../missions/validators/grand_bay.py) | `test_echo.py` 与 `test_triggers.py`，含 10、11、20 波扩容测试 |

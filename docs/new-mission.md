@@ -60,7 +60,7 @@ class HillPost(Campaign):
 
 ## 4. 在项目根目录试放、导出和回归
 
-注册正式版本后，同步 [README 的命令和输出目录](../README.md#版本与输出目录)。第一关版本还要更新[南湾版本表](snow-echo.md#版本速查)。用 `python -m unittest tests.test_documentation` 检查版本和文档引用。
+第一关的全部生成命令、输出目录和证据维护在[南湾版本表](snow-echo.md#版本速查)。更换当前开发版时，把前一版移到历史对照区，并同步 [README 的常用入口](../README.md#版本与输出目录)。其他关卡的生成命令和目录直接写入 README。用 `python -m unittest tests.test_documentation` 检查版本和文档引用。
 
 ~~~powershell
 $python = '.\.venv\Scripts\python.exe'

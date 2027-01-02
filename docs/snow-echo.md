@@ -42,28 +42,37 @@
 
 ## 版本速查
 
-运行 `python -m missions.build --list` 查看本地目录。版本注册见[关卡注册表](../missions/registry.py)，完整哈希见[成品基线](../tests/test_golden.py)。
+第一关各版共用 168 × 180 的南湾大图，各目录的入口均为 `all01t.map`。临时试跑追加 `--probe`，只读成品追加 `--verify`。运行 `python -m missions.build --list` 可列出全部路径。版本注册见[关卡注册表](../missions/registry.py)，完整哈希见[成品基线](../tests/test_golden.py)。
 
-| 版本键 | 说明与证据 | 主要区别 |
-|---|---|---|
-| `large` | [南湾防线（默认）](#南湾防线--大地图防守反击版) | 默认大图，开局六波与后续生产 |
-| `rich-start` | [AI 富资金](snow-echo/versions.md#ai-富资金版) | 四家独立经济和多据点防线 |
-| `rich-assault` | [协同进攻](snow-echo/versions.md#协同进攻版) | 两轮先遣分支、地空协同和持续反扑 |
-| `rich-sortie` | [驻军独立](snow-echo/versions.md#驻军独立版) | 原始驻军的招募标志对照 |
-| `rich-defense` | [纵深防守](snow-echo/playtests.md#分区补防长局复验) | 分区补防与长局稳定性，保留旧版对照 |
-| `rich-escort` | [护航与天启](snow-echo/assault.md#护航与天启对照) | 护航编队与后方八座中立油井 |
-| `rich-intercept` | [西岸截击](snow-echo/defense.md#西岸截击版) | 外线巡逻与战损补防 |
-| `rich-fleet` | [海湾与内湖](snow-echo/naval.md#海湾与内湖版) | 高密度海防对照 |
-| `rich-sector` | [区域防守](snow-echo/defense.md#区域防守版) | 原局实测，两岸生产曾中断 |
-| `rich-sector-once` | [海湾单批造舰](snow-echo/economy.md#船厂缺位与两岸重工续产) | 每湾请求一次，关闭巡逻队自动补员 |
-| `rich-sector-ready` | [三路独立补防](snow-echo/defense.md#三路独立补防) | 隔离北岭余下九辆驻军的招募 |
-| `rich-sector-cover` | [海空联防](snow-echo/naval.md#区域防守版海空联防) | 已合测三路补防与海湾支援，攻坚护送仍脱节 |
-| `rich-sector-push` | [协同攻坚](snow-echo/assault.md#区域防守版协同攻坚) | 两岸攻坚队先集合，北岭常规磁能三辆一队，空袭时钟后移，已离线读回 |
-| `rich-sector-relief` | [炮群协防](snow-echo/defense.md#区域防守版炮群协防) | 继承协同攻坚，调整西岸巡逻和越线反扑 |
-| `rich-sector-lakes` | [内湖护航](snow-echo/naval.md#海空联防版内湖护航) | 合入协同攻坚和炮群协防，四湖增加 118 艘守舰，已离线读回，交战待测 |
-| `rich-sector-rally` | [前沿集合](snow-echo/assault.md#前沿集合与地空协同) | 继承内湖护航，常规攻坚和越线反扑各设路点，飞艇提前量调到 58，已离线读回，实机待测 |
-| `rich-sector-watch` | [西岸接防](snow-echo/defense.md#西岸接防版) | 继承前沿集合，第三常备队巡守西岸炮群内侧，两个岗哨就地警戒，实机待测 |
-| `rich-sector-screen` | [内湖联防](snow-echo/naval.md#内湖联防版) | 继承西岸接防，四湖分层布置 51 艘海蝎，微调三艘留守潜艇。已离线读回，大图接战待测 |
+### 默认生成与当前开发
+
+| 生成命令 | 版本与证据 | 主要区别 | 本地目录 |
+|---|---|---|---|
+| `python -m missions.build 1` | [南湾防线（默认）](#南湾防线--大地图防守反击版) | `large`，开局六波与后续生产 | `新关卡/01-雪原回声-大地图防守反击/` |
+| `python -m missions.build 1 --variant rich-sector-screen` | [内湖联防](snow-echo/naval.md#内湖联防版) | 继承西岸接防，四湖分层布置 51 艘海蝎，微调三艘留守潜艇。已离线读回，大图接战待测 | `新关卡/南湾防线-内湖联防版/` |
+
+### 历史实测与对照
+
+最近一次大图实测用[海空联防版](snow-echo/playtests.md#海空联防版合测实录) `rich-sector-cover`。复盘时先按当局入口哈希配对。以下版本仍可独立生成，各自的实测范围和待验项目见对应专题。
+
+| 生成命令 | 版本与证据 | 主要区别 | 本地目录 |
+|---|---|---|---|
+| `python -m missions.build 1 --variant rich-start` | [AI 富资金](snow-echo/versions.md#ai-富资金版) | 四家独立经济和多据点防线 | `新关卡/AI富资金版/` |
+| `python -m missions.build 1 --variant rich-assault` | [协同进攻](snow-echo/versions.md#协同进攻版) | 两轮先遣分支、地空协同和持续反扑 | `新关卡/南湾防线-协同进攻版/` |
+| `python -m missions.build 1 --variant rich-sortie` | [驻军独立](snow-echo/versions.md#驻军独立版) | 原始驻军的招募标志对照 | `新关卡/南湾防线-驻军独立版/` |
+| `python -m missions.build 1 --variant rich-defense` | [纵深防守](snow-echo/playtests.md#分区补防长局复验) | 分区补防与长局稳定性，保留旧版对照 | `新关卡/南湾防线-纵深防守版/` |
+| `python -m missions.build 1 --variant rich-escort` | [护航与天启](snow-echo/assault.md#护航与天启对照) | 护航编队与后方八座中立油井 | `新关卡/南湾防线-护航与天启版/` |
+| `python -m missions.build 1 --variant rich-intercept` | [西岸截击](snow-echo/defense.md#西岸截击版) | 外线巡逻与战损补防 | `新关卡/南湾防线-西岸截击版/` |
+| `python -m missions.build 1 --variant rich-fleet` | [海湾与内湖](snow-echo/naval.md#海湾与内湖版) | 高密度海防对照 | `新关卡/南湾防线-海湾与内湖版/` |
+| `python -m missions.build 1 --variant rich-sector` | [区域防守](snow-echo/defense.md#区域防守版) | 原局实测，两岸生产曾中断 | `新关卡/南湾防线-区域防守版/` |
+| `python -m missions.build 1 --variant rich-sector-once` | [海湾单批造舰](snow-echo/economy.md#船厂缺位与两岸重工续产) | 每湾请求一次，关闭巡逻队自动补员 | `新关卡/南湾防线-区域防守版-单批造舰/` |
+| `python -m missions.build 1 --variant rich-sector-ready` | [三路独立补防](snow-echo/defense.md#三路独立补防) | 隔离北岭余下九辆驻军的招募 | `新关卡/南湾防线-区域防守版-三路独立补防/` |
+| `python -m missions.build 1 --variant rich-sector-cover` | [海空联防](snow-echo/naval.md#区域防守版海空联防) | 已合测三路补防与海湾支援，攻坚护送仍脱节 | `新关卡/南湾防线-区域防守版-海空联防/` |
+| `python -m missions.build 1 --variant rich-sector-push` | [协同攻坚](snow-echo/assault.md#区域防守版协同攻坚) | 两岸攻坚队先集合，北岭常规磁能三辆一队，空袭时钟后移，已离线读回 | `新关卡/南湾防线-区域防守版-协同攻坚/` |
+| `python -m missions.build 1 --variant rich-sector-relief` | [炮群协防](snow-echo/defense.md#区域防守版炮群协防) | 继承协同攻坚，调整西岸巡逻和越线反扑 | `新关卡/南湾防线-区域防守版-炮群协防/` |
+| `python -m missions.build 1 --variant rich-sector-lakes` | [内湖护航](snow-echo/naval.md#海空联防版内湖护航) | 合入协同攻坚和炮群协防，四湖增加 118 艘守舰，已离线读回，交战待测 | `新关卡/南湾防线-海空联防版-内湖护航/` |
+| `python -m missions.build 1 --variant rich-sector-rally` | [前沿集合](snow-echo/assault.md#前沿集合与地空协同) | 继承内湖护航，常规攻坚和越线反扑各设路点，飞艇提前量调到 58，已离线读回，实机待测 | `新关卡/南湾防线-前沿集合版/` |
+| `python -m missions.build 1 --variant rich-sector-watch` | [西岸接防](snow-echo/defense.md#西岸接防版) | 继承前沿集合，第三常备队巡守西岸炮群内侧，两个岗哨就地警戒，实机待测 | `新关卡/南湾防线-西岸接防版/` |
 
 ## 南湾防线 · 大地图防守反击版
 
