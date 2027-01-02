@@ -5,8 +5,8 @@ from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ra2map.placement import FOUNDATIONS
-from ra2map.terrain import box
+from ra2map.placement import FOUNDATIONS, factory_exit
+from ra2map.terrain import box, uv
 from missions.pipeline import checked_generate
 from missions.registry import for_class
 
@@ -15,6 +15,18 @@ SUPPORT = {'NACNST','NAREFN','NADEPT','NAHAND','NAWEAP','NARADR','NAFLAK','NALAS
 
 def candidates(mission, name, u, v, radius=8):
     """Find nearby vacant foundations before texturing. Only a full trial checks paths."""
+    blocked = mission.physical_cells() | mission.ore.keys() | mission.trees.keys()
+    for row in mission.buildings:
+        _,kind,_,x,y,*_ = row.split(',')
+        if kind=='NAWEAP':
+            blocked.add(factory_exit(int(x),int(y)))
+    left,top,width,height = mission.local
+
+    def clear(p):
+        a,b = uv(p,mission.width)
+        return (left<=a<left+width and top<=b<top+height
+                and p not in blocked and mission.available(p))
+
     cells = [(a,b) for a in range(u-radius,u+radius+1) for b in range(v-radius,v+radius+1)]
     for a,b in sorted(cells,key=lambda p:(p[0]-u)**2+(p[1]-v)**2):
         try:
@@ -22,6 +34,11 @@ def candidates(mission, name, u, v, radius=8):
         except ValueError:
             continue
         x,y,w,h = footprint
+        # Some actual foundations extend past the legacy placement pad.
+        if not all(clear(p) for p in box(x,y,*FOUNDATIONS[name])):
+            continue
+        if name=='NAWEAP' and not clear(factory_exit(x,y)):
+            continue
         if not mission.protected.isdisjoint(box(*footprint)):
             continue
         if any(p in mission.busy or p in mission.ore or p in mission.trees

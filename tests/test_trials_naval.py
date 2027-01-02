@@ -709,7 +709,7 @@ class NavalTrialTest(TrialTestCase):
             with self.assertRaisesRegex(ValueError,'blocked transport pickup'):
                 load.validator(m,LAB)
         with patch.dict(m.tiles[41,50],index=314):
-            with self.assertRaisesRegex(ValueError,'blocked Rhino route'):
+            with self.assertRaisesRegex(ValueError,'blocked factory route.*41, 50'):
                 load.validator(m,LAB)
         with patch.dict(m.sec,{'HTNK':'Size=1'}):
             with self.assertRaisesRegex(ValueError,'pickup rule override'):

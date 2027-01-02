@@ -4,7 +4,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import live, trace
-from .live_details import number
+from .live_details import AIRCRAFTS, number
 from .naval import SHIPS
 
 
@@ -26,11 +26,15 @@ def replay(path, start=0, end=None):
             continue
         if end is not None and row.frame > end:
             break
-        snapshot, detail = live.capture(row.read)
+        warnings = row.warnings()
+        # Old records have no aircraft vector. A failed end-of-read recheck
+        # is only visible in warnings, never revive the discarded observations.
+        manual = (AIRCRAFTS,20) in row.records and not any(s.startswith('玩家飞机缺读') for s in warnings)
+        snapshot, detail = live.capture(row.read,player_aircraft=manual)
         if not snapshot or snapshot[0] != row.frame:
             raise ValueError(f'第{row.frame}帧无法复核')
         detail.span = row.span
-        detail.errors.update(row.warnings())
+        detail.errors.update(warnings)
         yield row, snapshot, detail
 
 

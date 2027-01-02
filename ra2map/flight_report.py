@@ -8,7 +8,7 @@ from itertools import pairwise
 from math import isfinite
 from pathlib import Path
 
-from .air_tracking import AA, scans
+from .air_tracking import AA, PLAYER_FLIGHT, scans
 from .live_report import replay
 
 
@@ -57,6 +57,8 @@ class Analysis:
         self.gate,self.emit,self.writer = gate,emit,writer
         self.previous = None
         self.objects = {}
+        self.last_full = {}
+        self.full_frame = None
         self.flights = defaultdict(dict)
         self.gates = defaultdict(dict)
         self.max_size = Counter()
@@ -86,6 +88,7 @@ class Analysis:
         clean = before and not (scan.partial or before.partial)
         if not clean:
             self.ammo.clear()
+            self.last_full = {}
         else:
             self.ammo = {name:value for name,value in self.ammo.items() if name in now}
         if groups:
@@ -118,6 +121,11 @@ class Analysis:
                     if point:
                         self.gates[team][obj.name] = point
             if not clean or not old:
+                # An unselected defender can still take damage between two full reads.
+                if clean and not old and not obj.group and source=='常规':
+                    prior = self.last_full.get(obj.name)
+                    if prior and prior.hp!=obj.hp:
+                        self.emit(f'{self.full_frame}–{scan.frame+scan.span}  {obj.name} 生命 {prior.hp}→{obj.hp}')
                 if obj.target.startswith('BEAG#') and kind in AA:
                     self.emit(f'{scan.frame}  {obj.name} 见指向 {obj.target}')
                 continue
@@ -134,13 +142,19 @@ class Analysis:
         for team,n in active.items():
             self.max_size[team] = max(self.max_size[team],n)
         self.previous,self.objects = scan,now
+        if source=='常规' and not scan.partial:
+            self.full_frame,self.last_full = scan.frame,now
 
     def finish(self):
         for group,planes in self.flights.items():
             planned = self.planned.get(group.rsplit('@',1)[0])
             formation = f'计划 {planned} 架，' if planned else ''
             status = '，未见满编' if planned and self.max_size[group]<planned else ''
-            self.emit(f'编队 {group} {formation}共见 {len(planes)} 架，同次最多 {self.max_size[group]} 架{status}')
+            manual = group.startswith(PLAYER_FLIGHT+'@')
+            title = '观察时段' if manual else '编队'
+            self.emit(f'{title} {group} {formation}共见 {len(planes)} 架，同次最多 {self.max_size[group]} 架{status}')
+            if manual:
+                self.emit('仅按玩家无小队引用的空中黑鹰统计，同期可见不能证明同批出击。')
             for name,(begin,end,hp) in planes.items():
                 self.emit(f'  {name} 第 {begin}–{end} 帧可见，末次生命 {hp}')
             if self.gate:
@@ -159,7 +173,7 @@ class Analysis:
         for name,refs in self.aa_samples.items():
             seen = {t for t in refs if t.startswith('BEAG#')}
             count = sum(refs[t] for t in seen)
-            self.emit(f'{name} 飞机在队期间指向黑鹰 {count}/{refs.total()} 次，'
+            self.emit(f'{name} 飞机可见期间指向黑鹰 {count}/{refs.total()} 次，'
                       f'涉及 {len(seen)} 架，空引用 {refs["-"]} 次，未知引用 {refs["?"]} 次')
         if self.aa_samples and not any(self.turns.values()):
             self.emit('未观测到连续换靶，无法确定换靶用时。空引用也不能排除开火。')

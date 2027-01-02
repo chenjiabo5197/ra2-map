@@ -31,7 +31,7 @@
 
 | 本局要回答的问题 | 判断方式 | 何时需要追加对照 |
 |---|---|---|
-| 满电时八架黑鹰能否打伤中路前沿巨炮 | 先不动防空，同批攻击中路巨炮 UV (78,97)。核对目标血量、供电、舰车与固定防空战损，观察流畅性 | 若有投弹，先核对附近防空是否仍在。手动出击未留下逐机记录时，间距和转火保持待验 |
+| 满电时八架黑鹰能否打伤中路前沿巨炮 | 先不动防空，同批攻击中路巨炮 UV (78,97)。核对目标血量、供电、舰车与固定防空战损，观察流畅性 | 同局核对玩家无队黑鹰的编号、航迹和附近防空指向。缺读时不推断间距、转火或命中数 |
 | 间谍先越线后，装甲主力能否安全停车维修 | 对照[西岸突破路线](snow-echo.md#西岸路线对照)，分别看巡逻订单、车辆到场、巨炮锁定和抢修期间掉血 | 如未接敌，先按炮位存活、工厂生产和行军路线定位 |
 | 进攻和补防能否各自补齐 | 追踪新造车首次归队、从进攻队转出、补防到岗和五车队抵近南岸的时间 | 若缺少两队同时集结的样本，再用[北桥头对照](experiments/garrison.md#攻防分队对照) |
 | 每家 20 万能否维持长局压力 | 分家核对余额、供电、工厂在造编号和实际出击间隔 | 资金充足、重工空闲仍缺车时，才对照 28 辆开局驻军的招募设置 |
@@ -91,11 +91,11 @@
 
 **上轮攻坚对照**　P1 [双 V3 选敌对照](experiments/assault.md#v3strict) `v3strict` 启用 `OnlyTargetHouseEnemy=yes` 后，重工造齐两车，两车驶出厂门后留在厂旁警戒，至第 11635 帧未见选敌或工事受损。对照组 [`v3pair`](experiments/assault.md#v3pair) 用 `no`，两车依次击毁四座工事。
 
-**正式图已导出，实机待验。** 仅[南湾富资金版](../missions/levels/rich_start.py)的 `West siege`、`East siege` 和[海峡封锁](../missions/levels/strait_blockade.py)的 `Siege` 改为 `OnlyTargetHouseEnemy=no`。三队均为 `2,V3`、`0,7 → 0,1`。与原成品逐字节对照，前者仅改两行，后者仅改一行，独立试玩副本与第二关正本一致。两组改动均已更新[成品基线](../tests/test_golden.py)。循环、长距离行军和多基地接战另验。
+**正式图已导出，实机待验。** [南湾富资金版](../missions/levels/rich_start.py)及其三个衍生版本的 `West siege`、`East siege` 和[海峡封锁](../missions/levels/strait_blockade.py)的 `Siege` 均用 `OnlyTargetHouseEnemy=no`。三队均为 `2,V3`、`0,7 → 0,1`。海峡封锁的 `Cut power` 仍用 `yes`。独立试玩副本与第二关正本一致，见[成品基线](../tests/test_golden.py)。循环、长距离行军和多基地接战另验。
 
 **可选对照（未实现）**　若需查明护矿队能否从集结中的常规队调走多辆车，再单独把袭矿计时推迟到 150。先确认矿车受击时常规队已有几辆，再核对转队、重工补车、驻军留守和常规进攻恢复情况。
 
-**适用范围**　[犀牛](experiments/assault.md#rhino4open)、[基洛夫](experiments/air.md#kirovdirect)和[双 V3](experiments/assault.md#v3strict)放宽选敌后的出击结果来自试验场。南湾两版常规犀牛队、北岭空袭以及南湾富资金版和海峡封锁的 V3 袭电队仍用 `OnlyTargetHouseEnemy=yes`。小图单厂共用时先后接战，双基地错时下单时观察到同时接战。大图行军距离、出厂速度和长期防守另验。
+**适用范围**　[犀牛](experiments/assault.md#rhino4open)、[基洛夫](experiments/air.md#kirovdirect)和[双 V3](experiments/assault.md#v3strict)放宽选敌后的出击结果来自试验场。南湾的常规犀牛队 `West armor`、`East armor` 与北岭空袭 `North air` 在 `large`、`rich-start` 中用 `OnlyTargetHouseEnemy=yes`，在 `rich-assault`、`rich-sortie`、`rich-defense` 中用 `no`。小图单厂共用时先后接战，双基地错时下单时观察到同时接战。大图行军距离、出厂速度和长期防守另验。
 
 ### 已有记录与整关待验收项
 
@@ -133,7 +133,8 @@
 | 能力 | 代码 | 检查 |
 |---|---|---|
 | `.map` 读写、LZO / Format80 编解码、覆盖层解包 | [ra2map/maplib.py](../ra2map/maplib.py) | `tests/test_echo.py` |
-| 成品与配图一致性、实机记录版本追溯 | [发布清单](../ra2map/publication.py)、[版本记录](../ra2map/recording/identity.py) | 6 个正式版本和当前试验场读回通过。版本记录已用合成样本验证，仍待下次新局核对 |
+| 成品与配图一致性、实机记录版本追溯 | [发布清单](../ra2map/publication.py)、[版本记录](../ra2map/recording/identity.py) | 6 个正式版本和当前试验场读回通过。[南湾长局](snow-echo.md#分区补防长局复验)已核对入口版本 |
+| [玩家无队黑鹰与密集防空加采](skill/references/editing.md#黑鹰编队回放) | [机体识别](../ra2map/live_details.py)、[局部加采](../ra2map/air_tracking.py) | 合成样本及旧脚本日志回放通过，手动八机与大图加采待实机验证 |
 | 南湾纵深防守的越线巡逻、重工排队与空地推演 | [订单](../missions/simulation/orders.py)、[队列](../missions/simulation/factories.py)、[推演结果](snow-echo.md#纵深防守版) | 已区分一次拦截、直接增援和六条巡逻。实际出车、接敌和防空效果待实机验证 |
 | 原版 1.006 战役存档的只读分析、对照地图、两次存档净变化 | [存档读取](../ra2map/savegame.py)、[命令](../ra2map/savecheck.py)、[使用方法](skill/references/editing.md#只读分析原版存档) | [合成样本测试](../tests/test_savegame.py)。本地 7 份存档可读，5 份开局样本的 175 辆载具与地图吻合。存档只反映保存时刻 |
 | 原版 1.006 单人战役记录 AI 账目、矿车、生产与小队，压缩后离线复查 | [记录器](../ra2map/live.py)、[回放](../ra2map/live_report.py)、[使用方法](skill/references/editing.md#原版战役自动记录)、[合成测试](../tests/test_live.py) | 已实测第三轮读档、矿车清零及犀牛出厂。`unload` 整局回放核对 4 个在造编号和 8 次普通矿卸货入账。其他矿槽、排队和脚本步位的动态含义仍待校准，未记录引擎决策过程 |
@@ -150,15 +151,15 @@
 | [补防首单与持续反扑](mission-patterns.md#补防首单与持续反扑) | `Garrison.first_at` 单独调整初次补防。[重工等待估算](../missions/factory_audit.py)比较单厂和双厂。`Assault.handoff_on_breach` 把后期袭击交给对岸反扑队 | 南湾两版不改周期也能消除已知固定同刻请求。富资金版两路独立越线及组合生成已读回。小图提前、延后越线均通过，正式图排队和持续反扑待验 |
 | [实验室条件下的地空同步](mission-patterns.md#重工路线与地空配合) | [地空触发器](../missions/mechanics/coordination.py)与[读回模型](../missions/air_audit.py)共用原飞艇队 | [airclock 一局](experiments/air.md#airclock-记录)未补发旧信号，交替计时与前两轮同时接战通过。同帧先后、第三轮夹击与正式图效果未验证 |
 | 试验场可写地图局部 `[General]`、本地 AI 补车触发器和启用表 | [MinerRestock](../missions/mechanics/defense.py) 和[第四轮对照](experiments/economy.md#restock) | `test_restock_changes_only_minimum_defense_rule` 检查对照条件。第三轮未补车，第四轮待实测 |
-| 两关三个版本统一注册。第一关默认南湾防线，另有 [AI 富资金版](snow-echo.md#ai-富资金版)。第二关为海峡封锁 | [missions/registry.py](../missions/registry.py) | [成品回归](../tests/test_golden.py)和[命令与导出检查](../tests/test_export.py)，含错误关卡名、结束标志、波次人数及独立试玩副本 |
+| 两关六个版本统一注册。南湾防线含 `large`（默认）、`rich-start`、`rich-assault`、`rich-sortie`、`rich-defense`。海峡封锁为第二关 | [missions/registry.py](../missions/registry.py) | [成品回归](../tests/test_golden.py)和[命令与导出检查](../tests/test_export.py)，含错误关卡名、结束标志、波次人数及独立试玩副本 |
 | 第二关「海峡封锁」的海陆通路、母港保护、四目标、六波开局、双基地生产、海陆拦截和三档经济 | [海峡封锁配置](../missions/levels/strait_blockade.py)、[海峡封锁绘图](../missions/rendering/strait_blockade.py) | [海峡封锁校验](../missions/validators/strait_blockade.py) 和 [test_mission02.py](../tests/test_mission02.py)，含 20 波扩容和航道阻塞 |
-| 三个大图版本的成品字节数和 SHA-256 回归 | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |
+| 全部已注册大图版本的成品字节数和 SHA-256 回归 | [tests/test_golden.py](../tests/test_golden.py) | 每次 `unittest discover` |
 | 读回南湾开局波次与路线，检查反应堆被毁后保留订单及胜负判定 | [grand_bay.py](../missions/levels/grand_bay.py)、[南湾校验](../missions/validators/grand_bay.py) | `test_echo.py` 与 `test_triggers.py`，含 10、11、20 波扩容测试 |
 | 南湾富资金版四家协防已导出。764 座工事含 60 门巨炮、98 座光棱塔与 362 座防空，新增 143 个陆上常驻单位、42 艘神盾与 80 辆预备车 | [布防](../missions/levels/bay_defenses.py)、[单车单机](../missions/defense_audit.py)、[集群攻坚推演](snow-echo.md#集群攻坚推演) | `test_echo.py` 检查两层警戒、驻守、供电、单车单机、投弹格、拆一至三门炮与逐家停电。`test_combat_audit.py` 对照试验场单机、三路集群和拆防战损。大图舰艇选敌、首击、密集炮击性能、拦截和重建待验 |
 | [东岸连续突入](snow-echo.md#东岸连续突入与舰位对照)与[电力和订单](snow-echo.md#电力与出兵压力)已离线推演 | [逐轮保留战损](../missions/breach_audit.py)、[比较舰位](../missions/screen_audit.py)、[回归测试](../tests/test_breach_audit.py) | 现版东岸失去两艘关键舰后，8 机单轮可拆候选最多 5 门。调两艘的候选通过两组航线的四舰任失两艘对照，未写入地图。地面先拆防空车仍可打开缺口。对舰投弹、舰位保持、补防和排队待实机 |
 | 三档经济配置与目标值静态核对，实际结算待测 | [三档经济标准](challenge-comparison.md#后续关卡的经济标准) | `verify_economy` 和 `test_damaged_economy` 检查转交、一次性收益和精炼加成 |
-| 南湾默认版有十组地面订单和一组北岭条件空袭。反应堆损毁后订单继续，后期增加袭矿和袭电 | [missions/mechanics/production.py](../missions/mechanics/production.py) | [生产校验](../missions/validators/orders.py) 的 `verify_factories`、`test_triggers.py` |
-| 四处定时增防（动作 4，`Max=1` 未能阻止[试验场重复出车](experiments/garrison.md#bridgepost)） | [missions/mechanics/production.py](../missions/mechanics/production.py) | [生产校验](../missions/validators/orders.py) 的 `verify_factories`、`test_triggers.py` |
+| 南湾默认版有十组地面订单和一组北岭条件空袭。反应堆损毁后订单继续，后期增加袭矿和袭电 | [missions/mechanics/production.py](../missions/mechanics/production.py) | [生产校验](../missions/validators/factories.py) 的 `verify_factories`、`test_triggers.py` |
+| 四处定时增防（动作 4，`Max=1` 未能阻止[试验场重复出车](experiments/garrison.md#bridgepost)） | [missions/mechanics/production.py](../missions/mechanics/production.py) | [生产校验](../missions/validators/factories.py) 的 `verify_factories`、`test_triggers.py` |
 | 苏军基地重建计划，按优先顺序写入 `NodeCount` 和建筑原坐标 | [rebuild_nodes](../missions/mechanics/economy.py) 与 [GrandBay](../missions/levels/grand_bay.py) | `verify_industry` 对照实际建筑检查节点缺失、重复、错位和顺序 |
 | 两支计时反扑，800 刻从北岭出发，1350 刻从实验室方向出发 | [missions/levels/grand_bay.py](../missions/levels/grand_bay.py) 的 `counterattacks` | `verify_orders` 检查计时、路线、编组和 `Full=no` |
 | 南湾默认版八辆初始矿车损失后请求补造，三名苏军工程师分别瞄准一座油井，三段越线拦截 | [register_support](../missions/mechanics/defense.py) 和 `GrandBay.alarm_lines` | `verify_support`、`test_damaged_support_orders` 及冰面绕行测试 |

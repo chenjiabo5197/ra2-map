@@ -90,7 +90,7 @@ class LiveTest(unittest.TestCase):
             self.data[key+21200] = record(32, {0:2000, 4:85})
         for base, key in ((d.TRIGGERS, 0xb0000), (d.DEFINITIONS, 0xb1000),
                           (d.FACTORIES, 0x82000), (d.TEAMS, 0xb7000), (d.INFANTRY, 0),
-                          (d.AI_RULES, 0xba000)):
+                          (d.AI_RULES, 0xba000), (d.AIRCRAFTS, 0)):
             self.data[base] = record(20, {4:base+8, 8:1, 16:int(bool(key))})
             self.data[base+8] = record(4, {0:key})
         self.data.update({
@@ -605,6 +605,19 @@ class LiveTest(unittest.TestCase):
             with patch.object(l.time, 'sleep', side_effect=stop):
                 l.watch(None, directory)
             self.assertFalse(list(directory.glob('*.r2log')))
+
+    def test_status_requires_both_live_lock_and_recent_heartbeat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            status = folder/'状态.txt'
+            status.write_text('等待原版 RA2 启动',encoding='utf8')
+            self.assertFalse(l.watcher_status(folder)[0])
+            with patch.object(l,'watcher_locked',return_value=True):
+                self.assertEqual(l.watcher_status(folder),(True,'等待原版 RA2 启动'))
+                with patch.object(l.time,'time',return_value=status.stat().st_mtime+11):
+                    self.assertFalse(l.watcher_status(folder)[0])
+                (folder/'stop').touch()
+                self.assertFalse(l.watcher_status(folder)[0])
 
     def test_miner_damage_and_consecutive_factory_orders(self):
         self.change(0x80000,16,41)

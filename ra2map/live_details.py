@@ -8,7 +8,8 @@ AI_RULES, AI_RULE = 0xA3D260, 0x79B780
 TEAM, SCRIPT, TEAM_TYPE, SCRIPT_TYPE, FORCE = 0x7AC950, 0x7A9328, 0x7AC9F0, 0x7A93B8, 0x7AC8A0
 TRIGGER, TRIGGER_TYPE, EVENT, ACTION = 0x7AD9E0, 0x7ADA8C, 0x7AD700, 0x7AC65C
 UNIT_TYPE, BUILDING_TYPE, FACTORY = 0x7AE328, 0x79D1F8, 0x7A0EE0
-TYPES = {UNIT_TYPE, BUILDING_TYPE, 0x7A3A78, 0x79B678}
+AIRCRAFTS, AIRCRAFT_TYPE = 0xA40398, 0x79B678
+TYPES = {UNIT_TYPE, BUILDING_TYPE, 0x7A3A78, AIRCRAFT_TYPE}
 FOOT, CELL, TAG, TAG_TYPE = 0x7A3540, 0x79DB04, 0x7AC700, 0x7AC7E4
 AIRCRAFT = 0x79B12C  # All 1,712 archived single-Eagle samples on original RA2 1.006.
 MAX_FLIGHT = 32
@@ -16,6 +17,11 @@ MAX_FLIGHT = 32
 
 def number(data, offset=0):
     return struct.unpack_from('<I', data, offset)[0]
+
+
+def airborne(obj):
+    x,y,z = struct.unpack_from('<iii',obj,136)
+    return 0<number(obj,108)<0x80000000 and 0<x<512*256 and 0<y<512*256 and z>0
 
 
 def ore_slots(unit):
@@ -187,6 +193,30 @@ class Evidence:
             if any(number(team,i)!=number(end,i) for i in (0,36,44,56,72,84)):
                 raise ValueError('采样时编组变化')
         self.records.update({(addr,size):blob for addr,blob in planes.items()})
+        self.aircraft.update(planes)
+
+    def player_eagles(self, player):
+        """Observe airborne player BEAGs without inferring a team or a player command."""
+        keys = vector(self.read,AIRCRAFTS,256)
+        pending = {target for owner,target in self.production.values() if owner==player}
+        ids = {number(obj,16) for obj in self.aircraft.values()}
+        planes = {}
+        for key in keys:
+            if key in self.aircraft or key in pending:
+                continue
+            obj = self.checked(key,AIRCRAFT,1456)
+            if number(obj,436)!=player or number(obj,1220) or not airborne(obj):
+                continue
+            kind = self.checked(number(obj,1452),AIRCRAFT_TYPE,100)
+            if label(kind[36:])!='BEAG':
+                continue
+            ident = number(obj,16)
+            if not ident or ident in ids:
+                raise ValueError('机体编号无效或重复')
+            ids.add(ident)
+            planes[key] = obj
+        if keys!=vector(self.read,AIRCRAFTS,256):
+            raise ValueError('飞机列表变化')
         self.aircraft.update(planes)
 
     def queue(self, key):

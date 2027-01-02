@@ -10,23 +10,50 @@ import unittest
 
 from missions.core import generate
 from missions.pipeline import PLAYTEST_ENTRY, verify, verify_published
+from missions.probe import candidates, trial
 from missions.registry import lookup, variants
+from ra2map import maplib
+from ra2map.placement import factory_exit
 
 
 class ExportTest(unittest.TestCase):
+    def test_existing_factory_exits_are_not_building_sites(self):
+        for number,u,v in ((1,43,50),(2,44,48)):
+            cls = lookup(number).cls
+            with self.subTest(mission=number):
+                mission = cls()
+                mission.layout()
+                site = ('NAFLAK',u,v)
+                self.assertNotIn(site, candidates(mission,*site))
+                with self.assertRaisesRegex(ValueError,'blocked factory route at NAWEAP'):
+                    trial(cls,[site])
+                new_site = next(candidates(mission,'NAWEAP',u,v,radius=16))
+                x,y,_,_ = mission.foundation(*new_site)
+                mission.trees[factory_exit(x,y)] = 'TREE01'
+                self.assertNotIn(new_site,candidates(mission,*new_site,radius=0))
+
     def test_damaged_settings_and_wave_rejected_for_every_variant(self):
         with TemporaryDirectory() as folder:
             for spec in variants():
                 path = Path(folder) / spec.filename
-                generate(path, spec.cls)
+                mission = generate(path, spec.cls)
                 original = path.read_bytes()
                 name = f'Name=all{spec.cls.number:02d}'.encode()
-                for source, replacement, message in (
-                    (name, b'Name=all09', 'expected Name='),
+                changes = [
+                    (name, b'Name=invalid', 'expected Name='),
                     (b'EndOfGame=yes', b'EndOfGame=no', 'expected EndOfGame='),
                     (b'HomeCell=98', b'OtherCell=98', 'expected HomeCell='),
-                    (b'0=6,E2', b'0=60,E2', 'force or script mismatch .*Wave 1'),
-                ):
+                ]
+                if spec.cls.waves:
+                    # Change only Wave 1, even if another task force has the same first unit.
+                    count,unit = spec.cls.waves[0][2][0]
+                    force = next(key for _,key in maplib.entries(mission.sections['TaskForces'])
+                                 if dict(maplib.entries(mission.sections[key]))['Name']=='Wave 1')
+                    prefix = f'[{force}]\n0='
+                    changes.append((f'{prefix}{count},{unit}\n'.encode(),
+                                    f'{prefix}{count+1},{unit}\n'.encode(),
+                                    'force or script mismatch .*Wave 1'))
+                for source, replacement, message in changes:
                     with self.subTest(mission=spec.cls, source=source):
                         self.assertIn(source, original)
                         path.write_bytes(original.replace(source, replacement, 1))

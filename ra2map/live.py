@@ -104,18 +104,19 @@ def flight_reports(evidence):
     for member,plane in evidence.aircraft.items():
         guns = locked[member]
         team = number(plane,1220)
-        code,limit = evidence.flight_teams[team]
+        group = air_tracking.flight_group(evidence,plane)
+        limit = evidence.flight_teams[team][1] if team else None
         line = f'BEAG#{number(plane,16)} 位置={cell(plane) or "?"} 生命参考={number(plane,108)} '
         if limit==1 and all(gun.startswith('NAFLAK#') for gun in guns):
             line += f'防空炮指向参考={len(guns)}'
         else:
             ref = number(plane,552)
             target = evidence.objects.get(ref,'?' if ref else '无')
-            line += f'编队={code}/{team:X} 目标参考={target} 防空指向参考={len(guns)}'
+            line += f'编队={group} 目标参考={target} 防空指向参考={len(guns)}'
         yield ' '.join([line,*guns])
 
 
-def sample(read, evidence=None):
+def sample(read, evidence=None, *, player_aircraft=True):
     """Read only campaign objects. Reject incomplete snapshots instead of logging zeros."""
     def word(address):
         return number(read(address, 4))
@@ -159,6 +160,8 @@ def sample(read, evidence=None):
     units = vector(read, UNITS, 8192)
     if evidence:
         evidence.collect(houses)
+        if player_aircraft:
+            evidence.attempt('玩家飞机',evidence.player_eagles,player)
     pending = set()
     if evidence:
         for owner, target in evidence.production.values():
@@ -264,9 +267,9 @@ def sample(read, evidence=None):
     return frame, player, mission, list(sides.values())
 
 
-def capture(read):
+def capture(read, *, player_aircraft=True):
     evidence = Evidence(read)
-    return sample(evidence.read, evidence), evidence
+    return sample(evidence.read, evidence, player_aircraft=player_aircraft), evidence
 
 
 class Recorder:
@@ -291,6 +294,7 @@ class Recorder:
         self.warning = ''
         self.disk_check = 0
         self.flight_until = 0
+        self.flight_focus = ((),())
 
     def close(self):
         if self.events and self.failed:
@@ -314,6 +318,7 @@ class Recorder:
         self.errors.clear()
         self.failed = self.disk_check = 0
         self.flight_until = 0
+        self.flight_focus = ((),())
         self.warning = ''
 
     def follow_flight(self, snapshot, detail):
@@ -322,14 +327,16 @@ class Recorder:
         frame,player,mission,_ = snapshot
         if not self.previous or self.previous[1:]!=(player,mission) or frame<self.previous[0]:
             self.flight_until = 0
+            self.flight_focus = ((),())
         if air_tracking.needs_burst(detail):
             self.flight_until = frame+detail.span+60
+            self.flight_focus = air_tracking.focus(detail)
         return frame<=self.flight_until
 
     def sample_flight(self, snapshot, detail):
         if self.follow_flight(snapshot,detail):
             last = detail.attempt('空袭加采',air_tracking.burst,detail,snapshot[0],
-                                  FRAME,(MODE,PLAYER,SCENARIO),follow=True)
+                                  FRAME,(MODE,PLAYER,SCENARIO),follow=True,previous_focus=self.flight_focus)
             if last is not None:
                 self.flight_until = last+60
 
@@ -480,7 +487,7 @@ def watch(image, directory):
             else:
                 if process and snapshot:
                     # A fighter can cross the flak screen between normal ground samples.
-                    delay = 0.01 if evidence.eagle_sizes else 0.05
+                    delay = 0.01 if evidence.eagle_sizes or evidence.aircraft else 0.05
                     advanced = not recorder.previous or snapshot[0] != recorder.previous[0]
                     if advanced:
                         before = time.monotonic()
@@ -500,11 +507,54 @@ def watch(image, directory):
         state.write_text('已停止\n', encoding='utf-8')
 
 
+def watcher_locked(directory):
+    """An existing file is not evidence that a watcher still owns its byte lock."""
+    path = directory / 'watch.lock'
+    if not path.exists():
+        return False
+    import errno
+    import msvcrt
+    with path.open('r+b') as lock:
+        try:
+            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+        except OSError as exc:
+            if exc.errno!=errno.EACCES:
+                raise
+            return True
+        msvcrt.locking(lock.fileno(),msvcrt.LK_UNLCK,1)
+    return False
+
+
+def watcher_status(directory):
+    if not watcher_locked(directory):
+        return False,'记录器未运行，请忽略旧状态文件'
+    if (directory/'stop').exists():
+        return False,'记录器正在停止'
+    state = directory/'状态.txt'
+    if not state.is_file():
+        return False,'记录器已启动，尚无状态'
+    line = state.read_text(encoding='utf8').strip()
+    if not line or line.startswith('已停止') or not 0<=time.time()-state.stat().st_mtime<=10:
+        return False,'记录器状态无效或超过 10 秒未更新'
+    return True,line
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game', type=Path, help='原版 RA2 目录，默认读取注册表')
-    parser.add_argument('--stop', action='store_true', help='停止本项目的记录器')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--stop', action='store_true', help='停止本项目的记录器')
+    mode.add_argument('--status', action='store_true', help='仅核对记录器锁与状态更新时间')
     args = parser.parse_args()
+    if args.status:
+        try:
+            ok,message = watcher_status(OUTPUT)
+        except (OSError,ValueError) as exc:
+            parser.exit(1,f'无法核对记录器状态 {exc}\n')
+        print(message)
+        if not ok:
+            raise SystemExit(1)
+        return
     OUTPUT.mkdir(exist_ok=True, parents=True)
     stop = OUTPUT / 'stop'
     if args.stop:
@@ -512,6 +562,7 @@ def main():
         return
     import msvcrt
     with (OUTPUT / 'watch.lock').open('a+b') as lock:
+        lock.seek(0)
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:

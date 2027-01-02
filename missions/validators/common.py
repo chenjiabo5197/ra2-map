@@ -3,7 +3,7 @@ from collections import deque
 from dataclasses import dataclass
 from ra2map import maplib as ml
 from ra2map.naval import NAVAL, YARDS
-from ra2map.placement import FOUNDATIONS, PADS
+from ra2map.placement import FOUNDATIONS, PADS, factory_exit
 from ra2map.terrain import box, uv, xy
 
 
@@ -236,6 +236,10 @@ def inspect_layout(m,sec,cls):
 
     require(98 in m.wp and 99 in m.wp,'missing camera waypoints')
     for name,p,cells,building,house in objects:
+        if name=='NAWEAP':
+            exit_cell = factory_exit(*p)
+            require(exit_cell in land and exit_cell not in occupied,
+                    f'blocked factory route at NAWEAP {p}: exit XY={exit_cell} UV={coords.get(exit_cell)}')
         if name in YARDS:
             x,y = p
             require((set(box(x-2,y-2,8,8))-cells)<=sea-occupied,'blocked shipyard exit')

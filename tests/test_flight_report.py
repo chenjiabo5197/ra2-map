@@ -38,6 +38,137 @@ class FormationTest(unittest.TestCase):
     def capture(self):
         return live.capture(self.sim.detailed)
 
+    def manual_flight(self):
+        sim = self.sim
+        sim.change(d.TEAMS,16,0)
+        sim.change(0xb3000,44,17)  # No scripted BEAG team or reinforcement.
+        sim.data[d.AIRCRAFTS] = test_live.record(20,{4:0xc0000,8:8,16:8})
+        sim.data[0xc0000] = test_live.record(32,{4*i:p for i,p in enumerate(self.members)})
+        for p in self.members:
+            sim.data[p].extend(bytes(1456-1228))
+            sim.change(p,1220,0)
+            sim.change(p,1452,0x94000)
+
+    def test_player_eagles_without_templates_and_old_replays(self):
+        self.manual_flight()
+        sim = self.sim
+        snap,detail = self.capture()
+        self.assertFalse(detail.errors or detail.eagle_sizes or detail.flight_teams)
+        self.assertEqual(list(detail.aircraft),self.members)
+        self.assertIn('玩家无队',next(live.flight_reports(detail)))
+        self.assertTrue(air.needs_burst(detail))
+        events = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'player.r2log'
+            with path.open('xb') as stream:
+                writer = trace.Writer(stream)
+                legacy = {k:v for k,v in detail.records.items() if k[0] not in self.members+[d.AIRCRAFTS,0xc0000]}
+                sim.change(live.FRAME,0,151)
+                for p in self.members:
+                    sim.change(p,136,62*256+128)
+                _,next_detail = self.capture()
+                legacy[live.FRAME,4] = test_live.record(4,{0:149})
+                for frame,records in ((149,legacy),(150,detail.records),(151,next_detail.records)):
+                    writer.append(frame,frame,0,0,records)
+            summary = flight_report.report(path,gate=(63,28,-1,0),emit=events.append)
+        self.assertEqual(summary.partial,0)
+        self.assertEqual(len(summary.gates['玩家无队@150']),8)
+        self.assertFalse(any('全队平均' in line for line in events))
+        self.assertFalse(summary.planned)
+
+    def test_player_filter_excludes_parked_foreign_queued_and_other_aircraft(self):
+        self.manual_flight()
+        sim = self.sim
+        sim.data[0xd0000] = test_live.record(100,{0:d.AIRCRAFT_TYPE,36:'ORCA'})
+        for p,(off,value) in zip(self.members,((144,0),(436,0x30000),(108,0),
+                                               (1452,0xd0000),(1220,self.team),(136,0))):
+            sim.change(p,off,value)
+        sim.change(0x82000,104,0x10000)
+        sim.change(0x82000,84,self.members[6])
+        _,detail = self.capture()
+        self.assertFalse(detail.errors)
+        self.assertEqual(list(detail.aircraft),self.members[-1:])
+        self.assertTrue(air.needs_burst(detail))
+        sim.change(self.members[-1],0,live.UNIT)
+        snapshot,bad = self.capture()
+        self.assertTrue(snapshot and bad.errors)
+        self.assertFalse(bad.aircraft)
+
+    def test_changing_player_list_is_discarded_on_capture_and_replay(self):
+        self.manual_flight()
+        sim = self.sim
+        def changing(address,size):
+            data = sim.detailed(address,size)
+            if address==0xc0000:
+                sim.change(d.AIRCRAFTS,16,0)
+            return data
+        snap,ev = live.capture(changing)
+        self.assertFalse(ev.aircraft)
+        self.assertIn('玩家飞机缺读(飞机列表变化)',ev.errors)
+        with tempfile.TemporaryDirectory() as tmp:
+            recorder = live.Recorder(Path(tmp))
+            try:
+                recorder.record(snap,ev)
+                path = Path(recorder.archive.file.name)
+            finally:
+                recorder.close()
+            summary = flight_report.report(path,emit=lambda line:None)
+        self.assertFalse(summary.flights)
+        self.assertEqual(summary.partial,1)
+
+    def test_landing_during_burst_keeps_only_the_initial_observation(self):
+        self.manual_flight()
+        snap,ev = self.capture()
+        self.sim.change(live.FRAME,0,151)
+        self.sim.change(self.members[-1],144,0)
+        air.burst(ev,snap[0],live.FRAME,(live.PLAYER,),duration=1,limit=1)
+        self.assertFalse(any(k==air.BURST for k,n in ev.records))
+        self.assertEqual(len(ev.aircraft),8)
+
+    def test_dense_screen_keeps_foes_nearby_target_and_all_player_planes(self):
+        self.manual_flight()
+        sim = self.sim
+        snap,ev = self.capture()
+        sim.change(live.FRAME,0,151)
+        for i in range(100):
+            p = 0xe0000+i*2048
+            data = test_live.record(1056,{0:live.BUILDING,16:i+200,108:900,436:0x30000,
+                                          136:(65+i)*256,140:28*256})
+            ev.objects[p] = f'NAFLAK#{i+200}'
+            ev.records[p,1056] = sim.data[p] = data
+        # The original ship has a lock but is distant. Always retain it.
+        air.burst(ev,snap[0],live.FRAME,(live.PLAYER,),duration=1,limit=1)
+        row = trace.Frame(0,150,0,0,ev.records)
+        primary,extra = air.scans(row,ev)
+        self.assertGreater(len(primary.tracks),air.MAX_OBJECTS)
+        self.assertLessEqual(len(extra.tracks),air.MAX_OBJECTS)
+        self.assertEqual(sum(bool(t.group) for t in extra.tracks),8)
+        observed = {t.name.split('#')[0] for t in extra.tracks}
+        self.assertEqual(observed,{'BEAG','AEGIS','NANRCT','NAFLAK'})
+        self.assertNotIn('NAFLAK#299',{t.name for t in extra.tracks})
+        events = []
+        summary = flight_report.Analysis(None,events.append)
+        summary.consume(primary)
+        summary.consume(extra,'加采')
+        after = tuple(t._replace(hp=700) if t.name=='NAFLAK#299' else t for t in primary.tracks)
+        summary.consume(air.Scan(155,0,after))
+        self.assertIn('150–155  NAFLAK#299 生命 900→700',events)
+        for missing in ('BEAG','NANRCT'):
+            subset = [t for t in extra.tracks if not t.name.startswith(missing+'#')]
+            raw = json.dumps([[151,0,subset]]).encode()
+            row.records = {(air.BURST,len(raw)):raw}
+            with self.assertRaisesRegex(ValueError,'成员'):
+                list(air.scans(row,ev))
+        previous = air.focus(ev)
+        ev.aircraft.clear()
+        sim.change(live.FRAME,0,160)
+        ev.records = {k:v for k,v in ev.records.items() if k[0]!=air.BURST}
+        air.burst(ev,155,live.FRAME,(live.PLAYER,),duration=1,limit=1,
+                  follow=True,previous_focus=previous)
+        _,late = air.scans(trace.Frame(0,155,0,0,ev.records),ev)
+        self.assertTrue(any(t.name.startswith('NANRCT#') for t in late.tracks))
+        self.assertFalse(any(t.group for t in late.tracks))
+
     def test_eight_and_surviving_last_member(self):
         _,detail = self.capture()
         self.assertFalse(detail.errors)

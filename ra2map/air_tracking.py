@@ -9,7 +9,7 @@ import struct
 import time
 from typing import NamedTuple
 
-from .live_details import number
+from .live_details import airborne, number
 
 # Separate from diagnostic address zero and the reader's valid addresses (>= 65536).
 BURST = 1
@@ -17,6 +17,7 @@ AA = {'NAFLAK','NASAM','AEGIS','HTK','APOC','FV'}
 WATCH = AA | {'NANRCT','GTGCAN'}
 MAX_OBJECTS = 64
 SKIP_BURST = '空袭加采超出对象上限，保留常规采样'
+PLAYER_FLIGHT = '玩家无队'
 
 
 class Track(NamedTuple):
@@ -48,13 +49,19 @@ def names(detail):
     return labels
 
 
+def flight_group(detail, data):
+    key = number(data,1220)
+    if not key:
+        return PLAYER_FLIGHT
+    code,_ = detail.flight_teams[key]
+    return f'{code}/{key:X}'
+
+
 def selected(detail, labels):
     """Never follow an arbitrary target pointer. Use already identified objects."""
     targets = {number(data,552) for data in detail.aircraft.values()}
     for addr,data in detail.aircraft.items():
-        key = number(data,1220)
-        code,_ = detail.flight_teams[key]
-        yield addr,data,f'{code}/{key:X}'
+        yield addr,data,flight_group(detail,data)
     for addr in detail.objects:
         if addr in targets or labels[addr].split('#')[0] in WATCH:
             data = detail.records.get((addr,1056)) or detail.records.get((addr,1456))
@@ -89,11 +96,37 @@ def locks(detail):
 
 
 def needs_burst(detail):
-    return len(detail.aircraft)>1 or bool(detail.aircraft and
-           any(size>1 for _,size in detail.flight_teams.values()))
+    return (len(detail.aircraft)>1 or any(not number(p,1220) for p in detail.aircraft.values())
+            or bool(detail.aircraft and any(size>1 for _,size in detail.flight_teams.values())))
 
 
-def burst(detail, frame, frame_key, guards, *, limit=8, duration=.012, follow=False):
+def focus(detail):
+    """Retain positions and target identities only, never pointers from a past sample."""
+    points = tuple(struct.unpack_from('<ii',p,136) for p in detail.aircraft.values())
+    targets = {detail.objects.get(number(p,552),'').partition('(')[0] for p in detail.aircraft.values()}
+    return points,targets
+
+
+def local_screen(detail, items, labels, previous_focus):
+    """Keep the full frame intact. Limit only rereads of dense air defenses."""
+    points,targets = focus(detail) if detail.aircraft else previous_focus
+    keep = set()
+    ranked = []
+    for addr,data,group in items:
+        if group or labels[addr] in targets:
+            keep.add(addr)
+        elif labels[addr].partition('#')[0] in AA:
+            x,y = struct.unpack_from('<ii',data,136)
+            distance = min(((x-a)**2+(y-b)**2 for a,b in points),default=float('inf'))
+            locked = number(data,552) in detail.aircraft
+            if locked or distance<=(16*256)**2:
+                ranked.append((not locked,distance,addr))
+    keep.update(addr for _,_,addr in sorted(ranked)[:max(0,MAX_OBJECTS-len(keep))])
+    return [item for item in items if item[0] in keep]
+
+
+def burst(detail, frame, frame_key, guards, *, limit=8, duration=.012, follow=False,
+          previous_focus=((),())):
     """Refresh only the confirmed formation and its local screen. Never busy-wait.
 
     A stale or changed object ends the burst, without dropping the full frame.
@@ -104,6 +137,8 @@ def burst(detail, frame, frame_key, guards, *, limit=8, duration=.012, follow=Fa
     read = detail.source
     labels = names(detail)
     items = list(selected(detail,labels))
+    if len(items)>MAX_OBJECTS:
+        items = local_screen(detail,items,labels,previous_focus)
     if not items:
         return
     if len(items)>MAX_OBJECTS:
@@ -125,7 +160,11 @@ def burst(detail, frame, frame_key, guards, *, limit=8, duration=.012, follow=Fa
         for addr,base,group in items:
             data = read(addr,len(base))
             offsets = (0,16,436)
-            if group:
+            if group==PLAYER_FLIGHT:
+                if not airborne(data):
+                    break
+                offsets += (1220,1452)
+            elif group:
                 offsets += (1220,1224) if len(base)==1228 else (1220,)
             if any(number(data,i)!=number(base,i) for i in offsets):
                 break
@@ -164,8 +203,13 @@ def scans(row, detail):
                             t.ammo_hint not in (None,0,1) or
                             not all(isinstance(n,int) for n in (t.hp,t.x,t.y,t.height))):
                         raise ValueError('空袭加采字段异常')
-                if ([(t.name,t.group) for t in tracks] !=
-                        [(t.name,t.group) for t in primary.tracks]):
+                expected = primary.tracks
+                if len(expected)>MAX_OBJECTS:
+                    # Dense screens always keep all aircraft and their identified targets.
+                    present = {t.name for t in tracks}
+                    present.update(t.target for t in expected if t.group)
+                    expected = [t for t in expected if t.group or t.name in present]
+                if [(t.name,t.group) for t in tracks] != [(t.name,t.group) for t in expected]:
                     raise ValueError('空袭加采成员与常规样本不符')
                 yield Scan(start,span,tracks,primary.partial)
                 last = start+span
