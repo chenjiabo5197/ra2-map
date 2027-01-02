@@ -106,6 +106,24 @@ class LiveTest(unittest.TestCase):
                          lines.append,minimum=20)
             self.assertIn('1–21  50.00  4.0  1.0  0.0  0',lines)
 
+    def test_post_report_counts_a_staged_patrol_once_and_ignores_invalid_loops(self):
+        rules = {
+            'west':'HTNK×4 脚本 S [3,89→5,130→3,77→5,2→3,78→5,2→6,3]',
+            'trial':'HTNK×4 脚本 T [3,24→5,130→3,25→5,2→3,26→5,2→6,3]',
+            'single':'HTNK×4 脚本 S [3,89→5,130→3,77→5,2→6,3]',
+            'restart':'HTNK×4 脚本 S [3,89→5,130→3,77→5,2→3,78→5,2→6,1]',
+            'attack':'HTNK×4 脚本 S [3,89→0,1→3,77→5,2→3,78→5,2→6,3]',
+        }
+        row = trace.Frame(0,1,0,0,{(d.INFANTRY,20):record(20,{}),
+            (1,1456):record(1456,{16:7,108:400,136:512,140:512,436:100,1220:88})})
+        detail = SimpleNamespace(teams={k:(100,code) for k,code in enumerate(rules,88)},
+                                 objects={1:'HTNK#7'},rules=rules)
+        sides = [SimpleNamespace(owner=100,vehicles={'HTNK':1})]
+        _,guards,_,patrols,members = posts.assignments(row,sides,detail)
+        self.assertEqual(guards,0)
+        self.assertEqual(patrols,{'west':1,'trial':1})
+        self.assertEqual(members,{'west':{(100,7)}})
+
     def test_post_report_distinguishes_replacements_from_concurrent_members(self):
         def sample(frame,ids,missing=False):
             records = {(d.INFANTRY,20):record(20,{})}

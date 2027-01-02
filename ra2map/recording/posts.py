@@ -7,6 +7,13 @@ from .. import live
 from ..live_details import INFANTRY, number, vector
 
 
+def is_patrol(rule):
+    # Jump lines count from one. A single staging move and hold are outside the loop.
+    circuit = r'(?:3,\d+→5,2→){2,}'
+    return bool(re.search(r'\[' + circuit + r'6,1\]$', rule) or
+                re.search(r'\[3,\d+→5,[1-9]\d*→' + circuit + r'6,3\]$', rule))
+
+
 def assignments(row, sides, detail):
     """Match observed scripts, not a TeamType number from a particular export."""
     owners = {s.owner for s in sides}
@@ -20,7 +27,7 @@ def assignments(row, sides, detail):
         match = re.fullmatch(r'E2×4 FLAKT×2 脚本 \S+ \[3,(\d+)→5,2→6,1\]',rule)
         if match:
             posts[ref] = (owner,int(match[1]),'@0 ' in text)
-        elif re.search(r'\[(?:3,\d+→5,2→){2,}6,1\]$',rule):
+        elif is_patrol(rule):
             patrols[code] += 1
         else:
             continue

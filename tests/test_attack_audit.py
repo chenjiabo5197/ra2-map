@@ -28,6 +28,29 @@ ARMOR = audit.Order('Armor', 'Arabs', '进攻', 60, 360, ('5,HTNK',), ('0,1',), 
 
 
 class TimingTest(unittest.TestCase):
+    def test_replay_compares_entry_bytes_even_for_the_same_variant(self):
+        from missions.analysis.sorties import report_reference
+        from ra2map.publication import digest
+        from ra2map.recording.identity import save_metadata
+
+        with TemporaryDirectory() as folder:
+            spec = replace(lookup(1,'rich-defense'),out=Path(folder))
+            path = spec.out/spec.filename
+            log = spec.out/'old.r2log'
+            path.write_bytes(b'first edition')
+            def check():
+                with redirect_stdout(StringIO()) as buf:
+                    self.assertEqual(report_reference(log,spec),path)
+                return buf.getvalue()
+            self.assertIn('未记录入口哈希',check())
+            old = digest(path)
+            save_metadata(log,dict(schema=1,entry=dict(variant=spec.key,sha256=old)),{})
+            self.assertIn('入口与参考图一致',check())
+            path.write_bytes(b'same scripts, different waypoints')
+            message = check()
+            for expected in ('哈希不同',old,digest(path),'巡逻往返','不能据此验收'):
+                self.assertIn(expected,message)
+
     def test_sentry_shortfall_and_patrol_use_a_single_sample_and_vehicle(self):
         from missions.analysis.sorties import Tracker
         name = 'Lab sentries 2'

@@ -113,8 +113,10 @@ class RaidFlights:
         self.locks = set()
         self.last = {}
         self.missing = 0
+        self.last_valid = None
 
     def observe(self,frame,launchers,air):
+        self.last_valid = frame
         for key,point,hp,locked in air:
             if key not in self.seen:
                 self.seen.add(key)
@@ -150,9 +152,11 @@ class RaidFlights:
         print('袭电时疑似 V3 弹体，仅按首见位置关联，缺飞机组',self.missing)
         for target in dict.fromkeys(self.targets.values()):
             keys = {key for key,t in self.targets.items() if t==target}
-            finished = {key for key in keys if self.last[key]<end}
+            # Only a later complete aircraft sample can establish disappearance.
+            finished = {key for key in keys if self.last[key]<self.last_valid}
+            airborne_at_end = {key for key in keys if self.last[key]==end}
             print(target,'末帧前消失',len(finished),'其中防空车选中过',len(finished & self.locks),
-                  '末帧仍在空中',len(keys-finished))
+                  '末帧仍在空中',len(airborne_at_end),'末帧缺读未决',len(keys-finished-airborne_at_end))
 
 
 class Contacts:
@@ -166,6 +170,7 @@ class Contacts:
         self.assembled_team = None
         self.escort = {}
         self.locks = {}
+        self.shared_targets = {}
         self.steps = {}
 
     def observe(self,frame,groups,mark):
@@ -178,10 +183,18 @@ class Contacts:
             launchers = [pos for unit,_,pos,hp,_ in crew if unit=='V3' and 0<hp<0x80000000]
             tanks = [pos for unit,_,pos,hp,_ in crew if unit=='HTNK' and 0<hp<0x80000000]
             siege = name in ('V3 siege','Counter raid 1')
-            if mark and siege and self.assembled is None and len(launchers)==len(tanks)==2:
-                if all(dist(pos,mark)<=3 for pos in launchers+tanks):
+            if siege and len(crew)==4 and len(launchers)==len(tanks)==2:
+                if mark and self.assembled is None and all(dist(pos,mark)<=3 for pos in launchers+tanks):
                     self.assembled = frame
                     self.assembled_team = team
+                # Per-type first locks can include different vehicles and different frames.
+                ids = {uid for _,uid,_,_,_ in crew}
+                target = crew[0][4]
+                target_id = (target or '').partition('#')[2]
+                if (len(ids)==4 and 0 not in ids and target_id.isdigit() and int(target_id)>0
+                        and not target.startswith('?')
+                        and all(label==target for _,_,_,_,label in crew)):
+                    self.shared_targets.setdefault((team,target),frame)
             for kind,uid,pos,hp,target in crew:
                 key = team,kind,uid
                 if target and kind in ('V3','HTNK') and name in ('V3 siege','Counter raid 1'):
@@ -325,7 +338,9 @@ def replay(path,case=None):
     if crossing:
         crossing.report()
     print('混编队犀牛首伤帧和最近同队 V3 距离',contacts.cover)
-    print('混编队首次选中各目标',[(f,*pair) for pair,f in contacts.locks.items()])
+    print('混编队按车型首次选中各目标',[(f,*pair) for pair,f in contacts.locks.items()])
+    print('同队两犀牛与两辆 V3 首次同时指向各目标（帧、队名、队伍首见帧、目标）',
+          [(frame,*team,target) for (team,target),frame in contacts.shared_targets.items()] or '未见')
     print('盟军建筑首次掉血帧、末次掉血帧、最低生命',damage.drops)
     if flights:
         flights.report(last)

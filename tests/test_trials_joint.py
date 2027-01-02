@@ -1,5 +1,8 @@
 """Read the paired exercises back as the engine will receive them."""
 
+from contextlib import redirect_stdout
+from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from missions.analysis.joint import Contacts, FleetEntries, RaidFlights, ShoreBattle
@@ -180,6 +183,41 @@ class JointTrials(TrialTestCase):
         self.assertEqual(flights.targets,{(2,11):'GAPOWR#8',(2,15):'GAPOWR#9'})
         self.assertEqual(flights.locks,{(2,11)})
         self.assertEqual(flights.last,{(2,11):20,(2,15):20})
+
+    def test_missing_final_aircraft_sample_cannot_prove_disappearance(self):
+        flights = RaidFlights()
+        launcher = [(2,(59,67),'GAPOWR#8')]
+        a = ((2,11),(59,67),50,True)
+        b = ((2,12),(59,67),50,False)
+        flights.observe(10,launcher,[a,b])
+        flights.observe(20,launcher,[b])
+        flights.sample(SimpleNamespace(frame=30,records={}),None,1,[])
+        def check(end,counts):
+            with redirect_stdout(StringIO()) as buf:
+                flights.report(end)
+            self.assertIn(counts,buf.getvalue())
+        check(30,'末帧前消失 1 其中防空车选中过 1 末帧仍在空中 0 末帧缺读未决 1')
+        flights.observe(40,launcher,[b])
+        check(40,'末帧前消失 1 其中防空车选中过 1 末帧仍在空中 1 末帧缺读未决 0')
+        flights.observe(50,launcher,[])
+        check(50,'末帧前消失 2 其中防空车选中过 1 末帧仍在空中 0 末帧缺读未决 0')
+
+    def test_four_live_vehicles_must_lock_one_identified_target_in_the_same_sample(self):
+        contacts = Contacts()
+        team = ('Counter raid 1',466)
+        other = ('Counter raid 1',500)
+        target = 'GAPILL#1019309'
+        crew = [(kind,i,(1,1),200,target) for i,kind in enumerate(('HTNK','HTNK','V3','V3'),1)]
+        for frame,last in enumerate([('V3',4,(1,1),200,'GAPILL#1019310'),
+                                     ('V3',4,(1,1),200,None),('V3',4,(1,1),0,target),crew[2]],1):
+            contacts.observe(frame,[(team,'1',crew[:3]+[last])],None)
+        contacts.observe(10,[(team,'1',crew[:2]),(other,'1',crew[2:])],None)
+        self.assertFalse(contacts.shared_targets)
+        self.assertEqual(contacts.locks['HTNK',target],1)
+        self.assertEqual(contacts.locks['V3',target],1)
+        contacts.observe(3693,[(team,'1',crew)],None)
+        contacts.observe(3700,[(team,'1',crew),(other,'1',crew)],None)
+        self.assertEqual(contacts.shared_targets,{(team,target):3693,(other,target):3700})
 
     def test_contact_requires_same_crew_and_adjacent_observations(self):
         events = Contacts()

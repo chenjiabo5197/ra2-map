@@ -26,7 +26,6 @@ def main():
     entry = read_metadata(args.log).get('entry') or {}
     hint = entry.get('variant') if isinstance(entry,dict) else None
     variant = args.variant or (hint if hint in coordinated_keys() else 'rich-assault')
-    print(f'参考版本 {variant}。入口信息不能确认读档版本，继续核对回放中的实际定义。')
     report(args.log,lookup(1,variant),args.radius,after=args.after,responses=args.responses,air_shifts=args.air_shifts)
 
 

@@ -8,6 +8,8 @@ from statistics import median
 from ra2map import live, live_report
 from ra2map.live_details import number, vector
 from ra2map.maplib import Map
+from ra2map.publication import digest
+from ra2map.recording.identity import read_metadata
 from ra2map.terrain import xy
 from missions.settings import RED
 from missions.validators.common import require, sections
@@ -485,8 +487,26 @@ def report_responses(sorties, lines):
                   '其中同车',len({f for f,_ in a&b}),'首次同车',min(a&b,default=None))
 
 
+def report_reference(path, spec):
+    """Compare the recorded disk entry without assuming it identifies a loaded save."""
+    reference = spec.out/spec.filename
+    entry = read_metadata(path).get('entry')
+    recorded = entry.get('sha256') if isinstance(entry,dict) else None
+    current = digest(reference)
+    print(f'参考版本 {spec.key}，参考图 SHA-256 {current}')
+    if recorded == current:
+        print('记录的入口与参考图一致，仍需核对读档版本和回放中的实际定义。')
+    else:
+        if recorded:
+            print(f'警告：记录的入口与参考图哈希不同。入口 SHA-256 {recorded}')
+        else:
+            print('未记录入口哈希，无法确认参考图与当局一致。')
+        print('继续核对编制和脚本。驻军原位、巡逻往返、集合、抵近和地空重合按参考图计算，不能据此验收当局。')
+    return reference
+
+
 def report(path, spec, radius=8, *, after=None, responses=False, air_shifts=()):
-    m = Map(spec.out/spec.filename)
+    m = Map(report_reference(path,spec))
     lines = response_lines(spec.cls) if responses else {}
     assembly = assembly_points(m,spec.cls)
     tracker = None
