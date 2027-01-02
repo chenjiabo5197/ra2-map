@@ -55,9 +55,9 @@ def weapon(n, model):
     return model.sam_delay,55,75
 
 
-def windows(path, batteries, model):
-    """Continuous contact windows in frames relative to release, across turns."""
-    elapsed = 6-sum(map(dist,path,path[1:]))
+def contact_segments(path, batteries, release):
+    """Distances along the flight path inside each AA circle, ending at release."""
+    elapsed = release-sum(map(dist,path,path[1:]))
     if elapsed >= 0:
         raise ValueError('flight starts within release range')
     legs = []
@@ -83,7 +83,13 @@ def windows(path, batteries, model):
             else:
                 hits.append((enter,leave))
         for enter,leave in hits:
-            yield p,n,ceil(enter/model.speed),min(-1,floor(leave/model.speed))
+            yield p,n,enter,leave
+
+
+def windows(path, batteries, model):
+    """Eagle contact windows in frames relative to release, across turns."""
+    for p,n,enter,leave in contact_segments(path,batteries,6):
+        yield p,n,ceil(enter/model.speed),min(-1,floor(leave/model.speed))
 
 
 def through(contacts, count, model=AirModel(), lost=()):

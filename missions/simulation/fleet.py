@@ -243,7 +243,8 @@ def response_report(m,cls):
         print(label,'accessible cruisers / target-cell pairs',len(shots),sum(map(len,shots.values())))
 
     scenarios = {'intact':(set(),set())}
-    scorpions = screen.guards['HYD']
+    # Removing the two bay fleets must not also sink the ships in isolated lakes.
+    scorpions = screen.guards['HYD'].difference(*screen.lakes)
     if scorpions:
         scenarios['both bays, accessible Aegis lost'] = set(approaches),set()
         scenarios['both bays, outer Aegis lost'] = screen.outer,set()

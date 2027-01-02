@@ -14,7 +14,7 @@ from .timing import overlaps, resolve_trips
 
 # 015350: report_formation with --after 0. Median assembly and travel frames.
 # Launchers use their first 15-cell approach. Armor uses 8 cells, excluding
-# flak tracks even when they lead. The mixed siege teams have no live sample yet.
+# flak tracks even when they lead. This historical reference predates mixed siege teams.
 LAG = {
     'West armor':79+1311, 'East armor':76+1272,
     'West escort':71.5+1411, 'East escort':75+1275,
@@ -97,6 +97,10 @@ def main():
     m,_,_ = verify_published(spec)
     plans = list(scenarios(m,spec.cls))
     print('按请求依次新造，忽略招募、队伍上限、优先级、阻塞和途中损失。时差小不代表命中。')
+    if spec.cls.flank_assembly:
+        print('集合版沿用旧局行军时间，未计路点等候。北岭参照仅取常规队，不含额外磁能支援。')
+    elif any(o.gather_before_attack for o in spec.cls.production.assaults):
+        print('集合版沿用旧局行军时间，未计脚本 53 的等待。北岭参照仅取常规队，不含额外磁能支援。')
     print(f'{len(plans)} 组已知请求中同厂同刻的订单',sorted({x for plan in plans for x in overlaps(plan)}) or '无')
     print('工况  排期  参照  样本  绝对时差中位帧  相差不超过 300 / 450 / 600 帧')
     for label,options in (('双厂成对',{}),('V3串行',dict(paired=False)),

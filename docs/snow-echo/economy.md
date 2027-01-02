@@ -19,12 +19,12 @@
 
 **历史对照。** [失厂后复用旧艇](../experiments/naval-recovery.md#yardclear-记录)中，缺船厂且有空编混编队时仍能造齐三辆新犀牛。反向的[缺重工仍请求登陆](../experiments/naval-recovery.md#landcut-记录)中舰队停产，[取消后续登陆](../experiments/naval-recovery.md#landonce-记录)或[下单前检查重工](../experiments/naval-recovery.md#landcheck-记录)均见新舰出港。支持优先处理同一方无厂可造的需求。不能把缺厂或空队单独当成充分条件。
 
-**已生成并读回，实机待验。** `python -m missions.build 1 --variant rich-sector-once`，加 `--verify` 读回。输出 `新关卡/南湾防线-区域防守版-单批造舰/`，地图 `dd72cba9839a`。保留原图 `rich-sector` 作为日志基线。[逐段回归](../../tests/test_bay_fleet.py)限定以下两处变化，另改文件头的版本名。
+**单批造舰对照版只做离线校验。** `python -m missions.build 1 --variant rich-sector-once`，加 `--verify` 读回。输出 `新关卡/南湾防线-区域防守版-单批造舰/`，地图 `dd72cba9839a`。保留原图 `rich-sector` 作为日志基线。[逐段回归](../../tests/test_bay_fleet.py)限定以下两处变化，另改文件头的版本名。
 
 - 两条受袭警报在事件 44 后增加 [事件 32](https://www.modenc2.markjfox.net/Events/RA2YR)，由接单方检查本方苏军船厂。按[原版建筑表](https://github.com/coltlv1994/RulesChanged/blob/72a4fea47cbf353950c5ef103771c4c6d9fb4ce1/RulesChangedWPFNET/Examples/rules.ini#L879-L951)从零计数，`NAYARD` 为 61，区别于盟军船厂 23 和苏军重工 14。未验证无厂时受击、重建后是否补发。
 - 两支海湾巡逻队改为 [`Reinforce=no`](https://modenc.renegadeprojects.com/Reinforce)。保留动作 4、`Autocreate=yes`、真实船厂首批生产、两海蝎一潜艇、三点往返。代价是船厂健在时也不自动补战损。海军仍能出动，陆上补防、越线反扑、工厂重建、资金、油井归属与进攻时钟均沿用原图。下单后未满编就被拆厂的订单没有撤销机制，仍有风险。
 
-[通用试验场 yardpatrol](../experiments/naval-recovery.md#yardpatrol-记录) 已验证先成队、后失厂、再战损的情况下仍能造车。大图正常游玩时再核对跨盟友报警、缺员后的造车和迎击反扑。
+[通用试验场 yardpatrol](../experiments/naval-recovery.md#yardpatrol-记录) 已验证先成队、后失厂、再战损的情况下仍能造车。[海空联防版](playtests.md#船厂与双重工)已见跨盟友报警，两湾巡逻队均先于最后失厂消失，此后两岸累计新开工 301 辆。西岸迎击与东岸反扑也已满编。
 
 ## 长局资金
 

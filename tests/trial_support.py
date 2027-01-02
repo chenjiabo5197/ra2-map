@@ -17,11 +17,11 @@ class TrialTestCase(unittest.TestCase):
     front_cases = ('bridgesentry','bridgefront')
     loss_cases = ('bridgeloss','bridgestay','bridgerelief','bridgeshared','bridgepriority','bridgelock',
                   'bridgefirst','bridgeequal')
-    bridge_cases = ('flank','flankloop','flankguard','flankrelay','flankearly','bridgewatch',
+    bridge_cases = ('flank','flankloop','flankguard','flankrelay','flankearly','flankrelief','flankrally','bridgewatch',
                     *loss_cases,*front_cases,*feint_cases)
     factory_cases = ('rebuild','powercombo','tempo','tempo40','trio','six','mixed','mixed6','heavy6','dual6','split4',
                      'rhino4','rhino4open','rhino5','split5','split5guard',
-                     'v3','v3pair','v3strict','v3escort','v3follow',
+                     'v3','v3pair','v3strict','v3escort','v3follow','v3gather',
                      'branch2','branch2open','branch2split','branch2siege','branch2guard','branch2hold','branch2escort',
                      'kirov','kirovwp','kirovopen','kirovdirect','kirovloop','kirov3','kirov3loop','kirovlab',
                      'shared','sharedguard','splitair','airclock','bridgepost')

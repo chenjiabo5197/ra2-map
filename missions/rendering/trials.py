@@ -16,6 +16,7 @@ from missions.experiments.air import (
 from missions.experiments.mines import MINE_RAIDS
 from missions.experiments.naval import CONSTRUCTION_YARD, SHIP_ORDERS, SHIPYARD
 from missions.experiments.bridge import FLANK_CASES, BRIDGE_FEINT_CASES
+from missions.experiments.joint import RELIEF_CASES, SPREAD_CASES
 from missions.experiments.garrison import (
     BASE_ARMOR, BRIDGE_POST_CASES, BRIDGE_SENTRY_CASES, FORT_CASES, FORT_TURNS, NORMAL_GUARD_CASES,
 )
@@ -36,7 +37,7 @@ class _TrialSheet:
         self.recovery = cls.case=='recovery'
         self.shipyard = cls.case in SHIP_ORDERS
         self.mine_raid_trial = cls.case in MINE_RAIDS
-        self.flank = cls.case in FLANK_CASES
+        self.flank = cls.case in FLANK_CASES or cls.case in RELIEF_CASES
         self.bridge_sentry = cls.case in BRIDGE_SENTRY_CASES
         self.bridge_post = cls.case in BRIDGE_POST_CASES
         self.base_defense = cls.case in BASE_ARMOR
@@ -54,7 +55,7 @@ class _TrialSheet:
         self.power_loss = REACTOR in cls.defense_loss_times
         self.watch_factory = (FACTORY in cls.defense_loss_times or bool(cls.mine_posts) or self.base_defense
                               or self.kirov or self.ground or self.tempo or self.group is not None
-                              or cls.case=='yardpatrol')
+                              or cls.case in ('yardpatrol','jointpush'))
         self.mark_miners = self.recovery or cls.scripted_miners or cls.case in ('staggered','manual')
         self.factory_trial = bool(cls.production.assaults) or self.mark_miners or self.mine_raid_trial
         self.show_equipment = self.factory_trial or self.power_loss or self.base_defense or self.airguard
@@ -107,6 +108,18 @@ class _TrialSheet:
 
     def north_bank(self):
         m, cls, draw = self.m, self.trial, self.draw
+        if cls.case=='jointpush':
+            for owner,origin in self.factories:
+                x,y = self.pos(center(origin,'NAWEAP'))
+                draw.ellipse((x-20,y-20,x+20,y+20),outline=INK,width=5)
+                draw.ellipse((x-19,y-19,x+19,y+19),outline=GOLD,width=3)
+            for u,v,label,bg in ((22,8,'红方 · 三重工',self.red),(14,23,'橙方 · 双重工','#a95005')):
+                self.tag(*self.pos(xy(u,v,m.w)),label,bg)
+            x,y = self.pos(m.wp[24])
+            draw.ellipse((x-7,y-7,x+7,y+7),fill=GOLD,outline=INK,width=2)
+            draw.line((x+7,y-3,x+40,y-30,x+78,y-30),INK,2)
+            self.tag(x+105,y-30,'攻坚集合点','#875616')
+            return
         economy = cls.case=='economy'
         yard_cut = CONSTRUCTION_YARD in cls.defense_loss_times
         pads = {} if self.flank or self.bridge_sentry or self.bridge_post else PADS
@@ -181,6 +194,9 @@ class _TrialSheet:
         if not self.flank:
             return
         sources = {(RED+' House','NAHAND'):'红方兵营',(ORANGE+' House','NAWEAP'):'橙方重工'}
+        if cls.intercept_staging:
+            del sources[RED+' House','NAHAND']
+            sources[RED+' House','NAWEAP'] = '红方重工'
         if any(cls.command_for(o.lane)==RED for o in cls.production.assaults):
             sources[RED+' House','NAWEAP'] = '红方重工'
         for kind,owner,name,p,_ in m.objects:
@@ -202,6 +218,28 @@ class _TrialSheet:
         for key in sections(m)('CellTags'):
             x,y = self.pos(cell(key))
             draw.polygon(((x,y-6),(x+6,y),(x,y+6),(x-6,y)),outline=GOLD,width=2)
+        if cls.case in RELIEF_CASES:
+            r = 7 if cls.case in SPREAD_CASES else 13
+            for _,wp,force,_ in cls.reserve_orders():
+                if force[0][1] in ('CARRIER','DEST'):
+                    x,y = self.pos(m.wp[wp])
+                    draw.ellipse((x-r,y-r,x+r,y+r),outline=WHITE,width=2)
+            for wp,label,dy in ((11,'驱逐舰 × 3',-48),(12,'航母 × 2',48)):
+                x,y = self.pos(m.wp[wp])
+                self.tag(x,y+dy,label,self.blue)
+            x,y = self.pos(m.wp[30])
+            draw.ellipse((x-10,y-10,x+10,y+10),outline=GOLD,width=2)
+            self.tag(x-62,y,'岸防目标',self.red)
+            if cls.case=='jointcover':
+                for _,_,name,p,_ in m.objects:
+                    if name=='HYD':
+                        x,y = self.pos(p)
+                        draw.polygon(((x,y-9),(x+9,y),(x,y+9),(x-9,y)),fill='#e8a5ff',outline=INK,width=2)
+            for wp in (0,10,14,15):
+                x,y = self.pos(m.wp[wp])
+                draw.rectangle((x-5,y-5,x+5,y+5),fill=self.blue,outline=WHITE,width=1)
+            draw.line((x+4,y+5,x+23,y+30,x+52,y+30),self.blue,2)
+            self.tag(x+55,y+30,'光棱出发',self.blue)
 
     def garrison(self):
         m, cls, draw = self.m, self.trial, self.draw
@@ -254,7 +292,14 @@ class _TrialSheet:
             draw.rectangle((x-7,y-7,x+7,y+7),outline=GOLD,width=2)
             draw.line((x+8,y,x+51,y),self.red,2)
             self.tag(x+82,y,'普通警戒' if cls.case in NORMAL_GUARD_CASES else '常驻犀牛',self.red)
-            if cls.case=='bridgepair':
+            if cls.case=='flankrally':
+                x,y = self.pos(m.wp[cls.flank_assembly[1]])
+                draw.ellipse((x-9,y-9,x+9,y+9),outline=WHITE,width=4)
+                draw.ellipse((x-9,y-9,x+9,y+9),outline=self.blue,width=2)
+                draw.line((x+8,y,x+50,y-18,x+90,y-18),self.blue,2)
+                self.tag(x+118,y-18,'四车集合',self.blue)
+                turns = ()
+            elif cls.case=='bridgepair':
                 turns = ((1,'① 直冲北岸',-1,33),(24,'② 桥面折返',-1,-5),(3,'撤回南岸',1,-10))
             elif cls.case in BRIDGE_FEINT_CASES:
                 turns = ((24,'桥面折返',-1,-13),(3,'撤回南岸',1,-10))
@@ -346,8 +391,8 @@ class _TrialSheet:
             draw.line(diamond,GOLD,3)
             draw.line((x,y-18,x,y-39),self.blue,2)
             self.tag(x,y-50,'建议放实验室',self.blue)
-        elif cls.case in AIR_GROUND_CASES:
-            if cls.case in ('sharedguard','splitair'):
+        elif cls.case in AIR_GROUND_CASES or cls.case=='jointpush':
+            if cls.case in ('sharedguard','splitair','jointpush'):
                 marked = cls.bridge_guards
                 labels = ((20,32,-1,-32,'防空车后撤'),(30,30,1,-32,'灰熊守桥'))
             else:
@@ -429,7 +474,13 @@ class _TrialSheet:
             added.append('武装采矿车 × 1')
             if extra:
                 added.append('红方另加'+'、'.join(extra))
-        if self.fort:
+        if cls.case=='jointpush':
+            added = ['红方三座重工，负责飞艇和磁能坦克']
+        elif cls.case=='flankrally':
+            added = ['红方驻军 1 辆，重工分两队补防']
+        elif cls.case in RELIEF_CASES:
+            added = ['红方守桥，橙方反扑，两家各一座重工']
+        elif self.fort:
             added = ['双重工','兵营','雷达','矿厂','矿车 × 2','犀牛 × 5','碉堡','防空炮','磁暴线圈 × 2']
         elif self.airguard:
             added = [self.flak_label]
@@ -437,9 +488,13 @@ class _TrialSheet:
                 added.append('神盾 × 1')
         elif self.base_defense:
             added.extend(['矿车 × 2','犀牛 × 5'])
-        text(side,y0+119,'每家配置' if self.split else '苏军加装',17,self.muted)
+        text(side,y0+119,'分工' if cls.trial_end else '每家配置' if self.split else '苏军加装',17,self.muted)
         for i in range(2):
             names = '、'.join(added[5*i:5*i+5])
+            if i and cls.trial_end:
+                names = ('橙方两座重工，负责犀牛和 V3' if cls.case=='jointpush'
+                         else '橙方重工出两辆犀牛、两辆 V3' if cls.case=='flankrally'
+                         else '东侧守舰为 4 艘潜艇、2 艘驱逐舰、2 艘海蝎')
             text(side+84,y0+119+i*26,names or ('无' if i==0 else ''),17,GOLD,True)
         self.draw.line((side,y0+175,self.page.width-36,y0+175),fill=self.line)
         step = min(55,168//max(1,len(plan.steps)-1))
@@ -451,7 +506,8 @@ class _TrialSheet:
         note = {'base':'对照说明','rebuild':'从自毁开始计时','economy':'实测提示','recovery':'操作顺序 · 只需过桥一次',
                 'restock':'操作顺序 · 只看北岸重工和矿厂'}.get(cls.case,'何时结束' if self.tempo else '观察结果')
         if (self.group or self.kirov or self.ground or self.mine_raid_trial or self.base_defense
-                or self.flank or self.bridge_sentry or self.bridge_post or self.power_loss or self.shipyard or self.airguard):
+                or self.flank or self.bridge_sentry or self.bridge_post or self.power_loss or self.shipyard or self.airguard
+                or cls.trial_end):
             note = '全程旁观'
         if cls.case in ('kirovlab','airclock'):
             note = '只需建一座作战实验室'

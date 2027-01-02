@@ -15,6 +15,26 @@ from tests.trial_support import TrialTestCase
 
 
 class AssaultTrialTest(TrialTestCase):
+    def test_gather_before_attack_is_a_script_step_not_an_extra_trigger(self):
+        trial = configure('v3gather')
+        order, = trial.production.assaults
+        with self.assertRaisesRegex(ValueError,'subsequent attack'):
+            replace(order,target=None)
+        m,_,_ = checked_generate(self.path,trial)
+        sec = sections(m)
+        key, = sec('TeamTypes').values()
+        team = sec(key)
+        self.assertEqual((team['OnlyTargetHouseEnemy'],team['Priority'],team['Max']),('no','6','1'))
+        force = sec(team['TaskForce'])
+        self.assertEqual([v for i,v in force.items() if i.isdigit()],['2,V3','2,HTNK'])
+        script = team['Script']
+        self.assertEqual([v for i,v in sec(script).items() if i.isdigit()],['53,0','0,7','0,1'])
+        _,_,_,actions,_,_ = trigger_tables(sec)
+        self.assertEqual([a[0] for ops in actions.values() for a in ops if a[0] in ('4','7','53','80')],['4'])
+        with patch.dict(m.sec,{script:m.sec[script].replace('0=53,0','0=54,0')}):
+            with self.assertRaisesRegex(ValueError,'bad production attack target'):
+                trial.validator(m,LAB)
+
     def test_branch2siege_keeps_both_branches_and_adds_one_regular_orange_loop(self):
         self.check_orange_loop('branch2split','branch2siege','Orange siege',105,6,'no',['2,V3'])
 

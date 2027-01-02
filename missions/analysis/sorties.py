@@ -1,4 +1,5 @@
 """从南湾 .r2log 逐队核对造齐、选敌和抵近入口。只读回放和参考图。"""
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from math import dist
@@ -32,12 +33,21 @@ class Sortie:
     engagements: dict = field(default_factory=dict)
     armor_near: set = field(default_factory=set)
     launcher_entry: int | None = None
+    rhino_entry: int | None = None
+    air_hit: int | None = None
+    air_last: int | None = None
+    air_drops: set = field(default_factory=set)
     nearby_armor: tuple = ()
     formed: tuple = ()
     best_crew: Counter | None = None
     missing: Counter = field(default_factory=Counter)
     visits: dict = field(default_factory=dict)
     circuit: tuple = ()
+    prism_targets: set = field(default_factory=set)
+    first_prism_lock: int | None = None
+    assembled: int | None = None
+    released: int | None = None
+    first_hits: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -138,23 +148,57 @@ def members(row, detail, player, owners, on_map, observations=None, positions=No
 
 
 def post_routes(m, cls):
-    """Only multi-stop land guards. End at the initial station to check a return trip."""
-    return {g.name:tuple(m.wp[i] for i in (g.destination,*g.via,g.destination))
-            for g in cls.production.guards if g.factory=='NAWEAP' and g.via}
+    """The optional staging post is not part of the repeating circuit."""
+    stops = {g.name:(g.destination,*g.via) for g in cls.production.guards
+             if g.factory=='NAWEAP' and g.via}
+    stops.update({f'Intercept {line}':route for line,route in cls.intercept_routes.items()})
+    stops.update({f'Perimeter patrol {line}':p.route for line,p in cls.perimeter_patrols.items()
+                  if p.force[0][1]!='DOG' and len(p.route)>1})
+    return {name:tuple(m.wp[i] for i in (*route,route[0])) for name,route in stops.items()}
+
+
+def at_post(pos,stop,route):
+    """With nearby stops, one stationary tank must never complete a circuit."""
+    distance = dist(pos,stop)
+    return distance<=2 and all(distance<dist(pos,q) for q in route if q!=stop)
+
+
+def assembly_points(m,cls):
+    if not cls.flank_assembly:
+        return {}
+    points = {o.name:o.via[0] for o in cls.production.assaults if o.name in ('West siege','East siege')}
+    points.update({f'Counter raid {line}':wp for line,wp in cls.flank_assembly.items()})
+    return {name:tuple(x+.5 for x in m.wp[wp]) for name,wp in points.items()}
+
+
+def observe_assembly(s,frame,center,step,crew,complete):
+    """Use actual XY positions, not a script transition as proof of arrival."""
+    if complete and s.assembled is None and all(hp>0 and dist(pt,center)<=3 for _,_,pt,hp in crew):
+        s.assembled = frame
+    if step is not None and step>=1 and s.released is None:
+        s.released = frame
+    launchers = [pt for kind,_,pt,hp in crew if kind=='V3' and hp>0]
+    for kind,uid,pt,hp in crew:
+        prev = s.contacts.get(uid)
+        if kind=='HTNK' and prev and 0<hp<prev.previous_hp and uid not in s.first_hits:
+            nearest = min((round(dist(pt,v),1) for v in launchers),default=None)
+            s.first_hits[uid] = frame,nearest
 
 
 class Tracker:
-    def __init__(self, expected, gate, radius, *, defenses=(), routes=None):
+    def __init__(self, expected, gate, radius, *, defenses=(), routes=None, assembly=None):
         self.expected = expected
         self.gate = gate
         self.radius = radius
         self.defenses = defenses
         self.routes = routes or {}
+        self.assembly = assembly or {}
         self.active = {}
         self.sorties = []
         self.mismatches = 0
 
-    def observe(self, frame, teams, vehicles, *, partial=False, observations=None, positions=None):
+    def observe(self, frame, teams, vehicles, *, partial=False, observations=None, positions=None,
+                exact=None, steps=None):
         # One address can serve another team after disbanding. A missing
         # team list alone is not evidence of a disband.
         if not partial:
@@ -182,6 +226,10 @@ class Tracker:
                     owner = self.expected[code][1]
                     current.formed = tuple((owner,kind,obs[0]) for (kind,_,_),obs in
                                            zip(group,observations[address],strict=True))
+            if name in self.assembly and current.full is not None and observations is not None:
+                units = [(kind,uid,exact[uid],hp) for (kind,_,_),(uid,hp,_) in
+                         zip(group,observations[address],strict=True)]
+                observe_assembly(current,frame,self.assembly[name],steps.get(address),units,crew==force)
             for index,(kind,(x,y),target) in enumerate(group):
                 current.joined.setdefault(kind,frame)
                 if target and current.target is None:
@@ -198,6 +246,9 @@ class Tracker:
                 if current.full is not None and name not in self.defenses:
                     if kind in ('HTNK','TTNK','APOC'):
                         armor.append((address,(x,y)))
+                        if (kind=='HTNK' and name in ('West siege','East siege')
+                                and current.rhino_entry is None and dist((x,y),self.gate)<=15):
+                            current.rhino_entry = frame
                         if near:
                             current.armor_near.add(frame)
                     elif (kind=='V3' and name in ('West siege','East siege')
@@ -205,15 +256,27 @@ class Tracker:
                         launchers[address].append((x,y))
                 if observations is not None:
                     ident,hp,locked = observations[address][index]
+                    if name in self.defenses:
+                        if locked and current.first_prism_lock is None:
+                            current.first_prism_lock = frame
+                        if target and target.startswith('SREF#'):
+                            current.prism_targets.add((frame,target.partition('(')[0]))
                     route = self.routes.get(name)
                     if route and current.full is not None and not current.circuit:
                         # Do not splice together visits by different vehicles or instances.
                         visits = current.visits.setdefault(ident,[])
-                        if dist((x,y),route[len(visits)])<=2:
+                        if at_post((x,y),route[len(visits)],route):
                             visits.append(frame)
                             if len(visits)==len(route):
                                 current.circuit = ident,tuple(visits)
                     track = current.contacts.setdefault(ident,Contact(kind=kind))
+                    if name=='North air' and kind=='ZEP' and current.full is not None:
+                        current.air_last = frame
+                        if 0<hp<track.previous_hp:
+                            if current.air_hit is None:
+                                current.air_hit = frame
+                            if exact and ident in exact and dist(exact[ident],(self.gate[0]+.5,self.gate[1]+.5))<=15:
+                                current.air_drops.add(frame)
                     track.observe(target,hp,locked)
                     if near and track.near is None:
                         track.near = frame
@@ -233,7 +296,7 @@ def formation_lags(sorties, factory, deployed, after):
             continue
         siege = s.name in ('West siege','East siege')
         if not siege and s.name not in ('West armor','East armor','West escort','East escort',
-                                        'North heavy','North tesla'):
+                                        'North heavy','North tesla','North tesla support'):
             continue
         arrived = s.launcher_entry if siege else min(s.armor_near,default=None)
         departure = [deployed[k] for k in s.formed if k in deployed and deployed[k]<=s.full]
@@ -269,14 +332,41 @@ def report_support(sorties, after, radius):
           if s.full is not None and s.full>after and s.launcher_entry is None)) or '无')
     print('首次抵近有装甲在旁',sum(bool(s.nearby_armor) for s in launchers),'/',len(launchers),
           '其中有同队犀牛',sum('同队' in s.nearby_armor for s in launchers))
+    for name in ('West siege','East siege'):
+        gaps = [s.launcher_entry-s.rhino_entry for s in launchers
+                if s.name==name and s.rhino_entry is not None]
+        if gaps:
+            print(name,'同队首辆 V3 与首辆犀牛进 15 格帧差，正数为犀牛先到',
+                  len(gaps),'队，中位',median(gaps),'范围',min(gaps),max(gaps))
     print(f'北岭主力与两岸装甲同次进入 {radius} 格，按实际在圈采样，不能据此推断命中。')
     for s in sorties:
-        if s.name not in ('North heavy','North tesla') or min(s.armor_near,default=0)<=after:
+        if s.name not in ('North heavy','North tesla','North tesla support') or min(s.armor_near,default=0)<=after:
             continue
         peers = [f'{p.name}@{p.first}' for p in sorties
                  if p.name in ('West armor','East armor','West escort','East escort','West siege','East siege')
                  and not s.armor_near.isdisjoint(p.armor_near)]
         print(s.name,s.first,s.full,min(s.armor_near),' / '.join(peers) or '未见')
+
+
+def air_windows(sorties, after, shift=0):
+    """Translate observed damage-to-last-seen intervals only. Keep ground samples fixed."""
+    ground = {f for s in sorties if s.name in ('West armor','East armor') for f in s.armor_near}
+    for s in sorties:
+        if s.name=='North air' and s.air_hit is not None and s.air_hit>after:
+            start,end = s.air_hit+shift,s.air_last+shift
+            yield start,end,sum(start<=f<=end for f in ground)
+
+
+def air_drop_gaps(sorties, after, shift=0):
+    """Closest observed frontal arrival sample to an actual HP drop within 15 cells."""
+    ground = sorted({f for s in sorties if s.name in ('West armor','East armor') for f in s.armor_near})
+    for s in sorties:
+        if s.name=='North air' and s.air_hit is not None and s.air_hit>after:
+            gaps = []
+            for frame in s.air_drops:
+                i = bisect_left(ground,frame+shift)
+                gaps.extend(abs(f-frame-shift) for f in ground[max(0,i-1):i+1])
+            yield min(gaps,default=None)
 
 
 def readiness(sorties, products):
@@ -384,12 +474,21 @@ def report_responses(sorties, lines):
             if s.best_crew is not None and s.full is None:
                 print('  首次达到峰值时在队',dict(s.best_crew),'缺编',dict(s.missing))
             if s.circuit:
-                print('  满编后同车依次接近各岗并返回首岗（2 格内）',*s.circuit)
+                print('  满编后同车依次接近各岗并返回首岗（2 格内且唯一最近）',*s.circuit)
+            if s.prism_targets or s.first_prism_lock is not None:
+                print('  首次被光棱选中',s.first_prism_lock,'首次选中光棱',min(s.prism_targets,default=None))
+        if alarm is not None and f'Perimeter patrol {wp}' in lines:
+            a,b = (set().union(*(s.prism_targets for s in sorties if s.name==f'{prefix} {wp}'))
+                   for prefix in ('Intercept','Perimeter patrol'))
+            overlap = {f for f,_ in a} & {f for f,_ in b}
+            print('  迎击与巡逻同时选中光棱的采样数',len(overlap),
+                  '其中同车',len({f for f,_ in a&b}),'首次同车',min(a&b,default=None))
 
 
-def report(path, spec, radius=8, *, after=None, responses=False):
+def report(path, spec, radius=8, *, after=None, responses=False, air_shifts=()):
     m = Map(spec.out/spec.filename)
     lines = response_lines(spec.cls) if responses else {}
+    assembly = assembly_points(m,spec.cls)
     tracker = None
     damage = BuildingDamage()
     stations = {(spec.cls.owner_at(RED,u),kind,xy(u,v,m.w))
@@ -401,7 +500,8 @@ def report(path, spec, radius=8, *, after=None, responses=False):
         if tracker is None:
             require(mission==spec.filename.upper(),'回放地图文件名不符')
             tracker = Tracker(definitions(m,spec.cls,detail.rules,extra=lines),m.wp[6],radius,
-                              defenses=lines,routes=post_routes(m,spec.cls) if responses else None)
+                              defenses=lines,routes=post_routes(m,spec.cls) if responses else None,
+                              assembly=assembly)
             print('回放各方初始资金', {s.name:s.initial for s in sides if s.active})
             print('核对所选编制和脚本。相同定义不能区分路点位置和驻军招募标志，请另核对当局地图。')
         if last:
@@ -420,16 +520,22 @@ def report(path, spec, radius=8, *, after=None, responses=False):
                 product = houses[side.owner],kind
                 if product in CHECKS:
                     products.setdefault(product,frame)
-        teams,owners = {},{}
+        teams,owners,steps = {},{},{}
         for address,(owner,text) in detail.teams.items():
             code = text.split()[0]
             if code in tracker.expected:
                 require(houses.get(owner)==tracker.expected[code][1],f'{code} 所属方不符')
                 teams[address] = code,number(row.read(address,156),72)
                 owners[address] = owner
+                step = text.partition('@')[2].split(' ')[0]
+                if step.isdigit():
+                    steps[address] = int(step)
         on_map = list(vehicles(row,detail))
+        exact = {}
         for unit,kind,pos in on_map:
             ident,owner,ref = number(unit,16),number(unit,436),number(unit,1220)
+            if ref in owners and (assembly or kind=='ZEP'):
+                exact[ident] = number(unit,136)/256,number(unit,140)/256
             if after is not None:
                 deployed.setdefault((houses.get(owner),kind,ident),frame)
             if index==1 and (houses.get(owner),kind,pos) in stations:
@@ -437,14 +543,19 @@ def report(path, spec, radius=8, *, after=None, responses=False):
             if (original.get(ident)==(owner,kind) and ref in detail.teams
                     and detail.teams[ref][0]==owner):
                 assigned.setdefault(ident,(frame,kind,detail.teams[ref][1].split()[0]))
-        observations = defaultdict(list) if after is not None or responses else None
+        observations = defaultdict(list) if after is not None or responses or assembly or air_shifts else None
         positions = {} if responses else None
         units = members(row,detail,player,owners,on_map,observations,positions)
         tracker.observe(frame,teams,units,partial=any('小队' in e for e in detail.errors),
-                        observations=observations,positions=positions)
+                        observations=observations,positions=positions,exact=exact,steps=steps)
     require(tracker is not None,'没有可读取的帧')
     print(f'共 {index} 次采样，末帧 {last}，间隔最大 {gap} 帧，期间失败 {failures} 次，'
           f'扩展缺读 {partial} 次，跳过人数与车辆引用不一致的队伍采样 {tracker.mismatches} 条。')
+    if assembly:
+        print('集合队伍  首见  满编  全队同在路点3格内  离开首步  犀牛首伤帧和最近同队V3距离')
+        for s in tracker.sorties:
+            if s.name in assembly:
+                print(s.name,s.first,s.full,s.assembled,s.released,s.first_hits)
     if responses:
         for kind in ('HTNK','HTK'):
             built = [f for (owner,typ,_),f in factory.items() if owner==RED and typ==kind]
@@ -461,6 +572,16 @@ def report(path, spec, radius=8, *, after=None, responses=False):
         report_formation(tracker.sorties,factory,deployed,after)
         report_contacts(tracker.sorties,after,air_sites)
         report_support(tracker.sorties,after,radius)
+        windows = list(air_windows(tracker.sorties,after))
+        print(f'飞艇首次掉血至在队末见，与两岸正面犀牛抵近 {radius} 格相交的队数',
+              sum(n>0 for _,_,n in windows),'/',len(windows),'（起止帧、重合采样数）',windows)
+        print('飞艇在入口15格内掉血与正面犀牛抵近的最小帧差',list(air_drop_gaps(tracker.sorties,after)))
+    for shift in air_shifts:
+        windows = list(air_windows(tracker.sorties,after or 0,shift))
+        counts = [n for _,_,n in windows]
+        print('假设飞艇受损窗口平移帧数',shift,'重合轮数',sum(n>0 for n in counts),'/',len(counts),
+              '各轮正面犀牛抵近采样数',counts,
+              '15格内掉血最小帧差',list(air_drop_gaps(tracker.sorties,after or 0,shift)))
     print('空地同次采样抵近入口，仅按在队成员统计，不代表命中。')
     for air in tracker.sorties:
         if air.name=='North air':

@@ -20,6 +20,7 @@ class ProvingGround(Campaign):
     deck = wood_bridge((46,67),(57,67))
     seed = 731
     case = 'base'
+    trial_end = None
     skip_min_defense = False
     equipment = ()
     field_sites = ()  # Additional Soviet structures on existing ground. Do not repave.
@@ -55,6 +56,15 @@ class ProvingGround(Campaign):
         if self.partner_sites:
             data.update(Color='Orange' if country==ORANGE else 'DarkRed',
                         Allies=','.join(c+' House' for c in self.enemy_countries))
+
+    def register_objectives(self,trigger,act,wave_start):
+        super().register_objectives(trigger,act,wave_start)
+        if self.trial_end is not None:
+            if type(self.trial_end) is not int or self.trial_end<=0 or self.goals.destroy!=GOALS.destroy:
+                raise ValueError('timed observation needs a positive delay and the standard exercise goal')
+            # Use the normal end-of-exercise flag. Do not destroy the reactor or alter production.
+            label = 'End observation'
+            trigger(self.ids.claim_block(1,label,70),label,[(13,self.trial_end)],[act(56,0)])
 
     def landscape(self):
         # The 2x2 shore tiles meet at (2a-1,2b-1). Straight banks at the bridge.

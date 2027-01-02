@@ -44,6 +44,10 @@ python -m missions.build --lab powercombo --verify
 
 末尾加 `--probe` 临时生成，已导出的图保持原样。用相同配置加 `--verify` 只读校验。换配置后需从盟军新战役重新开始，旧存档沿用原布置。测试结束可直接退出。除 `power` 和 `powercombo` 外，也可摧毁右上方核电厂结束试验。
 
+[六项合测](replay.md#试验场六项合测)和复验局均设置了 `trial_end`。到时由一次性事件 13 设置原有结束标志，无需玩家拆核电厂。实测以回放中的编组、位置和生命变化判定。多种盟军自动出击同局使用时，`reserve_tasks` 按出发路点分别指定选敌类别或定点攻击，未覆盖的队伍保留原行为。参见 [jointrelief](../../experiments/bridge.md#jointrelief) 的灰熊、光棱、驱逐舰和航母。
+
+**多舰自动投放。** 实测同一动作 80 在同一点投放多舰，整批可能在原格选敌、重叠受损。验证分舰拦截时参考 [jointspread](../../experiments/bridge.md#jointspread)，同刻每艘用独立小队和不同水面路点。地图检查落点间距，实机还要核对各编号的实际位置和生命。
+
 扩展时先看 [common.py](../../../missions/experiments/common.py) 的 `PADS` 和[注册表](../../../missions/experiments/__init__.py)的 `CASES`，复用正式关卡的机制，每次只开启待测行为。用 `python -m unittest discover -s tests -p "test_trials_*.py" -v` 检查桥面与通路、开局资金、底图一致、订单隔离和单一输出。实机通过后再进正式关卡检查联动。
 
 同刻从多处投放盟军车辆时，按 [guard8](../../experiments/garrison.md#guard8) 为 `reserve` 和 `extra_reserves` 指定不同空位，每队保留自己的动作 80 和 17。同一计时只播一次增援语音。回放按新增车号核对数量和行动，另计底图自带守军。
@@ -225,6 +229,10 @@ $python = '.\.venv\Scripts\python.exe'
 **时限从哪里算。** 先遣队在第一条 `via` 前报告出发，运输队先集结和装载。超时监听要求已出发、未到位、计时到期。超时后写入标记，正常首单要求该标记未置位，迟到也不会再触发正常首单。未出发不会启动超时计时。实测参数 20 和 60 分别对应 300 和 900 帧。
 
 **指定打击顺序。** `attack_waypoints=(25,26)` 在行军或卸车后依次执行 `1,25 → 1,26`，再按 `target` 选择攻击类别。设 `target=None` 可省略末尾的类别攻击。路点须在 `points` 定义。组队动作只编码 0–25 的单字母路点，数字脚本可另用路点 26–28。参见[无畏舰定点打击](../../experiments/naval-coast.md#coastpoint-记录)和[与登陆合测](../../experiments/naval-coast.md#coastland-记录)。先核实路点落在建筑上，再分别核对到位、瞄准、掉血和转火。
+
+**指定集合点。** 参考[南湾前沿集合](../../snow-echo/assault.md#前沿集合与地空协同)。常规攻坚用 `Assault.via=(路点,)`，同时关掉 `gather_before_attack`。异地反扑用 `Campaign.flank_assembly` 按触发警报的防线编号指定对岸路点。首单和续单复用同一个队伍脚本，在原攻击动作前插入 `3,路点`。检查各集合区、驻防岗和重工出口，按全部停满再查三路通行。脚本可能提前进入下一步，实机还要核对四车位置和首伤距离。
+
+**进攻前集合。** `Assault.gather_before_attack=True` 在移动、卸载之后和攻击之前加脚本 `53,0`。默认关闭。位置由引擎选取，不改全局距离。不要把脚本指令写成启用触发器的动作 53。离线读回检查顺序，实机按 [v3gather](../../experiments/assault.md#v3gather) 区分未满编、集合未结束、选敌和接战。
 
 ### 多基地协同与护矿
 

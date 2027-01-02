@@ -13,12 +13,13 @@ def reinforcement(mission,n, num, label, seconds, start, force, route, friendly=
     # Normal Allied reserves wait for player orders. A scripted raid needs
     # to acquire its own target even when the player has no house enemy.
     attack = '0,1' if mission.production else '0,0'
-    raid = friendly and (mission.reserve_target is not None or mission.reserve_strike is not None)
-    if friendly and mission.reserve_strike is not None:
-        orders.extend((f'1,{mission.reserve_strike}',f'3,{start}'))
+    target,strike = mission.reserve_task(start) if friendly else (None,None)
+    raid = target is not None or strike is not None
+    if strike is not None:
+        orders.extend((f'1,{strike}',f'3,{start}'))
     else:
         if friendly:
-            attack = f'0,{mission.reserve_target}' if raid else '5,1'
+            attack = f'0,{target}' if raid else '5,1'
         orders.append(attack)
     mission.sections[sc] = lines(orders)+f'\nName={label}'
     side = mission.player if friendly else mission.command_for(start)

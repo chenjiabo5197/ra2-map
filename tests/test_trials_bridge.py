@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 from ra2map.maplib import cell
+from missions.analysis.joint import Contacts, FirstCrossing
 from missions.attack_audit import read_orders, requested_units
 from missions.checks import flood, inspect_layout, sections, trigger_tables
 from missions.pipeline import checked_generate, verify
@@ -12,6 +13,71 @@ from tests.trial_support import TrialTestCase
 
 
 class BridgeTrialTest(TrialTestCase):
+    def test_flankrally_separates_first_contact_from_assembly(self):
+        cls = configure('flankrally')
+        m,_,_ = checked_generate(self.path,cls)
+        orders = {o.name:o for o in read_orders(m,cls,None,breaches={1:31})}
+        self.assertEqual({n:o.first for n,o in orders.items()},
+                         {'Intercept 1':31,'Perimeter patrol 1':211,'Counter raid 1':31})
+        raid = orders['Counter raid 1']
+        self.assertEqual((raid.script,raid.force,raid.restricted),
+                         (('3,30','0,7','0,9','0,1'),('2,V3','2,HTNK'),False))
+        self.assertEqual(m.wp[30],(50,67))
+        self.assertNotIn(30,cls.perimeter_patrols[1].route)
+        self.assertEqual([r[6] for k,h,n,p,r in m.objects if n=='HTNK'],['Guard'])
+        for override in (dict(flank_assembly={}),dict(trial_end=100),
+                         dict(armor_on_guard=()),dict(armor_recruitment={})):
+            with self.assertRaises(ValueError):
+                checked_generate(self.path,type('BadRally',(cls,),override))
+
+        first = FirstCrossing(m,cls)
+        first.observe(5,[('HTNK',1,(44,65),400,False,False,None),
+                         ('MTNK',2,(57,78),300,True,False,None)],opening=True)
+        first.observe(230,[('MTNK',3,m.wp[20],300,True,True,None)])
+        first.observe(490,[('MTNK',3,m.wp[30],210,True,False,'HTNK#1'),
+                           ('HTNK',4,(44,65),400,False,True,'MTNK#3')])
+        self.assertEqual((first.guard,first.scout),(1,3))
+        self.assertEqual(first.hits,{'灰熊':(490,m.wp[30],210)})
+        self.assertNotIn('驻军选敌',first.first)
+        self.assertNotIn('灰熊抵北岸',first.first)
+        first.observe(520,[('MTNK',3,m.wp[1],210,True,False,None)])
+        self.assertEqual(first.first['灰熊抵北岸'],520)
+
+    def test_escort_observation_needs_living_members_of_the_same_team(self):
+        contacts = Contacts()
+        mark = (50.5,67.5)
+        crew = [('V3',1,mark,150,None),('V3',2,mark,150,None),
+                ('HTNK',3,mark,400,None),('HTNK',4,mark,400,None)]
+        def sample(frame,members):
+            contacts.observe(frame,[(('Counter raid 1',3),'0',members)],mark)
+        sample(10,crew[:-1]+[('HTNK',4,mark,0,None)])
+        self.assertIsNone(contacts.assembled)
+        sample(20,crew)
+        sample(30,crew[:3]+[('HTNK',4,(60,67.5),350,None)])
+        sample(40,crew[2:])
+        self.assertEqual(contacts.assembled,20)
+        self.assertEqual(contacts.escort[4]['超过8格'],1)
+        self.assertEqual(contacts.escort[4]['未见同队V3'],1)
+        self.assertEqual(contacts.cover[4],(30,9.5))
+
+    def test_flankrelief_stages_once_then_loops_with_a_separate_raid(self):
+        cls = configure('flankrelief')
+        m,_,_ = checked_generate(self.path,cls)
+        sec = sections(m)
+        orders = {o.name:o for o in read_orders(m,cls,None,breaches={1:47})}
+        first,late,raid = (orders[name+' 1'] for name in ('Intercept','Perimeter patrol','Counter raid'))
+        self.assertEqual((first.first,late.first,raid.first),(47,227,47))
+        self.assertEqual(first.script,('3,24','5,130','3,25','5,2','3,26','5,2','6,3'))
+        self.assertEqual(raid.script,('0,7','0,9','0,1'))
+        self.assertEqual(raid.force,('2,V3','2,HTNK'))
+        self.assertNotEqual(first.owner,raid.owner)
+        self.assertFalse(any(o.period for o in (first,late,raid)))
+        for order,step,wrong in ((first,'6,3','6,1'),(raid,'0,7','0,9')):
+            code, = [sec(t)['Script'] for t in sec('TeamTypes').values() if sec(t)['Name']==order.name]
+            with patch.dict(m.sec,{code:m.sec[code].replace(step,wrong)}):
+                with self.assertRaisesRegex(ValueError,'force or script mismatch'):
+                    cls.validator(m,LAB)
+
     def test_flankrelay_switches_an_active_raid_to_repeated_counterattacks(self):
         cls = configure('flankrelay')
         m,_,_ = checked_generate(self.path,cls)

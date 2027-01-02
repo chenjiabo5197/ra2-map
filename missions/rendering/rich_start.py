@@ -63,7 +63,11 @@ def assault_chart(m, cls, preview):
         d.text((x,y),value,font=font(size,bold),fill=color,anchor=anchor)
 
     text(38,52,'南湾防线',42,white,True)
-    text(240,56,cls.title,25,gold,True)
+    subtitle = cls.title.removeprefix('南湾防线 · ')+'版 · 地空协同' if cls.flank_assembly else cls.title
+    watch = bool(getattr(cls,'watch_posts',()))
+    if watch:
+        subtitle = '西岸接防版 · 反扑护航'
+    text(240,56,subtitle,25,gold,True)
     text(1320,55,'盟军战役   /   01      ·      雪地   168 × 180      ·      静态简报',20,muted,False,'rm')
     d.line((38,98,1322,98),'#365368',2)
     scale = 4
@@ -108,6 +112,8 @@ def assault_chart(m, cls, preview):
     air_test = cls.variant=='rich-defense'
     intercept_test = cls.variant=='rich-intercept'
     fleet_test = cls.variant=='rich-fleet'
+    rally_test = bool(cls.flank_assembly)
+    lake_test = cls.variant=='rich-sector-lakes' or rally_test
     sector = bool(getattr(cls,'shipyards',None))
     if air_test:
         # Use the same cannon for the overview and the close-up. Its twin
@@ -126,12 +132,30 @@ def assault_chart(m, cls, preview):
         mark(xy(49,121,m.w),'西湾集结区',blue,False)
         mark(xy(110,116,m.w),'东湾神盾',mint)
     elif sector:
-        mark(m.wp[28],'西岸炮群',mint,False)
+        if watch:
+            mark(m.wp[57],'西岸接防',mint,False)
+        elif lake_test:
+            from ra2map.terrain import xy
+            mark(xy(19,73,m.w),'西岸内湖',gold)
+        else:
+            mark(m.wp[28],'西岸炮群',mint,False)
         mark(m.wp[32],'中路防空',gold)
         for _,house,name,p,_ in m.objects:
             if name=='NAYARD':
                 mark(center(p,name),'西湾船厂' if house==WEST+' House' else '东湾船厂',mint,
                      house==WEST+' House')
+        if rally_test:
+            for siege,raid,side,caption in ((90,93,-1,'西岸集合区'),(91,92,1,'东岸集合区')):
+                x,y = pos(m.wp[siege])
+                x2,y2 = pos(m.wp[raid])
+                end = x+side*52
+                for color,width in ((ink,5),(gold,2)):
+                    d.line((x2,y2,x,y,x+side*22,y+54,end,y+54),color,width)
+                for a,b in ((x,y),(x2,y2)):
+                    d.ellipse((a-6,b-6,a+6,b+6),ink,gold,2)
+                left = end if side>0 else end-104
+                d.rounded_rectangle((left,y+39,left+104,y+69),4,ink)
+                text(left+9,y+54,caption,17,gold,True)
     else:
         mark(m.wp[cls.rounds[0].waypoint],'先遣汇合点',mint,False)
     d.line((40,812,72,812),mint,4)
@@ -187,12 +211,22 @@ def assault_chart(m, cls, preview):
         )
     if sector:
         local_alarm = getattr(cls,'escort_alarm',False)
+        gather = rally_test or any(o.gather_before_attack for o in cls.production.assaults)
         one_batch = all(not g.reinforce for g in cls.production.guards if g.factory=='NAYARD')
         topics = (
-            ('守住南岸，留出机动兵力','后方两组中立油井可派工程师占领。留意两岸的犀牛和 V3，',
+            ('守住南岸，留出机动兵力',
+             '派工程师占领后方的中立油井。两岸的犀牛和 V3 将尝试集合。' if gather else
+             '后方两组中立油井可派工程师占领。留意两岸的犀牛和 V3，',
+             '留意北岭的磁能坦克。建成作战实验室后，还要防备飞艇。' if gather else
              '西岸攻坚队配合北岭磁能坦克，东岸攻坚队配合天启。'),
+            ('牵制西岸守军，留意东岸反扑','西岸越线后，两队犀牛会赶往前沿炮群。',
+             '东岸双 V3 和犀牛会进攻防线，留意电厂。攻东岸时要保护矿车。')
+            if 14 in cls.flank_clear_defenses else
             ('牵制炮群守军，留意对岸反扑','攻西岸时，东岸会派犀牛和 V3 打电厂。攻东岸时，',
              '西岸会派犀牛打矿车。也可先打海上神盾，为空袭开路。'),
+            ('突破内湖护航圈','四座内湖都有潜艇、驱逐舰和海蝎，外湾船厂无法向湖里补船。',
+             '可先传驱逐舰清潜艇，再用航母压制防空、轰击巨炮。')
+            if lake_test else
             ('利用海上和陆上的缺口',
              '海湾护卫舰也能报警。当地有船厂和雷达时，可增派潜艇和海蝎。' if local_alarm else
              '外围神盾遇袭，当地船厂会接到潜艇和海蝎的巡逻订单。',
@@ -215,6 +249,24 @@ def assault_chart(m, cls, preview):
         for radius,color,width in ((13,ink,5),(13,gold,3)):
             d.ellipse((1192-radius,546-radius,1192+radius,546+radius),outline=color,width=width)
         d.polygon([(1185,522),(1199,522),(1192,532)],fill=gold,outline=ink)
+    if watch:
+        topics = (
+            ('先守住南岸入口','自行占井、建作战实验室，观察两轮飞艇和正面装甲。',
+             '金圈是集合点。留意犀牛能否等到 V3 再进攻。'),
+            ('从西岸试探炮群','沿自选路线进攻，留意开局驻军和常备队如何接战。',
+             '可以佯攻、绕行或撤回维修，观察守军是否离岗。'),
+            ('留意东岸反扑','越线后，东岸会派两辆犀牛和两辆 V3 集合。',
+             '保留敌方重工。有余力再越过东岸，观察西岸袭矿。'),
+        )
+    elif rally_test:
+        topics = (
+            ('先守住南岸入口','派工程师占领后方油井。金圈标出敌军的集合点。',
+             '建成作战实验室后，留意飞艇是否和正面犀牛一起接战。'),
+            ('再向两岸试探','越过西岸防线，观察东岸双 V3 和犀牛能否一起抵近入口。',
+             '越过东岸防线后，西岸会集结四辆犀牛反扑矿区。'),
+            ('保留观察时间','先保留敌方重工，等两轮空袭和两岸反扑队接战。',
+             '两处越线可分开进行。无需拆掉基地或通关。'),
+        )
     for i,(heading,one,two) in enumerate(topics):
         y = 332+i*145
         d.line((x,y,1320,y),'#304d60',2)
@@ -233,7 +285,8 @@ def assault_chart(m, cls, preview):
     if intercept_test:
         note = '图上标出的是敌方活动区域，进攻路线由你选择。'
     if sector:
-        note = '敌方基地各自生产。佯攻、换线和撤回维修都可以灵活使用。'
+        note = ('接战后可停。满 18 分钟、战败、持续卡顿或报错也可停。' if rally_test else
+                '敌方基地各自生产。佯攻、换线和撤回维修都可以灵活使用。')
     text(x,812,note,19,mint)
     return page
 

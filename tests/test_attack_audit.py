@@ -74,10 +74,33 @@ class TimingTest(unittest.TestCase):
                                   2:[('APOC',(8,0),None)],3:[tank]})
         tracker.observe(13,teams,{1:[tank,tank,close,close],2:[heavy],3:[tank]})
         self.assertEqual((siege.launcher_entry,siege.nearby_armor),(12,('同队','North heavy')))
+        self.assertEqual(siege.rhino_entry,10)
         with redirect_stdout(StringIO()) as result:
             report_support(tracker.sorties,0,8)
         self.assertIn('首次抵近有装甲在旁 1 / 1',result.getvalue())
         self.assertIn('West siege@10',result.getvalue())
+
+    def test_air_damage_window_uses_same_member_health_and_only_frontal_tanks(self):
+        from missions.analysis.sorties import Tracker, air_windows
+        tracker = Tracker({'A':('North air','Russians',Counter(ZEP=1))},(0,0),8)
+        for f,ident,hp in [(10,20,2000),(11,21,1500),(12,21,1400),(19,21,1350)]:
+            tracker.observe(f,{1:('A',1)},{1:[('ZEP',(12,0),None)]},
+                            observations={1:[(ident,hp,False)]})
+        teams = tracker.sorties + [sortie_report.Sortie('West armor',1,armor_near={11,12,21}),
+                                   sortie_report.Sortie('East armor',1,armor_near={12,19}),
+                                   sortie_report.Sortie('East siege',1,armor_near={15})]
+        self.assertEqual(list(air_windows(teams,0)),[(12,19,2)])
+        self.assertEqual(list(air_windows(teams,0,8)),[(20,27,1)])
+        self.assertEqual(list(air_windows(teams,12)),[])
+
+    def test_air_damage_before_assembly_does_not_start_a_later_window(self):
+        from missions.analysis.sorties import Tracker, air_windows
+        tracker = Tracker({'A':('North air','Russians',Counter(ZEP=2))},(0,0),8)
+        for f,hp in enumerate(((1000,),(800,),(800,1000)),1):
+            tracker.observe(f,{1:('A',len(hp))},{1:[('ZEP',(30,0),None)]*len(hp)},
+                            observations={1:[(i,v,False) for i,v in enumerate(hp,10)]})
+        self.assertEqual(tracker.sorties[0].full,3)
+        self.assertEqual(list(air_windows(tracker.sorties,0)),[])
 
     def test_siege_tank_does_not_supply_the_launchers_target_or_arrival(self):
         from missions.analysis.sorties import Tracker, report_contacts, report_support

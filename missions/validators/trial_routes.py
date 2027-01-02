@@ -13,6 +13,9 @@ from missions.experiments.naval import (
 )
 from missions.experiments.air import KIROV_CASES
 from missions.experiments.bridge import FLANK_CASES, ORANGE_RAID, RELAY_DELAYS
+from missions.experiments.joint import (
+    PUSH, PRISM_RUNS, FLEET, SPREAD_CASES, SPREAD_FLEET, SCREEN, COVER_SCREEN, SHORE,
+)
 
 
 def check_assaults(trial):
@@ -178,14 +181,29 @@ def check_shipyard(trial):
 
 def check_flank(trial):
     m, cls, sec, layout = trial.m, trial.trial, trial.sec, trial.layout
-    orders = () if cls.case=='flank' else (RHINO_LOOP_ORDER,)
+    relief = cls.case in ('flankrelief','flankrally')
+    orders = () if cls.case=='flank' or relief else (RHINO_LOOP_ORDER,)
     if cls.case in RELAY_DELAYS:
         orders = (ORANGE_RAID,)
         require(cls.reserve==(RELAY_DELAYS[cls.case],20,((1,'MTNK'),)) and cls.flank_responses=={1:(23,9)}
                 and not cls.flank_restricted(1),'wrong crossing or counter raid in handoff trial')
-    require(not cls.waves and cls.production.assaults==orders and len(sec('TeamTypes'))==3+len(orders),
+    require(not cls.waves and cls.production.assaults==orders and len(sec('TeamTypes'))==3+len(orders)+int(relief),
             'unexpected order in bridge response trial')
     north = flood(trial.moves-cls.deck.keys(),m.wp[1])
+    if relief:
+        require(cls.intercept_staging=={1:(24,130)} and cls.intercept_routes=={1:(25,26)}
+                and cls.intercepts=={1:(((4,'HTNK'),),False)}
+                and cls.flank_responses=={1:(23,9)} and not cls.flank_restricted(1)
+                and cls.flank_force(1)==((2,'V3'),(2,'HTNK')) and cls.flank_clear_defenses=={1}
+                and not {'V3','V3Launcher','V3ROCKET'} & m.sec.keys(),'wrong relief trial orders')
+        patrol = cls.perimeter_patrols[1]
+        require((patrol.delay,patrol.force,patrol.route)==(180,((3,'HTNK'),),(27,28,29))
+                and len({m.wp[i] for i in range(24,30)} & north)==6,'blocked relief trial post')
+        if cls.case=='flankrally':
+            require(cls.flank_assembly=={1:30} and m.wp[30]==(50,67) and m.wp[30] in cls.deck
+                    and cls.trial_end==900 and tuple(cls.reserve_orders())==((15,20,((1,'MTNK'),),(3,1,3,1,3)),)
+                    and not {'HTNK','MTNK','GAPILL','ATESLA'} & m.sec.keys(),
+                    'wrong bridge sentry or counter raid assembly trial')
     barracks, = [cells for n,_,cells,_,h in layout.objects if n=='NAHAND' and h==RED+' House']
     require(nearby(barracks,north,1) & north and m.wp[23] in north,
             'blocked bridge response route')
@@ -213,3 +231,70 @@ def check_factory_exits(trial):
     for name,(x,y),_,_,house in layout.objects:
         if name=='NAWEAP' and house in trial.setups:
             require(factory_exit(x,y) in clear,f'blocked factory route to bridge at {(x,y)}')
+
+
+def check_joint(trial):
+    """Check the timed exercises independently of the common order parser."""
+    m,cls,sec = trial.m,trial.trial,trial.sec
+    check_factory_exits(trial)
+    plants = [h for _,h,n,_,_ in m.objects if n=='NAWEAP']
+    red,orange = RED+' House',ORANGE+' House'
+    require(not cls.waves and sec('GACNST')=={'Strength':'30000'} and
+            not {'HTNK','V3','V3ROCKET','TTNK','SREF','CARRIER','DEST','HYD','SUB','ASW','HORNET',
+                 'GAPOWR','ATESLA','GAPILL'} & m.sec.keys(),'unexpected joint combat rule override')
+    require(any(h=='Neutral House' and n=='CAOILD' and p==m.wp[2] for _,h,n,p,_ in m.objects),
+            'missing neutral oil well')
+    if cls.case=='jointpush':
+        require(plants.count(red)==3 and plants.count(orange)==2 and len(plants)==5
+                and cls.production.assaults==PUSH and not cls.production.air_pair
+                and len(sec('TeamTypes'))==5 and cls.trial_end==2180,
+                'wrong factories or orders for combined assault')
+        require(sec('ZEP')=={'CanPassiveAquire':'yes','OpportunityFire':'yes'}
+                and m.wp[24]==(50,67) and m.wp[24] in cls.deck
+                and m.wp[24] in flood(trial.moves,m.wp[23]),'wrong bridge assembly or Kirov setup')
+        return
+    spread = cls.case in SPREAD_CASES
+    fleet = SPREAD_FLEET if spread else FLEET
+    require(sorted(plants)==sorted((red,orange)) and cls.trial_end==1100 and len(sec('TeamTypes'))==8+len(fleet)
+            and not cls.production.assaults and cls.intercept_staging=={1:(24,130)}
+            and cls.intercept_routes=={1:(25,26)} and cls.intercepts=={1:(((4,'HTNK'),),False)}
+            and cls.flank_responses=={1:(23,9)} and not cls.flank_restricted(1)
+            and cls.flank_force(1)==((2,'V3'),(2,'HTNK')) and cls.flank_clear_defenses==({1} if spread else set()),
+            'wrong joint interception or power raid')
+    patrol = cls.perimeter_patrols[1]
+    north = flood(trial.moves-cls.deck.keys(),m.wp[1])
+    require((patrol.delay,patrol.force,patrol.route)==(180,((3,'HTNK'),),(27,28,29))
+            and len({m.wp[i] for i in range(24,30)} & north)==6,'wrong joint patrol')
+    scout = (15,20,((1,'MTNK'),),(3,1,3,1,3))
+    require(tuple(cls.reserve_orders())==(scout,*PRISM_RUNS,*fleet)
+            and cls.reserve_task(20)==(None,None)
+            and all(cls.reserve_task(wp)==((None,30) if force[0][1]=='CARRIER' else (1,None))
+                    for _,wp,force,_ in (*PRISM_RUNS,*fleet)),
+            'wrong Allied task or schedule')
+    south = flood(trial.moves-cls.deck.keys(),m.wp[3])
+    require(len({m.wp[wp] for _,wp,_,_ in PRISM_RUNS}&south)==4 and m.wp[18] in cls.deck,
+            'blocked prism deployment')
+    ships = [(h,n,p,f[2],f[6],f[-2:]) for _,h,n,p,f in m.objects if n in SHIPS]
+    screen = COVER_SCREEN if cls.case=='jointcover' else SCREEN
+    require(ships==[(red,n,xy(u,v,m.w),'256','Guard' if i else 'Area Guard',['0','0'])
+                    for i,(n,u,v) in enumerate(screen)],'wrong naval screen')
+    if cls.case=='jointcover':
+        moved = ships[-1][2]
+        require(all(dist(moved,m.wp[wp])>6 for _,wp,_,_ in fleet)
+                and all(dist(moved,m.wp[wp])<=11 for _,wp,force,_ in fleet if force[0][1]=='CARRIER'),
+                'Scorpion too close to a hull or too far from the carrier launch')
+    require(m.wp[30]==xy(*SHORE[1:],m.w)
+            and all(dist(m.wp[wp],m.wp[30])<=25 for _,wp,force,_ in fleet if force[0][1]=='CARRIER')
+            and any(h==red and n==SHORE[0] and p==m.wp[30] for _,h,n,p,_ in m.objects),
+            'wrong carrier shore target')
+    water = trial.layout.sea-trial.layout.occupied
+    entries = []
+    for _,wp,_,_ in fleet:
+        x,y = m.wp[wp]
+        require(set(box(x-2,y-2,5,5))<=water
+                and all(any(dist(m.wp[wp],p)<=radius for _,name,p,*_ in ships if name==kind)
+                        for kind,radius in (('SUB',7),('DEST',8),('HYD',12))),
+                'blocked or uncovered fleet entry')
+        require(all(dist(m.wp[wp],p)>=3 for p in entries),'overlapping fleet entries')
+        entries.append(m.wp[wp])
+    require(set(entries)<=flood(wide_track(water),m.wp[11]),'separated fleet entries')

@@ -230,6 +230,10 @@ def register_intercepts(mission,offset,team,player):
             # requesting replacements or marching on an unrelated enemy base.
             front,rear = mission.intercept_routes[rally]
             script = [f'3,{front}','5,2',f'3,{rear}','5,2','6,1']
+            if rally in mission.intercept_staging:
+                post,ticks = mission.intercept_staging[rally]
+                # Script jump lines are one-based. Do not repeat the initial hold.
+                script = [f'3,{post}',f'5,{ticks}',*script[:-1],'6,3']
         key = team(offset,order,rally,script,priority=8,direct=direct)
         offset += 1
         alarm = [act(80 if direct else 4,key,1,team_waypoint(rally))]
@@ -242,7 +246,12 @@ def register_intercepts(mission,offset,team,player):
             alarm.append(act(56,signal))
             raid = Support(f'Counter raid {rally}',mission.flank_force(rally),
                            only_target_house_enemy=mission.flank_restricted(rally))
-            response = team(offset,raid,lane,[f'0,{target}','0,1'],priority=8)
+            attack = [f'0,{target}','0,1']
+            if rally in mission.flank_clear_defenses:
+                attack.insert(0,'0,7')
+            if rally in mission.flank_assembly:
+                attack.insert(0,f'3,{mission.flank_assembly[rally]}')
+            response = team(offset,raid,lane,attack,priority=8)
             offset += 1
             response_id = mission.ids.claim_block(1,raid.name,100)
             build = act(4,response,1,team_waypoint(lane))

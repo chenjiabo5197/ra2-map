@@ -10,7 +10,7 @@ from missions.experiments.common import (
 )
 
 
-V3_CASES = ('v3','v3pair','v3strict','v3escort','v3follow')
+V3_CASES = ('v3','v3pair','v3strict','v3escort','v3follow','v3gather')
 SPLIT_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                 '第二轮两队都接战后再看五秒即可退出。\n战役结束或开局满四分钟也可停止。')
 RHINO_STEPS = ('北岸重工只生产一队四辆犀牛。','看四辆车到齐后是否主动驶向木桥。',
@@ -23,6 +23,8 @@ V3_PAIR_ORDER = replace(V3_ORDER,force=((2,'V3'),))
 V3_PAIR_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                   '首枚导弹落地后再看十五秒即可退出。\n两车全损或开局满一分钟也可停止。')
 V3_ESCORT_ORDER = replace(V3_ORDER,force=(*V3_ORDER.force,(3,'HTNK')))
+V3_GATHER_ORDER = replace(V3_PAIR_ORDER,force=((2,'V3'),(2,'HTNK')),priority=6,
+                          gather_before_attack=True)
 # In v3escort the third Rhino was in production around frame 2250 (timer 150).
 V3_FOLLOW_ORDERS = (replace(V3_ORDER,name='Rhino vanguard',force=((3,'HTNK'),)),
                     replace(V3_ORDER,first=150))
@@ -172,6 +174,13 @@ ASSAULT = {
         factory_setup(V3_ESCORT_ORDER),
         subtitle='三辆犀牛 + 一辆 V3 · 同队出击',
         footer='南岸金圈标出四座工事。比较犀牛与 V3 的选敌。'),
+    'v3gather': Experiment('双 V3 与犀牛进攻前集合', (*MINING_BUILDINGS,'NARADR'),
+        ('一座重工生产两辆 V3 和两辆犀牛。','四车同队，先在敌方基地附近集合。',
+         '留意犀牛是否等到 V3 再向前推进。','看集合后能否自行转入攻击。'),
+        '保持上局速度，不建造、不调兵、不维修。\n首枚导弹落地后再看十五秒。\n四车全损或开局满两分钟也可停止。',
+        factory_setup(V3_GATHER_ORDER),
+        subtitle='南湾西岸攻坚编制 · 原生集合指令',
+        footer='集合地点由游戏选择。金圈标出南岸工事。'),
     'v3follow': Experiment('犀牛先行，V3 分队跟进', (*MINING_BUILDINGS,'NARADR'),
         ('北岸同一座重工先接三辆犀牛的订单。','犀牛会等 V3，还是先向木桥推进？',
          '第一枚导弹落地时还剩几辆犀牛？','留意两队是否打向同一座工事。'),

@@ -126,10 +126,32 @@ def check_capture(m,cls,bound,ev,ac,check):
         require(won==all(state),'bad victory combination')
 
 
+def assembly_areas(m,cls,clear):
+    """Allow all four assault groups to wait without closing the approaches."""
+    siege = [o for o in cls.production.assaults if o.name in ('West siege','East siege')]
+    require(len(siege)==2 and all(len(o.via)==1 and not o.gather_before_attack for o in siege)
+            and cls.flank_assembly.keys()==cls.flank_responses.keys(),
+            'each siege and counter raid needs one explicit assembly point')
+    stops = [(o.lane,o.via[0]) for o in siege]
+    stops.extend((cls.flank_responses[line][0],wp) for line,wp in cls.flank_assembly.items())
+    occupied = set()
+    for lane,wp in stops:
+        x,y = m.wp[wp]
+        u,v = ml.project(x,y,m.w)
+        require(105<=v<120 and ((lane==0 and u<82) or (lane==3 and u>82)),
+                'assembly on the wrong approach')
+        pad = set(box(x-2,y-2,5,5))
+        require(pad<=clear and pad.isdisjoint(occupied) and pad.isdisjoint(m.overlay),
+                'blocked or shared assembly area')
+        occupied.update(pad)
+    return occupied
+
+
 def verify_dispersal(m,cls,clear):
     """Even with no casualties, parked squads must leave the attack routes open."""
     stops = [wp for p in cls.perimeter_patrols.values() for wp in p.route]
     stops.extend(wp for route in cls.intercept_routes.values() for wp in route)
+    stops.extend(post for post,_ in cls.intercept_staging.values())
     parked = set()
     for guard in cls.production.guards:
         if guard.factory=='NAYARD':
@@ -148,6 +170,8 @@ def verify_dispersal(m,cls,clear):
     destinations = {m.wp[i] for i in stops}
     require(len(destinations)==len(stops) and destinations<=clear-m.overlay.keys(),
             'shared or obstructed guard destination')
+    if cls.flank_assembly:
+        parked.update(assembly_areas(m,cls,clear-parked))
     passage = flood(clear-parked,m.wp[6])
     exits = {factory_exit(*p) for _,_,n,p,_ in m.objects if n=='NAWEAP'}
     require(exits<=passage and destinations-parked<=passage and
@@ -254,8 +278,24 @@ def inspect_echo(m, variant):
         # New sentries must leave space for both northern counterattacks even if
         # all starting vehicles and infantry hold their cells.
         clear = land-occupied
+        if variant.flank_assembly:
+            clear -= assembly_areas(m,variant,clear)
+        for wp in getattr(variant,'watch_posts',()):
+            # Keep all three stopping areas occupied at once, including the
+            # 130-tick wait. Check the main column and the local side roads.
+            x,y = m.wp[wp]
+            pad = set(box(x-1,y-1,3,3))
+            require(pad<=clear and pad.isdisjoint(m.overlay),'blocked western watch post')
+            clear -= pad
+        if getattr(variant,'watch_posts',()):
+            local = flood(clear,m.wp[6])
+            require(all(m.wp[i] in local for i in (*variant.intercept_routes[14],
+                    *variant.perimeter_patrols[14].route,55,56,60,61)),
+                    'parked western guards obstruct a patrol')
         centers = {p for p in clear if all(q in clear for q in box(p[0]-1,p[1]-1,3,3))}
         convoy = flood(centers,m.wp[11])
+        if variant.flank_assembly:
+            require(m.wp[6] in convoy,'waiting teams obstruct the gate')
         require(all(m.wp[i] in convoy for origin in (0,3)
                     for i in (origin,*variant.approaches[origin][:2],16,17)),
                 'stationary guards obstruct a vehicle column')

@@ -33,8 +33,8 @@ BRIDGE_FIRST_ORDER = replace(RHINO_LOOP_ORDER,first=130)
 BRIDGE_LOCK_ORDER = replace(RHINO_LOOP_ORDER,recruitable=False)
 BRIDGE_FIRST_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                        '首批五辆犀牛上桥后再看五秒即可退出。\n战役提前结束或开局满一分钟也可停止。')
-BRIDGE_SENTRY_CASES = (*BRIDGE_FRONT_CASES,*BRIDGE_FEINT_CASES,'flankguard','bridgepair',*BRIDGE_LOSS_CASES)
-NORMAL_GUARD_CASES = ('bridgehold','bridgefront','bridgepair',*BRIDGE_LOSS_CASES)
+BRIDGE_SENTRY_CASES = (*BRIDGE_FRONT_CASES,*BRIDGE_FEINT_CASES,'flankguard','flankrally','bridgepair',*BRIDGE_LOSS_CASES)
+NORMAL_GUARD_CASES = ('bridgehold','bridgefront','bridgepair','flankrally',*BRIDGE_LOSS_CASES)
 BRIDGE_LOSS_REPORT = ('保持上局速度，不建造、不调兵、不维修。\n'
                       '第三辆灰熊上桥后再看十五秒即可退出。\n开局满一分钟也可停止，无需拆厂。')
 

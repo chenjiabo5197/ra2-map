@@ -200,8 +200,11 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
             expected.extend((f'3,{lane}','14,0'))
         else:
             for wp in (lane,*order.via):
-                require(wp in m.wp and all((unit in SHIPS)==(m.kind(m.wp[wp])=='water')
-                                            for _,unit in force),'wrong deployment surface')
+                # Use the deck, not the water beneath it. Occupancy and approach clearance
+                # are separate route checks, including occupied ports and rally points.
+                require(wp in m.wp,'wrong deployment surface')
+                water = m.wp[wp] not in variant.deck and m.kind(m.wp[wp])=='water'
+                require(all((unit in SHIPS)==water for _,unit in force),'wrong deployment surface')
         if order.name in departures:
             expected.append(f'39,{departures[order.name]}')
         expected.extend(f'3,{wp}' for wp in order.via)
@@ -211,6 +214,8 @@ def verify_factories(m,sec,triggers,ev,ac,variant,lab,home,sea,*,yard_lost,arriv
             require(order.load_at_rally and order.unload_at!=lane and m.wp.get(order.unload_at) in home,
                     'transport needs a separate land destination')
             expected.extend((f'3,{order.unload_at}','8,2'))
+        if order.gather_before_attack:
+            expected.append('53,0')
         require(all(wp in m.wp for wp in order.attack_waypoints),'missing attack waypoint')
         expected.extend(f'1,{wp}' for wp in order.attack_waypoints)
         if order.target is None:

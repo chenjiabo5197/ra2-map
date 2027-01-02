@@ -17,6 +17,7 @@ from missions.experiments.air import (
     EAGLE_TEN_CASES, KIROV_CASES,
 )
 from missions.experiments.mines import MINE_RAIDS
+from missions.experiments.joint import JOINT
 from missions.experiments.bridge import FLANK_CASES, BRIDGE_FEINT_CASES, BRIDGE_FRONT_CASES
 from missions.experiments.garrison import (
     LIMIT_POINTS, LIMIT_GUARDS, LIMIT_PATROL,
@@ -92,6 +93,8 @@ class _TrialChecks:
             trial_routes.check_shipyard(self)
         if cls.case in FLANK_CASES:
             trial_routes.check_flank(self)
+        if cls.case in JOINT:
+            trial_routes.check_joint(self)
         if (cls.case in TANK_GROUPS or cls.case in GROUND_ATTACK_CASES + FLANK_CASES
                 or self.bridge_post or self.base_defense):
             trial_routes.check_factory_exits(self)

@@ -4,15 +4,29 @@
 
 ## 先看哪一版
 
-**默认生成**用 `python -m missions.build 1`，对应 `large`。**当前合测候选**是[区域防守版海空联防](snow-echo/naval.md#区域防守版海空联防) `rich-sector-cover`。两者入口文件都叫 `all01t.map`，输出目录和地图内容不同。
+**默认生成**用 `python -m missions.build 1`，对应 `large`。**最近实测的大图**是[区域防守版海空联防](snow-echo/naval.md#区域防守版海空联防) `rich-sector-cover`。两者入口文件都叫 `all01t.map`，输出目录和地图内容不同。
 
 | 要核对的内容 | 证据和边界 |
 |---|---|
 | 上一局区域防守 | [三项合测](snow-echo/playtests.md#区域防守版三项合测实录)看到了前期协同和两湾巡逻，后期两岸重工停产 |
-| 失厂后能否续产 | [试验场 yardpatrol](experiments/naval-recovery.md#yardpatrol-记录)通过，尚不能据此判定大图已经恢复 |
-| 合并版的实机表现 | [海空联防](snow-echo/naval.md#区域防守版海空联防)已离线读回。是否安排实测、同局观察什么，见[当前实测顺序](ROADMAP.md#当前实测顺序) |
+| 失厂后能否续产 | [试验场](experiments/naval-recovery.md#yardpatrol-记录)覆盖先失厂再减员。[大图](snow-echo/playtests.md#船厂与双重工)两湾先失巡逻队再最终失厂，两岸都继续造车 |
+| 合并版的实机表现 | [海空联防实录](snow-echo/playtests.md#海空联防版合测实录)已见中路三队往返和五轮越线反扑。后续见[当前实测顺序](ROADMAP.md#当前实测顺序) |
 
-只检查现有成品可用 `python -m missions.build 1 --variant rich-sector-cover --verify`。日志与成品配对见[回放手册](skill/references/replay.md#南湾进攻回放)。
+核对旧局用 `rich-sector-cover`，检查本轮合并成品用 `python -m missions.build 1 --variant rich-sector-watch --verify`。日志与成品配对见[回放手册](skill/references/replay.md#南湾进攻回放)。
+
+## 合并版同局验收
+
+**大图暂停，以下留作恢复后的计划。** [西岸接防版](snow-echo/defense.md#西岸接防版) `rich-sector-watch`（`97b0bc6407af`）已离线读回。它和[前沿集合版](snow-echo/assault.md#前沿集合与地空协同)的四个集合点、反扑首单与续单脚本、飞艇时钟及 32 组排期相同。用这一局同时看五项，不逐版重跑。实际排期见[当前实测顺序](ROADMAP.md#当前实测顺序)。
+
+| 观察项 | 正常游玩时的机会 | 回放要核对什么 |
+|---|---|---|
+| 两岸常规攻坚 | 自行占领后方中立油井，在南岸布防，先保留敌方重工 | 分岸查四车到齐和放行顺序、V3 进入口 15 格时的同队护卫、犀牛首伤距离与工事战损 |
+| 地空进攻 | 建成盟军作战实验室，观察两轮飞艇 | 查飞艇是否转向神盾，分别看正面犀牛同场、共同目标和双方受损。提前量 58 只做过[离线推演](snow-echo/assault.md#前沿集合与地空协同) |
+| 西岸接防 | 从西岸试探炮群，允许撤回和换线 | 先看原驻军与常备队能否迎敌，再看工厂派出的迎击与巡逻队能否接手 |
+| 对岸反扑 | 西岸越线后留意东岸反扑。有余力再从东岸试探 | 东岸双 V3 与犀牛是否等齐再进攻，西岸四犀牛是否袭矿。分开查首单、续单、转火与实际战损 |
+| [内湖护航](snow-echo/naval.md#海空联防版内湖护航) | 若本局动用海军或舰载机，随实际航线观察 | 区分海蝎对空、拦截船体、岸防受损和守舰存续。没有海战就记未覆盖 |
+
+两轮空袭和两路反扑接战后即可停。现实时间满 18 分钟、战败、报错或持续卡顿也可停。无需通关或为未触发的方向单独补跑。
 
 ## 按问题查
 
@@ -43,11 +57,16 @@
 | `rich-sector` | [区域防守](snow-echo/defense.md#区域防守版) | 原局实测，两岸生产曾中断 |
 | `rich-sector-once` | [海湾单批造舰](snow-echo/economy.md#船厂缺位与两岸重工续产) | 每湾请求一次，关闭巡逻队自动补员 |
 | `rich-sector-ready` | [三路独立补防](snow-echo/defense.md#三路独立补防) | 隔离北岭余下九辆驻军的招募 |
-| `rich-sector-cover` | [海空联防](snow-echo/naval.md#区域防守版海空联防) | 合并三路补防与海湾支援，整关待验 |
+| `rich-sector-cover` | [海空联防](snow-echo/naval.md#区域防守版海空联防) | 已合测三路补防与海湾支援，攻坚护送仍脱节 |
+| `rich-sector-push` | [协同攻坚](snow-echo/assault.md#区域防守版协同攻坚) | 两岸攻坚队先集合，北岭常规磁能三辆一队，空袭时钟后移，已离线读回 |
+| `rich-sector-relief` | [炮群协防](snow-echo/defense.md#区域防守版炮群协防) | 继承协同攻坚，调整西岸巡逻和越线反扑 |
+| `rich-sector-lakes` | [内湖护航](snow-echo/naval.md#海空联防版内湖护航) | 合入协同攻坚和炮群协防，四湖增加 118 艘守舰，已离线读回，交战待测 |
+| `rich-sector-rally` | [前沿集合](snow-echo/assault.md#前沿集合与地空协同) | 继承内湖护航，常规攻坚和越线反扑各设路点，飞艇提前量调到 58，已离线读回，实机待测 |
+| `rich-sector-watch` | [西岸接防](snow-echo/defense.md#西岸接防版) | 继承前沿集合，第三常备队巡守西岸炮群内侧，两个岗哨就地警戒，实机待测 |
 
 ## 南湾防线 · 大地图防守反击版
 
-默认版与富资金系列共用东岸重工、民房、医院和前哨的修正位置，按原版建筑实际占地校验通路、树木和警戒线。默认版当前 SHA-256 前缀 `9a2248963f62`。区域防守的原始方案见[区域防守版](snow-echo/defense.md#区域防守版)，当前合测候选见[海空联防](snow-echo/naval.md#区域防守版海空联防)，历史版本见[成品基线](../tests/test_golden.py)。
+默认版与富资金系列共用东岸重工、民房、医院和前哨的修正位置，按原版建筑实际占地校验通路、树木和警戒线。默认版当前 SHA-256 前缀 `9a2248963f62`。区域防守的原始方案见[区域防守版](snow-echo/defense.md#区域防守版)，最近实测版见[海空联防](snow-echo/naval.md#区域防守版海空联防)，历史版本见[成品基线](../tests/test_golden.py)。
 
 输出目录为 `新关卡/01-雪原回声-大地图防守反击/`。先看 `作战简报.png`、`南湾防线.png` 和 `preview.png`，确认布局后再用同目录的 `all01t.map` 试玩。
 
@@ -59,7 +78,7 @@
 
 **进攻与补防分别下单，已入队的车留给原队。** 2027 年 1 月 1 日，原版 1.006 的旧局共观察到 [44 辆犀牛转队](snow-echo/defense.md#攻防分队)。复盘时同时核对补防到岗、进攻满编和抵近南岸的时间，避免只看出厂总数。
 
-每家 5 万的旧协同版、每家 20 万的[纵深防守初版](snow-echo/playtests.md#纵深防守初版实测)和[分区补防版](snow-echo/playtests.md#分区补防长局复验)均有实机记录。中路黑鹰已有实战样本。最新[区域防守版实录](snow-echo/playtests.md#区域防守版三项合测实录)显示两岸车辆生产中断。新开战役前先对照[版本摘要与复验顺序](snow-echo/versions.md#进攻结论与复验顺序)，同名地图和旧存档都可能沿用旧设置。可构建的版本以本机 `python -m missions.build --list` 为准。
+每家 5 万的旧协同版、每家 20 万的[纵深防守初版](snow-echo/playtests.md#纵深防守初版实测)和[分区补防版](snow-echo/playtests.md#分区补防长局复验)均有实机记录。中路黑鹰已有实战样本。[区域防守版](snow-echo/playtests.md#区域防守版三项合测实录)两岸车辆生产中断，[海空联防版](snow-echo/playtests.md#海空联防版合测实录)本局未复现。新开战役前先对照[版本摘要与复验顺序](snow-echo/versions.md#进攻结论与复验顺序)，同名地图和旧存档都可能沿用旧设置。可构建的版本以本机 `python -m missions.build --list` 为准。
 
 ## 原章节索引
 

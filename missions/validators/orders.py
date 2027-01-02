@@ -213,10 +213,9 @@ class _OrderChecks:
                        f'{role} timing at {t} from {wp}')
             attack = '0,1' if cls.production else '0,0'
             area = self.sea if force[0][1] in SHIPS else self.home
-            target = cls.reserve_target if friendly else None
+            target,strike = cls.reserve_task(wp) if friendly else (None,None)
             if friendly:
                 attack = '5,1' if target is None else f'0,{target}'
-            strike = cls.reserve_strike if friendly else None
             # Only an all-aircraft strike may use sea cells for both entry and turns.
             airborne = strike is not None and all(unit=='BEAG' for _,unit in force)
             if airborne:
@@ -246,6 +245,10 @@ class _OrderChecks:
 
     def verify_support(self):
         m,cls,sec = self.m, self.cls, self.sec
+        if getattr(cls,'trial_end',None) is not None:
+            end = self.unique((k for k,row in self.triggers.items() if row.split(',')[2]=='End observation'),
+                              'trial timer')
+            self.check(end,BLUE,[(13,cls.trial_end)],[self.act(56,0)])
         for (name,u,v),delay in cls.defense_loss_times.items():
             owner = cls.owner_at(RED,u)
             tag = self.unique((t for n,p,t,h in self.sites if n==name and h==owner+' House' and
@@ -323,7 +326,15 @@ class _OrderChecks:
                 route = cls.intercept_routes[wp]
                 require(not direct and len(set(route))==2 and
                         all(m.wp.get(i) in self.home-occupied for i in route),'invalid interception route')
-                script = [op for i in route for op in (f'3,{i}','5,2')]+['6,1']
+                script = []
+                if wp in cls.intercept_staging:
+                    post,ticks = cls.intercept_staging[wp]
+                    require(m.wp.get(post) in self.home-occupied and post not in route and ticks>0,
+                            'invalid interception staging post')
+                    script.extend([f'3,{post}',f'5,{ticks}'])
+                restart = len(script)+1
+                script.extend(op for i in route for op in (f'3,{i}','5,2'))
+                script.append(f'6,{restart}')
             ops = [self.team(k,owner,wp,force,script,priority=8,direct=direct,
                         only_target_house_enemy=cls.intercept_only_target_house_enemy)]
             if cls.alarm_sound:
@@ -334,7 +345,13 @@ class _OrderChecks:
                 ops.append(self.act(56,signal))
                 response = self.single_event(36,signal)
                 other = cls.command_for(lane)
-                build = self.team(response,other,lane,cls.flank_force(wp),[f'0,{target}','0,1'],priority=8,
+                targets = (7,target,1) if wp in cls.flank_clear_defenses else (target,1)
+                raid = [f'0,{t}' for t in targets]
+                if wp in cls.flank_assembly:
+                    stop = cls.flank_assembly[wp]
+                    require(m.wp.get(stop) in self.home-occupied,'blocked counter raid assembly')
+                    raid.insert(0,f'3,{stop}')
+                build = self.team(response,other,lane,cls.flank_force(wp),raid,priority=8,
                              only_target_house_enemy=cls.flank_restricted(wp))
                 self.check(response,other,[(36,signal)],[build])
                 order = cls.production.handoffs.get(wp)

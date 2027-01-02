@@ -34,8 +34,11 @@ class Assault:
     after_timeout_of: str | None = None  # Alternative first request if that route times out.
     request_deadline: int | None = None  # Absolute map timer for closing a one-shot follow-up.
     handoff_on_breach: int | None = None  # Replace later requests with the existing cross-base raid.
+    gather_before_attack: bool = False  # Script 53,0. The engine chooses the enemy-side assembly point.
 
     def __post_init__(self):
+        if self.gather_before_attack and self.target is None and not self.attack_waypoints:
+            raise ValueError('gather requires a subsequent attack')
         if self.handoff_on_breach is not None and (
                 not self.period or self.period<=0 or self.first<=self.period or self.needs_lab
                 or self.needs_war_factory or self.stop_on_allied_yard_loss or self.start_after_allied_yard_loss
@@ -239,6 +242,8 @@ class Production(DepotRules):
                 if not order.load_at_rally:
                     raise ValueError('unload requires a pickup order')
                 script.extend((f'3,{order.unload_at}','8,2'))
+            if order.gather_before_attack:
+                script.append('53,0')
             for wp in order.attack_waypoints:
                 if wp not in mission.points:
                     raise ValueError(f'missing attack waypoint {wp}')

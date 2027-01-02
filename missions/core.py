@@ -27,6 +27,7 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     extra_reserves = ()  # (timer, start, force, route) for independent Allied teams.
     reserve_target = None  # Optional attack target after each Allied reserve's route.
     reserve_strike = None  # Strike this waypoint, then move back to the deployment point.
+    reserve_tasks = {}  # Start waypoint -> (target category, fixed strike waypoint).
     reveal = (98,)
     progress = ()
     waves = counterattacks = ()
@@ -45,10 +46,13 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     oil_first = 240
     flank_responses = {}
     flank_forces = {}  # Optional composition per breached line, shared by the first raid and its follow-ups.
+    flank_clear_defenses = frozenset()  # Attack defenses before the main raid target.
+    flank_assembly = {}  # Breached line -> movement waypoint for the first raid and its repeats.
     flank_only_target_house_enemy = True
     flank_target_overrides = {}  # Per breached rally, independent of the local intercept.
     intercepts = {}
     intercept_routes = {}  # A single factory team can cover two local positions after a breach.
+    intercept_staging = {}  # Optional first guard post and hold time, outside the route loop.
     perimeter_patrols = {}  # First entry enables one local team with a looping route.
     intercept_only_target_house_enemy = True
     miner_rally = None
@@ -83,14 +87,28 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
     def flank_force(cls, rally):
         return cls.flank_forces.get(rally, ((4,'HTNK'),))
 
+    @classmethod
+    def reserve_task(cls, start):
+        return cls.reserve_tasks.get(start,(cls.reserve_target,cls.reserve_strike))
+
     def __init__(self):
         self.points = dict(self.points)
         if any(line not in self.flank_responses or not force for line,force in self.flank_forces.items()):
             raise ValueError('a counter raid needs a defined response and a force')
+        if any(line not in self.flank_responses or type(wp) is not int or wp not in self.points
+               or wp==self.flank_responses[line][0] for line,wp in self.flank_assembly.items()):
+            raise ValueError('counter raid assembly needs a response and a separate waypoint')
+        if any(line not in self.flank_responses or self.flank_responses[line][1] in (1,7)
+               for line in self.flank_clear_defenses):
+            raise ValueError('a defense-first counter raid needs a distinct follow-up target')
         outer = {line for line,*bounds in self.alarm_lines if len(bounds)==3}
         if any(line not in outer or self.intercepts[line][1] or len(route)!=2 or route[0]==route[1]
                for line,route in self.intercept_routes.items()):
             raise ValueError('a local interception needs an outer factory order and two distinct stops')
+        if any(line not in self.intercept_routes or point in self.intercept_routes[line]
+               or type(ticks) is not int or ticks<=0
+               for line,(point,ticks) in self.intercept_staging.items()):
+            raise ValueError('staging needs a separate post and a positive guard time before a local patrol')
         if any(wp not in self.flank_responses or type(value) is not bool
                for wp,value in self.flank_target_overrides.items()):
             raise ValueError('flank targeting needs an existing response and a boolean')
@@ -98,6 +116,15 @@ class Campaign(SnowTerrain, Placement, TriggerWriter):
             raise ValueError('factory support requires a production configuration')
         if self.scripted_miners and self.mine_posts:
             raise ValueError('a starting miner has only one tag for either loss or attack')
+        if self.reserve_tasks:
+            starts = {wp for _,wp,_,_ in self.reserve_orders()}
+            for wp,(target,strike) in self.reserve_tasks.items():
+                if wp not in starts or (target is None)==(strike is None):
+                    raise ValueError('reserve task needs a deployed start and exactly one target')
+                if target is not None and (type(target) is not int or target not in range(1,12)):
+                    raise ValueError('invalid reserve task category')
+                if strike is not None and (type(strike) is not int or strike not in self.points):
+                    raise ValueError('invalid reserve strike point')
         if self.reserve_target is not None and (not (self.reserve or self.extra_reserves)
                                                 or type(self.reserve_target) is not int
                                                 or self.reserve_target not in range(1,12)):

@@ -12,6 +12,7 @@ from ra2map.terrain import wood_bridge, xy
 from missions.build import main
 from missions.checks import flood, inspect_layout, sections
 from missions.experiments import collect_cases
+from missions.experiments.joint import RELIEF_CASES, SPREAD_CASES
 from missions.pipeline import checked_generate, verify
 from missions.registry import LAB, for_class, variants
 from missions.trials import CASES, PADS, configure
@@ -53,7 +54,7 @@ class CommonTrialTest(TrialTestCase):
                 owners = {country+' House' for country in cls.enemy_countries}
                 reinforced = ('split5guard','branch2guard','branch2hold','branch2escort',
                               'flankrelay','flankearly','kirovloop','kirov3','kirov3loop','kirovlab',
-                              'shared','sharedguard','splitair','airclock')
+                              'shared','sharedguard','splitair','airclock','jointpush')
                 self.assertEqual(bool(cls.bridge_guards),case in reinforced)
                 guarded_raids = ('isleraid','yardrebuild','yardcut')
                 island_raids = (*guarded_raids,'yardclear','landcut','landonce','landcheck','landresume','yardhold')
@@ -91,6 +92,17 @@ class CommonTrialTest(TrialTestCase):
                                          9:(40,63),24:(42,69),25:(44,65)})
                 if case in self.feint_raids:
                     extra_points.update({26:(51,68) if case=='guardfeint' else (47,68),27:(51,66)})
+                if case=='jointpush':
+                    extra_points[24] = (50,67)
+                if case=='flankrally':
+                    extra_points[30] = (50,67)
+                if case in ('flankrelief','flankrally',*RELIEF_CASES):
+                    extra_points.update({i:xy(u,v,m.w) for i,(u,v) in enumerate(
+                        ((22,14),(20,19),(20,23),(18,22),(23,21),(23,18)),24)})
+                if case in RELIEF_CASES:
+                    extra_points.update({0:(68,73),10:(70,71),14:(72,69),15:(74,67),30:(60,39)})
+                if case in SPREAD_CASES:
+                    extra_points.update({13:(66,23),21:(70,25),22:(83,36)})
                 if case=='guardlimit':
                     extra_points.update({i:xy(u,v,m.w) for i,(u,v) in enumerate(
                         ((15,15),(22,14),(16,19),(20,23),(25,21),(23,18)),28)})
@@ -102,10 +114,11 @@ class CommonTrialTest(TrialTestCase):
                 nodes = 2 if case in ('dual6','powercombo') else int(
                     case in self.factory_cases + self.bridge_cases + ('power','yardpatrol') or
                     (case in island_raids and case!='isleraid'))
+                nodes = 1 if case in RELIEF_CASES else 3 if case=='jointpush' else nodes
                 self.assertEqual(sections(m)('Russians House')['NodeCount'],str(nodes))
                 buildings = {n for k,h,n,_,_ in m.objects if k=='Structures' and h=='Russians House'}
                 self.assertEqual(buildings,{'NACNST','NANRCT',*CASES[case].buildings,*extra}
-                                 | ({'NAFLAK'} if case in self.eagle_cases else set()))
+                                 | ({'NAFLAK'} if case in (*self.eagle_cases,*RELIEF_CASES) else set()))
 
     def test_single_response_and_no_carryover(self):
         for case in ('miners','intercept','restock','recovery','economy','oil','base'):

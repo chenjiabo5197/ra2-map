@@ -136,17 +136,22 @@ def probe(spec,args,parser):
                 print(f'Mine defense: {miners} starting HARV, one-shot alarms: {len(variant.mine_posts)}, '
                       'each requests 3 HTNK on attack')
             for wp,(lane,target) in variant.flank_responses.items():
+                opening = '0,7 -> ' if wp in variant.flank_clear_defenses else ''
+                if wp in variant.flank_assembly:
+                    opening = f'3,{variant.flank_assembly[wp]} -> '+opening
                 print(f'Breach{wp}: {variant.command_for(wp)} intercept, '
-                      f'{variant.command_for(lane)} counter raid, attack 0,{target}')
+                      f'{variant.command_for(lane)} counter raid, attack {opening}0,{target}')
             if variant.production.miners_per_refinery is not None:
                 print(f'Native miner target per refinery: {variant.production.miners_per_refinery}')
         for timer,start,force,route in variant.reserve_orders():
             print(f'Allied reserve at {timer}: {force} from {start} via {route}')
-            if variant.reserve_strike is not None:
-                print(f'Allied reserve: strike waypoint {variant.reserve_strike}, then move to {start}')
-        if variant.reserve_target is not None:
-            for _,start,_,_ in variant.reserve_orders():
-                print(f'Allied reserve: waypoint {start}, attack 0,{variant.reserve_target} after route')
+            target,strike = variant.reserve_task(start)
+            if strike is not None:
+                print(f'Allied reserve: strike waypoint {strike}, then move to {start}')
+            if target is not None:
+                print(f'Allied reserve: waypoint {start}, attack 0,{target} after route')
+        if getattr(variant,'trial_end',None) is not None:
+            print(f'Observation ends at timer {variant.trial_end}')
         print('  '.join(f'{n}={c}' for n,c in sorted(counts.items())))
         if additions:
             print('Trial only. To keep these, append to outposts:',additions)

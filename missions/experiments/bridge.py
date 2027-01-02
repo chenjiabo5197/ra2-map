@@ -1,6 +1,7 @@
 """通用试验场 · 桥头拦截与联防"""
 
 from missions.production import Assault
+from missions.mechanics.defense import PerimeterPatrol
 from missions.experiments.common import (
     Experiment, BRIDGE_SENTRY, BRIDGE_TANKS, FIELD_POINTS, MINING_BUILDINGS, RHINO_LOOP_ORDER, split_bases,
     bridge_crossing, bridge_alarm,
@@ -8,7 +9,7 @@ from missions.experiments.common import (
 
 
 RELAY_DELAYS = {'flankrelay':660,'flankearly':15}
-FLANK_CASES = ('flank','flankloop','flankguard',*RELAY_DELAYS)
+FLANK_CASES = ('flank','flankloop','flankguard','flankrelief','flankrally',*RELAY_DELAYS)
 # Use different forces and scripts to identify which orange order actually ran.
 # Cross either before the window (60) or between the first raid (420) and its repeat (780).
 ORANGE_RAID = Assault('Orange miners raid',23,420,360,((3,'HTNK'),),target=3,limit=1,
@@ -38,10 +39,30 @@ def relay_setup(case):
     return dict(flank_setup(ORANGE_RAID,delay=RELAY_DELAYS[case]),bridge_guards=BRIDGE_TANKS)
 
 
+def relief_setup():
+    """One crossing tests the two road crews and the opposite house's siege team."""
+    plan = flank_setup()
+    plan['partner_sites'] += (('NARADR',14,18),)
+    plan.update(points={**FIELD_POINTS,24:(22,14),25:(20,19),26:(20,23),
+                        27:(18,22),28:(23,21),29:(23,18)},
+                intercepts={1:(((4,'HTNK'),),False)},intercept_routes={1:(25,26)},
+                intercept_staging={1:(24,130)},
+                perimeter_patrols={1:PerimeterPatrol(180,((3,'HTNK'),),(27,28,29))},
+                flank_forces={1:((2,'V3'),(2,'HTNK'))},flank_clear_defenses=frozenset({1}))
+    return plan
+
+
 def with_bridge_sentry(setup,*,area_guard=True):
     """Add the same independent guard without changing any team or trigger."""
     return dict(setup,armor=(BRIDGE_SENTRY,),armor_recruitment={BRIDGE_SENTRY:(0,0)},
                 armor_on_guard=() if area_guard else (BRIDGE_SENTRY,))
+
+
+def flank_rally():
+    """Use the bridgefront sentry and jointpush assembly cell on the original relief clock."""
+    plan = with_bridge_sentry(relief_setup(),area_guard=False)
+    # Keep 24 for the first intercept post. Neither defense team uses the deck.
+    return dict(plan,points={**plan['points'],30:(23,26)},flank_assembly={1:30},trial_end=900)
 
 
 def bridge_front(*,area_guard):
@@ -83,6 +104,18 @@ BRIDGE = {
         flank_setup(),
         subtitle='红方拦截 · 橙方袭电',
         footer='金圈标出盟军电厂。两家苏军均无定时进攻。'),
+    'flankrelief': Experiment('双队协防与对岸反扑', MINING_BUILDINGS,
+        ('灰熊自动过桥，触发两家苏军响应。','红方四辆犀牛先警戒一次，再往返巡逻。',
+         '第二队三辆犀牛沿侧翼巡逻。','橙方双 V3 配两辆犀牛，先攻防线再袭电。'),
+        '保持原速度，不建造、不调兵。\n开局两分钟即可退出。战役结束或报错也可停。',
+        relief_setup(),subtitle='红方分路协防 · 橙方反扑',
+        footer='金圈标出盟军电厂。红方只派两队，橙方只接一单。'),
+    'flankrally': Experiment('桥头首防与反扑护航', MINING_BUILDINGS,
+        ('灰熊自动上桥，驻守犀牛就地迎击。','看越线后两家重工能否同时响应。',
+         '橙方两辆犀牛在桥上等两辆 V3。','四车合流后，观察护航和工事战损。'),
+        '保持原速旁观，不调兵、不建造、不维修。\n自动结算后退出。报错、持续卡顿或满三分钟也可停。',
+        flank_rally(),subtitle='红方守桥 · 橙方集合反扑',
+        footer='金框是开局驻军，蓝圈是反扑集合点。观察出击时桥面是否畅通。'),
     'flankloop': Experiment('双基地联防 · 持续进攻', MINING_BUILDINGS,
         ('灰熊自动过桥，红方动员兵前往拦截。','橙方接报后派四辆犀牛袭击电厂。',
          '红方每批五辆犀牛，观察两队过桥。','看红方第二批能否出厂、过桥接战。'),
